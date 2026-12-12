@@ -27,31 +27,75 @@
       Reichelt und Pollin haben keine offizielle Schnittstelle: {{ APP_NAME }} liest dort die normalen Produktseiten langsam aus. Baut ein Shop seine Seite um, erscheint beim Test eine Fehlermeldung.</p>
   </div>
 
-  <div class="card" id="vision"><h2 class="mt0">🤖 Bilderkennung (Foto → Bauteil, Platte per Foto)</h2>
-    <p class="small muted">Erkennt auf Fotos Aufdruck, Farbringe, Wert und Gehäuse. Nutzt Claude über deinen eigenen API-Schlüssel
-      (<a href="https://console.anthropic.com/" target="_blank" rel="noopener noreferrer">console.anthropic.com</a>); abgerechnet wird pro Foto, meist im Cent-Bereich. Fotos werden nur für die Analyse übertragen.</p>
+  <div class="card" id="vision" x-data="{ prov: '{{ vision.provider }}' }"><h2 class="mt0">🤖 Bilderkennung (Foto → Bauteil, Platte per Foto)</h2>
+    <p class="small muted">Erkennt auf Fotos Aufdruck, Farbringe, Wert und Gehäuse und liest Plattenhüllen ab. Fotos werden nur für die Analyse übertragen.
+      Schlüssel beider Anbieter bleiben gespeichert – beim Wechsel geht nichts verloren.</p>
     <label class="inline"><input type="checkbox" name="vision.enabled" value="1" {{ 'checked' if vision.enabled }} {{ 'disabled' if not can_edit }}> Bilderkennung einschalten</label>
-    <div class="fields">
-      <div><label>API-Schlüssel</label><input type="password" name="vision.api_key" autocomplete="off" placeholder="{{ 'gespeichert' if vision.api_key else 'sk-ant-…' }}" {{ 'disabled' if not can_edit }}></div>
-      <div><label>Modell</label><input name="vision.model" value="{{ vision.model }}" {{ 'disabled' if not can_edit }}></div>
+    <div class="row" role="radiogroup" aria-label="Anbieter" style="margin:6px 0">
+      <span class="small">Anbieter:</span>
+      {% for key, label in vision.providers.items() %}
+      <label class="inline"><input type="radio" name="vision.provider" value="{{ key }}" x-model="prov" {{ 'checked' if vision.provider == key }} {{ 'disabled' if not can_edit }}> {{ label }}</label>
+      {% endfor %}
     </div>
-    {% if vision.api_key and can_edit %}<label class="inline small"><input type="checkbox" name="vision.clear" value="1"> Schlüssel löschen</label>{% endif %}
+
+    <div data-vision-provider="anthropic" x-show="prov === 'anthropic'" {{ 'style="display:none"'|safe if vision.provider != 'anthropic' }}>
+      <p class="small muted">Claude über deinen eigenen API-Schlüssel
+        (<a href="https://console.anthropic.com/" target="_blank" rel="noopener noreferrer">console.anthropic.com</a>); abgerechnet wird pro Foto, meist im Cent-Bereich.</p>
+      <div class="fields">
+        <div><label>API-Schlüssel (Anthropic)</label><input type="password" name="vision.api_key" autocomplete="off" placeholder="{{ 'gespeichert' if vision.api_key else 'sk-ant-…' }}" {{ 'disabled' if not can_edit }}></div>
+        <div><label>Modell</label><input name="vision.model" value="{{ vision.model }}" {{ 'disabled' if not can_edit }}></div>
+      </div>
+      {% if vision.api_key and can_edit %}<label class="inline small"><input type="checkbox" name="vision.clear" value="1"> Schlüssel löschen</label>{% endif %}
+    </div>
+
+    <div data-vision-provider="gemini" x-show="prov === 'gemini'" {{ 'style="display:none"'|safe if vision.provider != 'gemini' }}>
+      <p class="small muted">Google Gemini mit einem Schlüssel aus
+        <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio</a> (› Get API key) –
+        derselbe Schlüssel, den die Gemini-Integration in Home Assistant verwendet. Die kostenlose Stufe hat ein Tageslimit.</p>
+      <p class="small" style="color:var(--warn)">Kostenlose Stufe: Google darf die gesendeten Daten zur Verbesserung seiner Modelle verwenden.</p>
+      <div class="fields">
+        <div><label>API-Schlüssel (Google AI Studio)</label><input type="password" name="vision.gemini_api_key" autocomplete="off" placeholder="{{ 'gespeichert' if vision.gemini_api_key else 'AIza…' }}" {{ 'disabled' if not can_edit }}></div>
+        <div><label>Modell</label>
+          <select name="vision.gemini_model" id="gemini-model" {{ 'disabled' if not can_edit }}>
+            <option value="" {{ 'selected' if not vision.gemini_model }}>automatisch (aktuelles Flash-Modell)</option>
+            {% if vision.gemini_model %}<option value="{{ vision.gemini_model }}" selected>{{ vision.gemini_model }}</option>{% endif %}
+          </select>
+          <div class="small muted">„Verbindung testen“ lädt die Modelle mit Bildeingabe, die dein Schlüssel nutzen darf.</div></div>
+      </div>
+      {% if vision.gemini_api_key and can_edit %}<label class="inline small"><input type="checkbox" name="vision.gemini_clear" value="1"> Schlüssel löschen</label>{% endif %}
+    </div>
+
     <div class="row" style="margin-top:6px">
       <button type="button" class="btn sm" onclick="visionCheck(this)">Verbindung testen</button>
-      <button class="btn sm ghost" formaction="/admin/info-provider/vision/test" title="Erkennt ein gezeichnetes Testbild (gespeicherte Einstellungen)">Testbild erkennen</button>
+      <button class="btn sm ghost" formaction="/admin/info-provider/vision/test" title="Erkennt ein gezeichnetes Testbild (gespeicherte Einstellungen – vorher speichern)">Testbild erkennen</button>
     </div>
     <p class="small" id="vision-check" aria-live="polite"></p>
     <script>
-      // v0.36.3: kleiner Test-Aufruf, auch mit gerade eingetipptem (noch nicht gespeichertem) Schlüssel/Modell
+      // v0.36.3: kleiner Test-Aufruf, auch mit gerade eingetipptem (noch nicht gespeichertem) Schlüssel/Modell.
+      // v0.37: für den gewählten Anbieter; bei Gemini kommt die Modellliste mit und füllt die Auswahl.
       async function visionCheck(btn) {
         const f = btn.form, out = document.getElementById("vision-check");
+        const prov = (f.querySelector('input[name="vision.provider"]:checked') || {}).value || "anthropic";
+        const gem = prov === "gemini";
+        const key = f.elements[gem ? "vision.gemini_api_key" : "vision.api_key"].value;
+        const model = f.elements[gem ? "vision.gemini_model" : "vision.model"].value;
         btn.disabled = true; out.style.color = ""; out.textContent = "Teste Verbindung …";
         try {
-          const r = await api("/api/v1/vision/check", { api_key: f.elements["vision.api_key"].value, model: f.elements["vision.model"].value });
+          const r = await api("/api/v1/vision/check", { provider: prov, api_key: key, model: model });
+          if (gem && r.models) fillGeminiModels(r.models, r.default, model);
           out.style.color = r.ok ? "var(--ok)" : "var(--err)";
           out.textContent = (r.ok ? "✓ " : "✗ ") + r.message;
         } catch (e) { out.style.color = "var(--err)"; out.textContent = "✗ " + e.message; }
         btn.disabled = false;
+      }
+      function fillGeminiModels(models, def, current) {
+        const sel = document.getElementById("gemini-model");
+        if (!sel || sel.disabled) return;
+        const keep = current && models.includes(current) ? current : (def || "");
+        sel.replaceChildren(new Option("automatisch (aktuelles Flash-Modell" + (def ? ": " + def : "") + ")", ""));
+        for (const m of models) sel.add(new Option(m + (m === def ? " (Standard)" : ""), m));
+        if (current && !models.includes(current)) sel.add(new Option(current + " (nicht in der Liste)", current));
+        sel.value = current && !models.includes(current) ? current : keep;
       }
     </script>
   </div>

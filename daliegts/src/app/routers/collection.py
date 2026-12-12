@@ -105,7 +105,8 @@ def record_new(request: Request, barcode: str = "", ort: str = "", foto: str = "
     return render(request, "record_form.html", {"rec": None, "data": {"barcode": barcode, "medium": "LP", "tracks": []}, "preset_location": ort,
                                                 "MEDIA_MEDIUMS": MEDIA_MEDIUMS, "GRADES": GRADES, "COVER_ROLES": COVER_ROLES,
                                                 "has_discogs_token": bool(conf.get("discogs_token")), "covers": {},
-                                                "vision_active": vision.active(db), "foto": foto == "1"})
+                                                "vision_active": vision.active(db), "vision_provider": vision.load_config(db)["provider"],
+                                                "foto": foto == "1"})
 
 
 @router.get("/sammlung/tontraeger/scannen")

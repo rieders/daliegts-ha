@@ -44,7 +44,7 @@
         <button type="button" class="btn primary shutter" :disabled="pc.busy" @click="pcShoot()" aria-label="Auslösen">●</button>
       </div>
     </div>
-    <p class="small muted">🔒 Die Fotos werden zur Erkennung an die Anthropic-API gesendet (eigener API-Schlüssel, Verwaltung › Info-Provider). Auf dem Server bleiben sie nur, wenn du den Tonträger speicherst. Damit beim Neuladen der App nichts verloren geht, liegen sie bis dahin höchstens 30 Minuten zusätzlich im Browser.</p>
+    <p class="small muted">🔒 Die Fotos werden zur Erkennung {% if vision_provider == 'gemini' %}an die Google-Gemini-API gesendet (eigener Schlüssel aus Google AI Studio, Verwaltung › Info-Provider; in der kostenlosen Stufe darf Google die Daten zur Verbesserung seiner Modelle verwenden){% else %}an die Anthropic-API gesendet (eigener API-Schlüssel, Verwaltung › Info-Provider){% endif %}. Auf dem Server bleiben sie nur, wenn du den Tonträger speicherst. Damit beim Neuladen der App nichts verloren geht, liegen sie bis dahin höchstens 30 Minuten zusätzlich im Browser.</p>
     <div class="row">
       <button type="button" class="btn primary" :disabled="!ph.front || !!phase" @click="recognize()">Erkennen</button>
       <span class="small" x-show="phase" x-cloak><span x-text="phase === 'read' ? 'Lese Hülle …' : 'Suche online …'"></span></span>

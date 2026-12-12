@@ -226,7 +226,7 @@ async def _photo(up: UploadFile | None) -> bytes:
 async def records_vision(front: UploadFile | None = File(None), back: UploadFile | None = File(None), label: UploadFile | None = File(None),
                          db: Session = Depends(get_db), ctx=Depends(require("items", 3))):
     """Schritt 1 „Per Foto erkennen“: 1–3 Fotos (Vorderseite Pflicht) -> von der KI gelesene Angaben mit Sicherheit je Feld,
-    Trackliste und Cover-Ecken. Speichert nichts; die Fotos werden nur im Speicher an die Anthropic-API gegeben."""
+    Trackliste und Cover-Ecken. Speichert nichts; die Fotos werden nur im Speicher an die gewählte KI-API (Anthropic oder Gemini) gegeben."""
     from ..services import record_vision as rv
     from ..services import vision
 

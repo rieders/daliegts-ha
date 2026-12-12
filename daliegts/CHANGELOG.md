@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.37.0 – 2026-12-12
+
+- **Bilderkennung wahlweise mit Google Gemini (kostenlose Stufe).** Unter Verwaltung › Info-Provider › Bilderkennung gibt es die Auswahl **Anthropic Claude** oder **Google Gemini**. Gilt für „Per Foto erkennen“ (Tonträger) und die Bauteil-Erkennung. Gemini nutzt einen API-Schlüssel aus Google AI Studio (aistudio.google.com › Get API key) – derselbe, den die Gemini-Integration in Home Assistant verwendet. Hinweis auf der Seite: In der kostenlosen Stufe darf Google die gesendeten Daten zur Verbesserung seiner Modelle verwenden.
+  - **Je Anbieter eigener Schlüssel und eigenes Modell**, beide geheim gespeichert wie bisher (`secret.vision`, nicht in Backups/Exporten). Ein Wechsel des Anbieters verliert den anderen Schlüssel nicht; „Schlüssel löschen“ gibt es je Anbieter. Bestehende Installationen bleiben auf Anthropic, es ändert sich nichts.
+  - **Gemini-Modell nicht fest verdrahtet**: „Verbindung testen“ ruft die Modellliste ab und bietet die Gemini-Modelle mit Bildeingabe zur Auswahl an (ohne Embedding-, Sprach-, Bild- und Audio-Ausgabe-Modelle). Vorausgewählt ist das aktuelle Flash-Modell der Liste (stabil vor Vorschau, Flash vor Flash-Lite). Steht das Modell auf „automatisch“, wählt DaLiegt’s beim ersten Aufruf genauso.
+  - Technik: REST `generativelanguage.googleapis.com/v1beta/…:generateContent`, Fotos als `inline_data` (JPEG, wie bisher auf höchstens 1568 px verkleinert), JSON-Antwort über `responseMimeType: application/json`. Der Schlüssel geht nur im Header `x-goog-api-key` mit, nie in der URL. Umgebungsvariable alternativ `LAGERWERK_VISION_GEMINI_API_KEY` oder `GEMINI_API_KEY`.
+  - **Fehler im Klartext** wie bei Anthropic, mit der Meldung der API: ungültiger Schlüssel, „Tageslimit der kostenlosen Stufe erreicht, später erneut versuchen“ (429), unbekanntes Modell, Überlastung, fehlende Berechtigung, nicht unterstützter Standort, abgeschnittene oder von Google zurückgehaltene Antwort.
+  - „Verbindung testen“ und „Testbild erkennen“ funktionieren für beide Anbieter; „Verbindung testen“ prüft den gerade gewählten Anbieter auch vor dem Speichern.
+- **Auswertung robuster (beide Anbieter):** Die Prompts für Bauteile und Plattenhüllen sind für beide gleich. Sicherheitswerte werden auch als Text oder Prozent verstanden („0,9“, „90 %“, 90). **Ein gefülltes Feld ohne Sicherheitsangabe gilt jetzt auch bei der Bauteil-Erkennung als unsicher** (bei Platten war das schon so). Cover-Ecken werden als Bruchteil, Prozent oder Promille (0–1000, bei Gemini üblich) und auch als `{"x", "y"}` erkannt. Reine JSON-Antworten (auch als Liste mit einem Objekt) werden direkt gelesen, Antworten mit Text drumherum wie bisher.
+- Tonträger-Formular: Der Datenschutz-Hinweis nennt den gewählten Anbieter.
+
 ## v0.36.3 – 2026-12-12
 
 - **Alle Foto-Knöpfe mit der Kamera in der Seite.** Wie seit v0.36.2 bei „Per Foto erkennen“ startet kein Knopf mehr die Kamera-App des Handys (die beendete die Home-Assistant-App). Neues gemeinsames Modul `camera.js` (auf allen Seiten): Vollbild-Kamera mit Rahmen, großem Auslöser und „Abbrechen“; der Kamera-Stream endet sofort nach dem Auslösen, bei „Abbrechen“, beim Verlassen der Seite und wenn die App in den Hintergrund geht. Umgestellt:

@@ -1,4 +1,7 @@
-"""Bauteil-Erkennung per Foto (v0.4): Claude-Vision über den eigenen API-Schlüssel.
+"""Bauteil-Erkennung per Foto (v0.4): Bilderkennung über den eigenen API-Schlüssel.
+
+Anbieter (v0.37): Anthropic Claude (Standard, auch für alte Installationen) oder Google Gemini (kostenlose Stufe über
+einen Schlüssel aus Google AI Studio). vision.ask/check sind die einzige Schnittstelle; darunter je ein Backend.
 
 Die KI liefert einen Vorschlag (Typ, Wert, Gehäuse, Aufdruck, Hersteller-Nr. …) mit Sicherheitswerten.
 Lagerwerk prüft Farbringe selbst nach, zeigt unsichere Felder markiert an und fragt bei fehlenden Angaben nach.
@@ -19,22 +22,53 @@ DEFAULT_MODEL = "claude-sonnet-5-5"
 OLD_DEFAULT_MODELS = {"claude-sonnet-5"}  # früherer Standard (bis v0.36.2): gespeicherte Einstellung -> neuer Standard
 MAX_SIDE = 1568
 
+GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta"
+GEMINI_FALLBACK_MODEL = "gemini-flash-latest"  # nur wenn kein Modell gewählt ist und die Modellliste nicht abrufbar ist
+GEMINI_THINKING_HEADROOM = 8192  # „denkende“ Gemini-Modelle verbrauchen Ausgabe-Tokens fürs Nachdenken
+GEMINI_SKIP = ("embedding", "tts", "image", "imagen", "live", "audio", "aqa", "veo", "computer-use", "robotics", "learnlm")
+
+PROVIDERS = {"anthropic": "Anthropic Claude", "gemini": "Google Gemini"}
+DEFAULT_PROVIDER = "anthropic"  # bestehende Installationen ohne Angabe bleiben bei Anthropic
+
 
 class VisionError(Exception):
     pass
 
 
 def load_config(db) -> dict:
+    """Einstellungen der Bilderkennung. Öffentlich (Setting „vision“): enabled, provider, model (Anthropic), gemini_model;
+    geheim („secret.vision“, nie in Backups): api_key (Anthropic), gemini_api_key. Jeder Anbieter behält Schlüssel und
+    Modell, auch wenn der andere gewählt ist. Ergebnis: flach mit provider/api_key/model des aktiven Anbieters und
+    zusätzlich je Anbieter {"api_key", "model"} unter "anthropic" bzw. "gemini"."""
     from ..security import get_setting
 
-    conf = {"enabled": False, "model": DEFAULT_MODEL, **(get_setting(db, "vision", {}) or {})}
-    if not conf.get("model") or conf["model"] in OLD_DEFAULT_MODELS:
-        conf["model"] = DEFAULT_MODEL
-    conf.update(get_setting(db, "secret.vision", {}) or {})
-    env_key = os.environ.get("LAGERWERK_VISION_API_KEY") or os.environ.get("ANTHROPIC_API_KEY")
-    if env_key:
-        conf["api_key"] = env_key
-    return conf
+    pub = {"enabled": False, **(get_setting(db, "vision", {}) or {})}
+    sec = get_setting(db, "secret.vision", {}) or {}
+    a_model = str(pub.get("model") or "").strip()
+    if not a_model or a_model in OLD_DEFAULT_MODELS:
+        a_model = DEFAULT_MODEL
+    a_key = os.environ.get("LAGERWERK_VISION_API_KEY") or os.environ.get("ANTHROPIC_API_KEY") or sec.get("api_key") or ""
+    g_key = os.environ.get("LAGERWERK_VISION_GEMINI_API_KEY") or os.environ.get("GEMINI_API_KEY") or sec.get("gemini_api_key") or ""
+    conf = {"enabled": bool(pub.get("enabled")), "provider": pub.get("provider") if pub.get("provider") in PROVIDERS else DEFAULT_PROVIDER,
+            "anthropic": {"api_key": a_key, "model": a_model},
+            "gemini": {"api_key": g_key, "model": clean_gemini_model(pub.get("gemini_model"))}}
+    return use_provider(conf, conf["provider"])
+
+
+def use_provider(conf: dict, provider: str) -> dict:
+    """Kopie von conf mit provider/api_key/model des gewünschten Anbieters (für „Verbindung testen“ vor dem Speichern)."""
+    provider = provider if provider in PROVIDERS else DEFAULT_PROVIDER
+    out = dict(conf)
+    sub = conf.get(provider) or {}
+    out.update(provider=provider, api_key=sub.get("api_key", ""), model=sub.get("model", ""))
+    return out
+
+
+def clean_gemini_model(v) -> str:
+    """„models/gemini-2.5-flash“ -> „gemini-2.5-flash“; nur erlaubte Zeichen (der Name steht in der URL)."""
+    s = str(v or "").strip()
+    s = s[len("models/"):] if s.startswith("models/") else s
+    return s[:80] if re.fullmatch(r"[A-Za-z0-9._-]+", s) else ""
 
 
 def active(db) -> bool:
@@ -117,6 +151,16 @@ Vorhandene Kategorien:
 
 
 def extract_json(text: str) -> dict:
+    """JSON-Objekt aus der Antwort. Gemini liefert im JSON-Modus reines JSON (evtl. als Liste mit einem Objekt),
+    Claude oft mit Text oder ```json drumherum – dann der Bereich von der ersten { bis zur letzten }."""
+    try:
+        data = json.loads((text or "").strip())
+    except ValueError:
+        data = None
+    if isinstance(data, list) and data and isinstance(data[0], dict):
+        data = data[0]
+    if isinstance(data, dict):
+        return data
     m = re.search(r"\{.*\}", text or "", re.S)
     if not m:
         raise VisionError("Die KI hat kein verwertbares Ergebnis geliefert.")
@@ -158,56 +202,260 @@ def api_error(r: httpx.Response, model: str) -> VisionError:
     return VisionError(f"{text} Meldung der API: {raw}"[:500] if raw else text)
 
 
-async def _post(body: dict, conf: dict, client: httpx.AsyncClient | None = None) -> dict:
-    headers = {"x-api-key": conf["api_key"], "anthropic-version": "2023-06-01", "content-type": "application/json"}
-    own = client is None
-    client = client or httpx.AsyncClient(timeout=90)
+def gemini_message(r: httpx.Response) -> str:
+    """Fehlermeldung der Gemini-API ({"error": {"code", "status", "message", "details": [{"reason"}]}}) im Klartext."""
     try:
-        r = await client.post(API_URL, json=body, headers=headers)
+        data = r.json()
+        err = (data[0] if isinstance(data, list) and data else data or {}).get("error") or {}
+        msg = str(err.get("message") or "").strip()
+        status = str(err.get("status") or "").strip()
+        reasons = [str(d.get("reason")) for d in err.get("details") or [] if isinstance(d, dict) and d.get("reason")]
+        head = ", ".join(x for x in [status, *reasons] if x)
+        return f"{head}: {msg}" if head and msg else msg or head
+    except (ValueError, AttributeError):
+        return (r.text or "").strip()[:200]
+
+
+def gemini_error(r: httpx.Response, model: str) -> VisionError:
+    """HTTP-Fehler der Gemini-API -> VisionError mit deutscher Erklärung (wie api_error für Anthropic)."""
+    raw = gemini_message(r)
+    low = raw.lower()
+    if "api_key_invalid" in low or "api key not valid" in low or "api key expired" in low or r.status_code == 401:
+        text = "API-Schlüssel ungültig (Google AI Studio › Get API key)."
+    elif r.status_code == 429 or "resource_exhausted" in low or "quota" in low:
+        text = "Tageslimit der kostenlosen Stufe erreicht, später erneut versuchen."
+    elif r.status_code == 403:
+        text = "Der API-Schlüssel hat keine Berechtigung dafür (Schlüssel eingeschränkt oder Gemini-API im Projekt nicht aktiv)."
+    elif r.status_code == 404 or ("model" in low and "not found" in low):
+        text = f"Modell „{model}“ nicht gefunden – „Verbindung testen“ zeigt die verfügbaren Modelle."
+    elif "location is not supported" in low:
+        text = "Die Gemini-API ist von diesem Standort aus nicht verfügbar."
+    elif r.status_code in (500, 503, 504) or "overloaded" in low or "unavailable" in low:
+        text = "Gemini gerade überlastet – bitte gleich noch einmal versuchen."
+    else:
+        text = f"KI-Fehler {r.status_code}."
+    return VisionError(f"{text} Meldung der API: {raw}"[:500] if raw else text)
+
+
+async def _request(method: str, url: str, headers: dict, body: dict | None, client: httpx.AsyncClient | None,
+                   on_error, model: str, timeout: float = 90) -> dict:
+    """Gemeinsamer HTTP-Weg beider Backends: Netzfehler und HTTP-Fehler -> VisionError im Klartext."""
+    own = client is None
+    client = client or httpx.AsyncClient(timeout=timeout)
+    try:
+        r = await client.request(method, url, json=body, headers=headers)
     except httpx.HTTPError as e:
         raise VisionError(f"KI nicht erreichbar ({type(e).__name__}: {e}) – hat der Server Internet?"[:300])
     finally:
         if own:
             await client.aclose()
     if r.status_code >= 400:
-        raise api_error(r, body.get("model", ""))
+        raise on_error(r, model)
     try:
         return r.json()
     except ValueError:
         raise VisionError("Die Antwort der KI war nicht lesbar.")
 
 
-async def check(conf: dict, client: httpx.AsyncClient | None = None) -> dict:
-    """„Verbindung testen“ (v0.36.3): ein winziger Text-Aufruf (ohne Bild, max. 5 Tokens) prüft Schlüssel, Modell und Guthaben.
-    Liefert {"ok": True, "model", "message"}; Fehler als VisionError mit der Meldung der API."""
-    if not conf.get("api_key"):
-        raise VisionError("Kein API-Schlüssel hinterlegt.")
-    model = conf.get("model") or DEFAULT_MODEL
-    data = await _post({"model": model, "max_tokens": 5, "messages": [{"role": "user", "content": "Antworte nur mit: OK"}]}, conf, client)
-    used = data.get("model") or model
-    return {"ok": True, "model": used, "message": f"Verbindung OK – Modell {used} antwortet."}
+# ------------------------------------------------------------------ Backend: Anthropic Claude
+async def _post(body: dict, conf: dict, client: httpx.AsyncClient | None = None) -> dict:
+    headers = {"x-api-key": conf["api_key"], "anthropic-version": "2023-06-01", "content-type": "application/json"}
+    return await _request("POST", API_URL, headers, body, client, api_error, body.get("model", ""))
 
 
-async def ask(images: list[bytes], prompt: str, conf: dict, client: httpx.AsyncClient | None = None, max_tokens: int = 1500,
-              max_images: int = 3) -> str:
-    """Ein Aufruf an Claude-Vision (Bilder + Text) – gemeinsamer Weg für Bauteil- und Plattenerkennung (v0.36).
-    Liefert den Antworttext; Fehler als VisionError mit verständlicher Meldung."""
-    if not conf.get("api_key"):
-        raise VisionError("Kein API-Schlüssel für die Bilderkennung hinterlegt (Verwaltung › Info-Provider).")
-    if not images:
-        raise VisionError("Bitte mindestens ein Foto aufnehmen.")
-    content = [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": prepare_image(b)}}
-               for b in images[:max_images]]
+async def _anthropic_ask(b64_images: list[str], prompt: str, conf: dict, client, max_tokens: int) -> str:
+    content = [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": b}} for b in b64_images]
     content.append({"type": "text", "text": prompt})
     body = {"model": conf.get("model") or DEFAULT_MODEL, "max_tokens": max_tokens, "messages": [{"role": "user", "content": content}]}
     data = await _post(body, conf, client)
     return "".join(part.get("text", "") for part in data.get("content", []) if part.get("type") == "text")
 
 
+async def _anthropic_check(conf: dict, client) -> dict:
+    model = conf.get("model") or DEFAULT_MODEL
+    data = await _post({"model": model, "max_tokens": 5, "messages": [{"role": "user", "content": "Antworte nur mit: OK"}]}, conf, client)
+    used = data.get("model") or model
+    return {"ok": True, "model": used, "message": f"Verbindung OK – Modell {used} antwortet."}
+
+
+# ------------------------------------------------------------------ Backend: Google Gemini (REST, generateContent)
+def _gemini_headers(conf: dict) -> dict:
+    # Schlüssel nur im Header, nie in der URL (sonst landet er in Logs und Proxys)
+    return {"x-goog-api-key": conf["api_key"], "content-type": "application/json"}
+
+
+def gemini_vision_models(data: dict) -> list[str]:
+    """Modellliste der API -> Gemini-Modelle mit generateContent, die Bilder lesen (ohne Embedding/TTS/Bild-/Audio-Ausgabe)."""
+    out = []
+    for m in (data or {}).get("models") or []:
+        name = clean_gemini_model(m.get("name"))
+        if not name.startswith("gemini") or "generateContent" not in (m.get("supportedGenerationMethods") or []):
+            continue
+        if any(w in name.lower() for w in GEMINI_SKIP):
+            continue
+        out.append(name)
+    return sorted(dict.fromkeys(out), key=_gemini_sort_key)
+
+
+def _gemini_version(name: str) -> float:
+    m = re.match(r"gemini-(\d+(?:\.\d+)?)", name)
+    return float(m.group(1)) if m else 0.0
+
+
+def _gemini_sort_key(name: str):
+    """Reihenfolge der Auswahl: neueste Version zuerst, stabile vor Vorschau, Flash vor Pro, ohne Datumsanhang zuerst."""
+    low = name.lower()
+    return (-_gemini_version(low), any(w in low for w in ("preview", "exp")), "flash" not in low, "lite" in low,
+            bool(re.search(r"-\d{3}$|-\d{2}-\d{2}", low)), len(low), low)
+
+
+def default_gemini_model(models: list[str]) -> str:
+    """Standard = aktuelles „flash“-Modell: stabil vor Vorschau, dann neueste Version, Flash vor Flash-Lite, „-latest“-Aliase zuletzt."""
+    flash = [m for m in models if "flash" in m.lower()]
+    if not flash:
+        return models[0] if models else ""
+
+    def key(n: str):
+        low = n.lower()
+        return (any(w in low for w in ("preview", "exp")), "latest" in low, -_gemini_version(low), "lite" in low,
+                bool(re.search(r"-\d{3}$|-\d{2}-\d{2}", low)), len(low), low)
+    return sorted(flash, key=key)[0]
+
+
+async def gemini_models(conf: dict, client: httpx.AsyncClient | None = None) -> list[str]:
+    """Alle Modelle mit Bildeingabe, die dieser Schlüssel nutzen darf (prüft dabei auch den Schlüssel)."""
+    names: list[str] = []
+    token = ""
+    for _ in range(5):  # Seiten zu je 1000 Modellen – praktisch immer nur eine
+        url = f"{GEMINI_BASE}/models?pageSize=1000" + (f"&pageToken={token}" if token else "")
+        data = await _request("GET", url, _gemini_headers(conf), None, client, gemini_error, "", timeout=30)
+        names += gemini_vision_models(data)
+        token = str(data.get("nextPageToken") or "")
+        if not re.fullmatch(r"[A-Za-z0-9._~-]+", token):
+            break
+    return sorted(dict.fromkeys(names), key=_gemini_sort_key)
+
+
+_GEMINI_AUTO: dict[str, str] = {}  # Schlüssel-Hash -> automatisch gewähltes Modell (wenn keins eingestellt ist)
+
+
+async def _gemini_model(conf: dict, client) -> str:
+    model = clean_gemini_model(conf.get("model"))
+    if model:
+        return model
+    import hashlib
+
+    h = hashlib.sha256(conf["api_key"].encode()).hexdigest()
+    if h not in _GEMINI_AUTO:
+        try:
+            _GEMINI_AUTO[h] = default_gemini_model(await gemini_models(conf, client)) or GEMINI_FALLBACK_MODEL
+        except VisionError:
+            return GEMINI_FALLBACK_MODEL
+    return _GEMINI_AUTO[h]
+
+
+def gemini_body(b64_images: list[str], prompt: str, max_tokens: int, json_mode: bool = True) -> dict:
+    parts: list[dict] = [{"inline_data": {"mime_type": "image/jpeg", "data": b}} for b in b64_images]
+    parts.append({"text": prompt})
+    gen = {"maxOutputTokens": max_tokens + GEMINI_THINKING_HEADROOM, "temperature": 0.1}
+    if json_mode:
+        gen["responseMimeType"] = "application/json"
+    return {"contents": [{"role": "user", "parts": parts}], "generationConfig": gen}
+
+
+def gemini_text(data: dict) -> str:
+    """Antworttext aus generateContent (Gedanken-Teile ausgelassen); blockiert/abgeschnitten -> VisionError."""
+    block = ((data or {}).get("promptFeedback") or {}).get("blockReason")
+    if block:
+        raise VisionError(f"Google hat die Anfrage abgelehnt ({block}).")
+    cands = (data or {}).get("candidates") or []
+    if not cands:
+        raise VisionError("Die KI hat kein verwertbares Ergebnis geliefert.")
+    cand = cands[0] or {}
+    text = "".join(p.get("text", "") for p in ((cand.get("content") or {}).get("parts") or [])
+                   if isinstance(p, dict) and not p.get("thought"))
+    reason = str(cand.get("finishReason") or "")
+    if not text.strip():
+        if reason == "MAX_TOKENS":
+            raise VisionError("Die Antwort der KI wurde abgeschnitten – bitte erneut versuchen oder ein anderes Modell wählen.")
+        if reason and reason not in ("STOP", "FINISH_REASON_UNSPECIFIED"):
+            raise VisionError(f"Google hat die Antwort zurückgehalten ({reason}).")
+        raise VisionError("Die KI hat kein verwertbares Ergebnis geliefert.")
+    return text
+
+
+async def _gemini_generate(conf: dict, model: str, body: dict, client) -> dict:
+    url = f"{GEMINI_BASE}/models/{model}:generateContent"
+    return await _request("POST", url, _gemini_headers(conf), body, client, gemini_error, model)
+
+
+async def _gemini_ask(b64_images: list[str], prompt: str, conf: dict, client, max_tokens: int) -> str:
+    model = await _gemini_model(conf, client)
+    return gemini_text(await _gemini_generate(conf, model, gemini_body(b64_images, prompt, max_tokens), client))
+
+
+async def _gemini_check(conf: dict, client) -> dict:
+    """Modellliste abrufen (prüft den Schlüssel), Modell wählen (eingestelltes, sonst aktuelles Flash) und einmal kurz
+    aufrufen (prüft Modell und Kontingent)."""
+    models = await gemini_models(conf, client)
+    default = default_gemini_model(models)
+    model = clean_gemini_model(conf.get("model")) or default or GEMINI_FALLBACK_MODEL
+    body = {"contents": [{"role": "user", "parts": [{"text": "Antworte nur mit: OK"}]}], "generationConfig": {"maxOutputTokens": 64}}
+    await _gemini_generate(conf, model, body, client)
+    hint = "" if not models or model in models else " (nicht in der Modellliste, funktioniert aber)"
+    return {"ok": True, "provider": "gemini", "model": model, "models": models, "default": default,
+            "message": f"Verbindung OK – Modell {model} antwortet{hint}. {len(models)} Modelle mit Bildeingabe verfügbar."}
+
+
+BACKENDS = {"anthropic": (_anthropic_ask, _anthropic_check), "gemini": (_gemini_ask, _gemini_check)}
+
+
+def _backend(conf: dict):
+    return BACKENDS.get(conf.get("provider") or DEFAULT_PROVIDER, BACKENDS[DEFAULT_PROVIDER])
+
+
+async def check(conf: dict, client: httpx.AsyncClient | None = None) -> dict:
+    """„Verbindung testen“ (v0.36.3): ein winziger Text-Aufruf (ohne Bild) prüft Schlüssel, Modell und Guthaben/Kontingent.
+    Liefert {"ok": True, "model", "message"} – bei Gemini zusätzlich "provider", "models" (mit Bildeingabe) und "default";
+    Fehler als VisionError mit der Meldung der API."""
+    if not conf.get("api_key"):
+        raise VisionError("Kein API-Schlüssel hinterlegt.")
+    return await _backend(conf)[1](conf, client)
+
+
+async def ask(images: list[bytes], prompt: str, conf: dict, client: httpx.AsyncClient | None = None, max_tokens: int = 1500,
+              max_images: int = 3) -> str:
+    """Ein Aufruf an die Bilderkennung (Bilder + Text) – gemeinsamer Weg für Bauteil- und Plattenerkennung (v0.36),
+    beim in conf gewählten Anbieter (v0.37). Liefert den Antworttext; Fehler als VisionError mit verständlicher Meldung."""
+    if not conf.get("api_key"):
+        raise VisionError("Kein API-Schlüssel für die Bilderkennung hinterlegt (Verwaltung › Info-Provider).")
+    if not images:
+        raise VisionError("Bitte mindestens ein Foto aufnehmen.")
+    b64 = [prepare_image(b) for b in images[:max_images]]
+    return await _backend(conf)[0](b64, prompt, conf, client, max_tokens)
+
+
 async def analyze(images: list[bytes], conf: dict, hint: str = "", categories: list[str] | None = None, params: list[str] | None = None,
                   client: httpx.AsyncClient | None = None) -> dict:
     text = await ask(images, build_prompt(hint, categories or [], params or []), conf, client)
     return normalize_result(extract_json(text))
+
+
+def confidence(v) -> float | None:
+    """Sicherheitswert der KI -> 0–1. Akzeptiert Zahlen und Texte („0,9“, „90 %“); Prozentangaben (> 1) werden umgerechnet."""
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, str):
+        v = v.strip().rstrip("%").strip().replace(",", ".")
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        return None
+    if x != x:  # NaN
+        return None
+    if 1.0 < x <= 100.0:
+        x /= 100
+    return min(1.0, max(0.0, x))
 
 
 def normalize_result(d: dict) -> dict:
@@ -218,7 +466,8 @@ def normalize_result(d: dict) -> dict:
         "mpn": str(d.get("mpn") or "").strip(), "aufdruck": str(d.get("aufdruck") or ""), "gehaeuse": str(d.get("gehaeuse") or ""),
         "farbringe": [str(x) for x in (d.get("farbringe") or []) if x], "herkunft": str(d.get("herkunft") or ""),
         "parameter": [p for p in (d.get("parameter") or []) if isinstance(p, dict) and p.get("name") and str(p.get("wert", "")).strip()],
-        "sicherheit": {k: float(v) for k, v in (d.get("sicherheit") or {}).items() if isinstance(v, (int, float))},
+        "sicherheit": {k: c for k, c in ((str(k), confidence(v)) for k, v in (d.get("sicherheit") or {}).items()
+                                          if isinstance(d.get("sicherheit"), dict)) if c is not None},
         "rueckfragen": [str(q) for q in (d.get("rueckfragen") or []) if q][:6], "suchbegriff": str(d.get("suchbegriff") or ""),
         "hinweise": [],
     }
@@ -236,6 +485,11 @@ def normalize_result(d: dict) -> dict:
             out["sicherheit"]["wert"] = min(out["sicherheit"].get("wert", 0.5), 0.4)
         if tol is not None and not any(p["name"].lower() == "toleranz" for p in out["parameter"]):
             out["parameter"].append({"name": "Toleranz", "wert": f"{tol:g}".replace(".", ","), "einheit": "%"})
+    # Feld mit Inhalt, aber ohne Sicherheitsangabe (manche Modelle lassen sie weg) -> als unsicher behandeln (v0.37)
+    filled = {"typ": out["typ"], "wert": out["parameter"], "mpn": out["mpn"], "gehaeuse": out["gehaeuse"], "hersteller": out["hersteller"]}
+    for k, v in filled.items():
+        if v and k not in out["sicherheit"]:
+            out["sicherheit"][k] = 0.0
     if not out["name"]:
         out["name"] = " ".join(x for x in (out["typ"], out["mpn"] or out["aufdruck"][:30]) if x) or "Unbekanntes Teil"
     if not out["mpn"] and out["art"] == "bauteil" and not any(p["name"].lower() in ("widerstand", "kapazität") for p in out["parameter"]):

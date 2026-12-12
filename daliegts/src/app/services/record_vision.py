@@ -1,4 +1,4 @@
-"""Platte per Foto erkennen (v0.36): Claude-Vision liest Hülle/Rückseite/Label, DaLiegt’s sucht damit online.
+"""Platte per Foto erkennen (v0.36): die Bilderkennung (Claude oder Gemini) liest Hülle/Rückseite/Label, DaLiegt’s sucht damit online.
 
 Ablauf (siehe /api/v1/collection/records/vision und …/vision/match):
 1. read_cover: 1–3 Fotos (Vorderseite Pflicht, Rückseite, Label) in EINEM KI-Aufruf -> gelesene Felder mit Sicherheit je
@@ -76,11 +76,7 @@ def _s(v, n: int = 255) -> str:
 
 
 def _conf(v) -> float | None:
-    try:
-        x = float(v)
-    except (TypeError, ValueError):
-        return None
-    return min(1.0, max(0.0, x))
+    return vision.confidence(v)
 
 
 def map_medium(v) -> str:
@@ -100,16 +96,22 @@ def _corners(v) -> list[list[float]] | None:
     """Vier Punkte (Bruchteile 0–1), die eine sinnvolle Fläche aufspannen – sonst None."""
     if not isinstance(v, list) or len(v) != 4:
         return None
-    pts = []
+    raw = []
     for p in v:
+        if isinstance(p, dict):  # {"x": …, "y": …}
+            p = [p.get("x"), p.get("y")]
         if not isinstance(p, (list, tuple)) or len(p) != 2:
             return None
         try:
-            x, y = float(p[0]), float(p[1])
+            raw.append((float(p[0]), float(p[1])))
         except (TypeError, ValueError):
             return None
-        if x > 1.0 or y > 1.0:  # manche Antworten kommen in Prozent
-            x, y = x / 100, y / 100
+    # Maßstab für alle vier Punkte gemeinsam: Bruchteil (0–1), Prozent (bis 100) oder – bei Gemini üblich – Promille (bis 1000)
+    top = max(max(x, y) for x, y in raw)
+    scale = 1.0 if top <= 1.0 else 100.0 if top <= 100.0 else 1000.0
+    pts = []
+    for x, y in raw:
+        x, y = x / scale, y / scale
         if not (0 <= x <= 1 and 0 <= y <= 1):
             return None
         pts.append([round(x, 4), round(y, 4)])

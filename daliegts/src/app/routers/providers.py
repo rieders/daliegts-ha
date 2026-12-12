@@ -44,8 +44,12 @@ def settings_page(request: Request, db: Session = Depends(get_db), ctx=Depends(r
     ds = {"todo": len(dsh.candidates(db, force=True)), "offline": bool(get_setting(db, "datasheets.offline", True)),
           "job": request.query_params.get("job", "")}
     return render(request, "admin_providers.html", {"ds": ds, "rows": rows, "opts": opts, "last_run": get_setting(db, "providers.last_run"),
-                                                    "vision": {"enabled": vconf.get("enabled"), "model": vconf.get("model"),
-                                                               "api_key": bool(vconf.get("api_key"))}})
+                                                    "vision": {"enabled": vconf.get("enabled"), "provider": vconf["provider"],
+                                                               "providers": vision.PROVIDERS,
+                                                               "model": vconf["anthropic"]["model"],
+                                                               "api_key": bool(vconf["anthropic"]["api_key"]),
+                                                               "gemini_model": vconf["gemini"]["model"],
+                                                               "gemini_api_key": bool(vconf["gemini"]["api_key"])}})
 
 
 @router.post("/admin/info-provider")
@@ -76,14 +80,23 @@ async def settings_save(request: Request, db: Session = Depends(get_db), ctx=Dep
         return redirect("/admin/info-provider")
     set_setting(db, "providers", public)
     set_setting(db, "secret.providers", secret)
-    from ..services.vision import DEFAULT_MODEL
+    from ..services import vision
 
-    set_setting(db, "vision", {"enabled": bool(f.get("vision.enabled")), "model": (f.get("vision.model") or DEFAULT_MODEL).strip()[:80]})
+    # v0.37: Anbieter wählbar; jeder behält eigenen Schlüssel und eigenes Modell (Wechsel verliert nichts)
+    vpub = dict(get_setting(db, "vision", {}) or {})
+    provider = f.get("vision.provider") or vpub.get("provider") or vision.DEFAULT_PROVIDER
+    vpub.update({"enabled": bool(f.get("vision.enabled")),
+                 "provider": provider if provider in vision.PROVIDERS else vision.DEFAULT_PROVIDER,
+                 "model": (f.get("vision.model") or vision.DEFAULT_MODEL).strip()[:80]})
+    if "vision.gemini_model" in f:
+        vpub["gemini_model"] = vision.clean_gemini_model(f.get("vision.gemini_model"))
+    set_setting(db, "vision", vpub)
     vsec = dict(get_setting(db, "secret.vision", {}) or {})
-    if (f.get("vision.api_key") or "").strip():
-        vsec["api_key"] = f["vision.api_key"].strip()[:300]
-    if f.get("vision.clear"):
-        vsec.pop("api_key", None)
+    for field, key, clear in (("vision.api_key", "api_key", "vision.clear"), ("vision.gemini_api_key", "gemini_api_key", "vision.gemini_clear")):
+        if (f.get(field) or "").strip():
+            vsec[key] = f[field].strip()[:300]
+        if f.get(clear):
+            vsec.pop(key, None)
     set_setting(db, "secret.vision", vsec)
     set_setting(db, "providers.options", opts)
     audit.log(db, ctx.user_id, "update", "settings", None, "Info-Provider-Einstellungen geändert")
@@ -94,7 +107,7 @@ async def settings_save(request: Request, db: Session = Depends(get_db), ctx=Dep
 
 @router.post("/admin/info-provider/vision/test")
 async def vision_test(request: Request, db: Session = Depends(get_db), ctx=Depends(require("system", 1))):
-    """Schickt ein kleines Testbild (Widerstand-Farbringe) an die KI."""
+    """Schickt ein kleines Testbild (Widerstand-Farbringe) an die KI (gespeicherter Anbieter)."""
     from PIL import Image, ImageDraw
 
     from ..services import vision
@@ -108,16 +121,19 @@ async def vision_test(request: Request, db: Session = Depends(get_db), ctx=Depen
 
     buf = io.BytesIO()
     img.save(buf, "PNG")
+    conf = vision.load_config(db)
+    prov = vision.PROVIDERS.get(conf["provider"], "")
     try:
-        res = await vision.analyze([buf.getvalue()], vision.load_config(db), "Testbild: gezeichneter Widerstand")
+        res = await vision.analyze([buf.getvalue()], conf, "Testbild: gezeichneter Widerstand")
         wert = next((p["wert"] for p in res["parameter"] if p["name"].lower() == "widerstand"), "?")
-        flash(request, f"Bilderkennung funktioniert: „{res['name']}“ (Widerstand {wert} Ω).")
+        flash(request, f"Bilderkennung ({prov}) funktioniert: „{res['name']}“ (Widerstand {wert} Ω).")
     except vision.VisionError as e:
-        flash(request, str(e), "err")
+        flash(request, f"{prov}: {e}", "err")
     return redirect("/admin/info-provider#vision")
 
 
 class VisionCheckIn(BaseModel):
+    provider: str = ""
     api_key: str = ""
     model: str = ""
 
@@ -125,12 +141,15 @@ class VisionCheckIn(BaseModel):
 @router.post("/api/v1/vision/check")
 async def vision_check(body: VisionCheckIn, db: Session = Depends(get_db), ctx=Depends(require("system", 1))):
     """„Verbindung testen“ (v0.36.3): kleiner Text-Aufruf mit gespeichertem bzw. gerade eingetipptem Schlüssel/Modell.
-    Antwort immer 200: {"ok": true, "message"} oder {"ok": false, "message": <Meldung der API im Klartext>}."""
+    Antwort immer 200: {"ok": true, "message"} oder {"ok": false, "message": <Meldung der API im Klartext>}.
+    v0.37: "provider" wählt den Anbieter (ohne Angabe der gespeicherte); bei Gemini kommen "models" und "default" mit."""
     from ..services import vision
 
-    conf = dict(vision.load_config(db))
+    conf = vision.load_config(db)
+    if body.provider.strip():
+        conf = vision.use_provider(conf, body.provider.strip())
     if body.api_key.strip():
-        conf["api_key"] = body.api_key.strip()
+        conf["api_key"] = body.api_key.strip()[:300]
     if body.model.strip():
         conf["model"] = body.model.strip()[:80]
     try:
