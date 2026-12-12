@@ -623,3 +623,7 @@ tr.sel-row td:first-child .thumb { display: inline-flex; vertical-align: middle;
 .crop-controls { margin-top: 10px; flex-wrap: wrap; gap: 8px; }
 .crop-result { text-align: center; }
 .crop-result img { max-width: 100%; max-height: 60vh; border-radius: 6px; border: 1px solid var(--border); }
+
+/* v0.36: Platte per Foto erkennen – von der KI unsicher gelesene Felder */
+.ai-unsure { background: color-mix(in srgb, #f5c518 28%, var(--surface, #fff)) !important; border-color: #d9a400 !important; }
+.ai-unsure-note { background: color-mix(in srgb, #f5c518 28%, transparent); padding: 4px 8px; border-radius: 6px; }

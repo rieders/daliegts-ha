@@ -275,14 +275,24 @@ def find_handmade_twin(db: Session, data: dict) -> MediaRecord | None:
 
     Hat die vorhandene Platte eine ID, ist eine Platte mit gleichem Titel eine andere Pressung (= neue Platte).
     """
-    artist, album = _str(data.get("artist")).lower(), _str(data.get("album")).lower()
-    if not artist or not album:
-        return None
-    q = select(MediaRecord).where(func.lower(MediaRecord.artist) == artist, func.lower(MediaRecord.album) == album,
-                                  func.coalesce(MediaRecord.musicbrainz_id, "") == "", func.coalesce(MediaRecord.discogs_id, "") == "")
-    year = _int(data.get("year"))
-    q = q.where(MediaRecord.year == year) if year is not None else q.where(MediaRecord.year.is_(None))
-    return db.scalar(q.order_by(MediaRecord.id).limit(1))
+    twins = _title_twins(db, _str(data.get("artist")), _str(data.get("album")), _int(data.get("year")), without_ids=True)
+    return twins[0] if twins else None
+
+
+def _fold(s: str | None) -> str:
+    return (s or "").strip().casefold()
+
+
+def _title_twins(db: Session, artist: str, album: str, year: int | None, without_ids: bool) -> list[MediaRecord]:
+    """Platten mit gleichem Interpret, Album und Jahr (Groß-/Kleinschreibung egal – auch bei Umlauten: SQLite-lower()
+    kennt nur ASCII, deshalb wird in Python verglichen). without_ids: nur Platten ohne MusicBrainz- und Discogs-ID."""
+    a, b = _fold(artist), _fold(album)
+    if not a or not b:
+        return []
+    q = select(MediaRecord).where(MediaRecord.year == year if year is not None else MediaRecord.year.is_(None))
+    if without_ids:
+        q = q.where(func.coalesce(MediaRecord.musicbrainz_id, "") == "", func.coalesce(MediaRecord.discogs_id, "") == "")
+    return [r for r in db.scalars(q.order_by(MediaRecord.id)).unique() if _fold(r.artist) == a and _fold(r.album) == b]
 
 
 def find_record_duplicate(db: Session, data: dict) -> MediaRecord | None:
@@ -691,7 +701,7 @@ def _has_ids(rec: MediaRecord) -> bool:
 
 
 def _twin_key(rec: MediaRecord) -> tuple | None:
-    a, b = (rec.artist or "").strip().lower(), (rec.album or "").strip().lower()
+    a, b = _fold(rec.artist), _fold(rec.album)
     return (a, b, rec.year) if a and b else None
 
 
@@ -711,16 +721,12 @@ def copies_of(db: Session, entry: MediaRecord | BookRecord) -> list:
     codes = [c.code for c in rec.item.codes]
     if codes:
         conds.append(MediaRecord.item_id.in_(select(ItemCode.item_id).where(ItemCode.code.in_(codes))))
-    key = _twin_key(rec)
-    if key:
-        twin = ((func.lower(MediaRecord.artist) == key[0]) & (func.lower(MediaRecord.album) == key[1])
-                & (MediaRecord.year == key[2] if key[2] is not None else MediaRecord.year.is_(None)))
-        if _has_ids(rec):  # nur Platten ohne IDs (von Hand erfasst) gelten über den Titel als dieselbe
-            twin = twin & (func.coalesce(MediaRecord.musicbrainz_id, "") == "") & (func.coalesce(MediaRecord.discogs_id, "") == "")
-        conds.append(twin)
-    if not conds:
-        return []
-    return list(db.scalars(select(MediaRecord).where(MediaRecord.id != rec.id, or_(*conds)).order_by(MediaRecord.id)).unique())
+    # Titel-Zwilling: nur, wenn eine der beiden Platten keine IDs hat (von Hand erfasst)
+    found = {r.id: r for r in _title_twins(db, rec.artist, rec.album, rec.year, without_ids=_has_ids(rec))}
+    if conds:
+        found.update({r.id: r for r in db.scalars(select(MediaRecord).where(or_(*conds))).unique()})
+    found.pop(rec.id, None)
+    return [found[i] for i in sorted(found)]
 
 
 def copy_counts(db: Session, rows: list) -> dict[int, int]:

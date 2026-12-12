@@ -339,12 +339,13 @@ class Discogs(_Client):
             raise ProviderError("Discogs: unerwartete Antwort.") from e
 
     async def search(self, artist: str = "", album: str = "", barcode: str = "", catno: str = "", fmt: str = "",
-                     limit: int = 10) -> list[RecordHit]:
+                     limit: int = 10, label: str = "", year: str = "") -> list[RecordHit]:
         params = {"type": "release", "per_page": limit}
         barcode = re.sub(r"[^0-9]", "", barcode or "")
         if barcode:
             fmt = ""  # Barcode ist eindeutig genug; ein Formatfilter würde falsch gepflegte Formate verwerfen
-        for k, v in (("artist", artist), ("release_title", album), ("barcode", barcode), ("catno", catno), ("format", fmt)):
+        for k, v in (("artist", artist), ("release_title", album), ("barcode", barcode), ("catno", catno), ("format", fmt),
+                     ("label", label), ("year", str(year or ""))):  # label/year: Plattenerkennung per Foto (v0.36)
             if v:
                 params[k] = v.strip()
         if len(params) == 2:

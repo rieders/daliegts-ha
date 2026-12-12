@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.36.0 – 2026-12-12
+
+- **Platte per Foto erkennen** (Sammlung › Tonträger › „📷 Per Foto erkennen“), für Platten ohne lesbaren Barcode, z. B. Amiga:
+  - Bis zu 3 Fotos: **Vorderseite** (Pflicht), **Rückseite** (empfohlen, Trackliste), **Label** (optional). Am Handy öffnet sich direkt die Kamera; der Browser verkleinert die Fotos vorher auf höchstens 1568 px.
+  - **KI-Auswertung** mit der vorhandenen Bilderkennung (gleicher API-Schlüssel, gleiches Modell), alle Bilder in einem Aufruf. Eigener Prompt für Plattenhüllen: Interpret, Album, Label, Katalognummer, Jahr, Land, Barcode, Medium, Trackliste (A1 …, Dauer) und Notizen, je Feld mit Sicherheitswert. Nur ablesen, nichts erfinden: Unlesbares bleibt leer.
+  - **Online-Abgleich** mit den vorhandenen Providern, bis etwas gefunden wird: Barcode (wie Platten scannen) → Label + Katalognummer (Discogs, auch ohne Label, dann MusicBrainz) → Interpret + Album (Discogs, dann MusicBrainz). Bis zu 5 Treffer mit Cover, Jahr, Land, Label/Kat.-Nr. und **„Tracks passen: 9/10“** (unscharfer Titelvergleich, Groß-/Kleinschreibung, Umlaute und Klammerzusätze egal), bester zuerst.
+  - Treffer wählen: Daten, Trackliste und offizielles Cover wie beim Platten-Scan, dazu das Foto der Vorderseite als neues Hüllenbild **„Eigenes Foto“**. **„Keiner passt – aus dem Foto anlegen“**: gelesene Angaben und Trackliste; das Cover ist das Frontfoto, automatisch gerade gezogen (die KI liefert die vier Ecken der Hülle, `cover_warp` entzerrt). Der Zuschnitt-Dialog bleibt zum Nachjustieren offen.
+  - Unsicher gelesene Felder (Sicherheit unter 0,6) sind **gelb markiert**, mit Tooltip „von der KI unsicher gelesen“.
+  - Fortschritt „Lese Hülle … / Suche online …“. Beim Speichern greift die Dubletten-Rückfrage.
+  - Ohne API-Schlüssel ist der Knopf ausgegraut, mit dem Hinweis „In Verwaltung → KI-Erkennung einrichten“.
+  - **Datenschutz**: Im Dialog steht der Hinweis „Fotos werden zur Erkennung an die Anthropic-API gesendet“. Auf dem Server bleiben die Fotos nur, wenn gespeichert wird; vorher liegen sie nur im Browser, temporäre Dateien gibt es nicht.
+  - Neue Endpunkte `POST /api/v1/collection/records/vision` und `…/vision/match` (speichern nichts). `POST /records` nimmt `cover_foto`, `Discogs.search` kann nach Label und Jahr filtern. Anleitung mit Foto-Tipps: `docs/PLATTE-PER-FOTO.md`.
+- **Fehler behoben: Von Hand erfasste Platten mit Umlaut wurden nicht als Dublette erkannt.** SQLite schreibt mit `lower()` nur ASCII-Buchstaben klein, deshalb galten „Über sieben Brücken“ und „über sieben Brücken“ als verschieden. Der Vergleich von Interpret + Album läuft jetzt in Python (`casefold`), für die Dubletten-Regel und für „Weitere Exemplare“.
+- Intern: Der Aufruf an die KI (`vision.ask`) ist jetzt für Bauteil- und Plattenerkennung gemeinsam; die Bauteil-Erkennung ist unverändert.
+
 ## v0.35.0 – 2026-12-12
 
 - **Rückfrage bei Dubletten statt stillem Aktualisieren.** Wer einen Tonträger oder ein Buch neu anlegt, das es nach der Dubletten-Regel schon gibt (gleiche MusicBrainz-/Discogs-ID, gleicher Barcode bzw. Interpret + Album + Jahr bei Platten ohne IDs; bei Büchern gleiche ISBN), bekommt über dem Formular die Rückfrage „Dieses Medium gibt es schon in der Sammlung: Interpret – Album (Jahr, Medium) bzw. Titel – Autor“ mit Vorschaubild und Link:

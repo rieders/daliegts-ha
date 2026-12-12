@@ -209,6 +209,56 @@ async def records_scan(body: RecordScanIn, db: Session = Depends(get_db), ctx=De
         return {"status": "choose", "hits": hits, "notes": notes, "query": query}
 
 
+# ------------------------------------------------------------------ Platte per Foto erkennen (v0.36)
+MAX_PHOTO_BYTES = 15 * 1024 * 1024  # der Browser verkleinert vorher auf 1568 px
+
+
+async def _photo(up: UploadFile | None) -> bytes:
+    if up is None or not getattr(up, "filename", ""):
+        return b""
+    data = await up.read(MAX_PHOTO_BYTES + 1)
+    if len(data) > MAX_PHOTO_BYTES:
+        raise HTTPException(413, "Foto zu groß (höchstens 15 MB).")
+    return data
+
+
+@router.post("/records/vision")
+async def records_vision(front: UploadFile | None = File(None), back: UploadFile | None = File(None), label: UploadFile | None = File(None),
+                         db: Session = Depends(get_db), ctx=Depends(require("items", 3))):
+    """Schritt 1 „Per Foto erkennen“: 1–3 Fotos (Vorderseite Pflicht) -> von der KI gelesene Angaben mit Sicherheit je Feld,
+    Trackliste und Cover-Ecken. Speichert nichts; die Fotos werden nur im Speicher an die Anthropic-API gegeben."""
+    from ..services import record_vision as rv
+    from ..services import vision
+
+    if not vision.active(db):
+        raise HTTPException(400, "Die KI-Erkennung ist nicht eingerichtet (Verwaltung › Info-Provider › Bilderkennung).")
+    images = {"front": await _photo(front), "back": await _photo(back), "label": await _photo(label)}
+    if not images["front"]:
+        raise HTTPException(400, "Bitte ein Foto der Vorderseite aufnehmen.")
+    try:
+        read = await rv.read_cover(images, vision.load_config(db))
+    except vision.VisionError as e:
+        raise HTTPException(502, str(e)) from e
+    return {"read": read}
+
+
+class VisionMatchIn(BaseModel):
+    fields: dict = {}
+    tracks: list = []
+
+
+@router.post("/records/vision/match")
+async def records_vision_match(body: VisionMatchIn, db: Session = Depends(get_db), ctx=Depends(require("items", 3))):
+    """Schritt 2 „Per Foto erkennen“: gelesene Angaben -> bis zu 5 Treffer (Barcode, dann Label + Kat.-Nr., dann
+    Interpret + Album), bewertet über den Vergleich der Tracklisten. Speichert nichts; beim Speichern des
+    Formulars greift die Dubletten-Rückfrage."""
+    from ..services import record_vision as rv
+
+    async with market.new_client() as client:
+        res = await rv.match(cfg.load(db), client, {"fields": body.fields, "tracks": body.tracks})
+    return res
+
+
 @router.post("/records/market")
 def records_market_all(db: Session = Depends(get_db), ctx=Depends(require("items", 2))):
     """Marktwert für die ganze Sammlung im Hintergrund aktualisieren (ältester Stand zuerst)."""
@@ -244,6 +294,7 @@ async def record_save(
     category_id: int | None = Form(None), tracks: str | None = Form(None),
     cover_front: UploadFile | None = File(None), cover_back: UploadFile | None = File(None),
     cover_inlay: UploadFile | None = File(None), cover_label: UploadFile | None = File(None),
+    cover_foto: UploadFile | None = File(None),
     cover_front_url: str | None = Form(None), cover_back_url: str | None = Form(None), duplicate: str | None = Form(None),
     db: Session = Depends(get_db), ctx=Depends(require("items", 2)),
 ):
@@ -268,7 +319,7 @@ async def record_save(
             check(ctx, "items", 3)
             return _dup_conflict(col.record_json(db, dup, TreeCache(db)), len(col.copies_of(db, dup)) + 1, dup_label_record(dup))
     loc_id = _location_id(db, location)
-    covers = await _covers({"front": cover_front, "back": cover_back, "inlay": cover_inlay, "label": cover_label},
+    covers = await _covers({"front": cover_front, "back": cover_back, "inlay": cover_inlay, "label": cover_label, "foto": cover_foto},
                            {"front": cover_front_url, "back": cover_back_url})
     try:
         rec, created = col.upsert_record(db, data, ctx.user_id, loc_id, covers, record_id=id, category_id=category_id,

@@ -123,15 +123,18 @@ def extract_json(text: str) -> dict:
         raise VisionError("Die KI-Antwort war nicht lesbar – bitte erneut versuchen.")
 
 
-async def analyze(images: list[bytes], conf: dict, hint: str = "", categories: list[str] | None = None, params: list[str] | None = None,
-                  client: httpx.AsyncClient | None = None) -> dict:
+async def ask(images: list[bytes], prompt: str, conf: dict, client: httpx.AsyncClient | None = None, max_tokens: int = 1500,
+              max_images: int = 3) -> str:
+    """Ein Aufruf an Claude-Vision (Bilder + Text) – gemeinsamer Weg für Bauteil- und Plattenerkennung (v0.36).
+    Liefert den Antworttext; Fehler als VisionError mit verständlicher Meldung."""
     if not conf.get("api_key"):
         raise VisionError("Kein API-Schlüssel für die Bilderkennung hinterlegt (Verwaltung › Info-Provider).")
     if not images:
         raise VisionError("Bitte mindestens ein Foto aufnehmen.")
-    content = [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": prepare_image(b)}} for b in images[:3]]
-    content.append({"type": "text", "text": build_prompt(hint, categories or [], params or [])})
-    body = {"model": conf.get("model") or DEFAULT_MODEL, "max_tokens": 1500, "messages": [{"role": "user", "content": content}]}
+    content = [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": prepare_image(b)}}
+               for b in images[:max_images]]
+    content.append({"type": "text", "text": prompt})
+    body = {"model": conf.get("model") or DEFAULT_MODEL, "max_tokens": max_tokens, "messages": [{"role": "user", "content": content}]}
     headers = {"x-api-key": conf["api_key"], "anthropic-version": "2023-06-01", "content-type": "application/json"}
     own = client is None
     client = client or httpx.AsyncClient(timeout=90)
@@ -154,7 +157,12 @@ async def analyze(images: list[bytes], conf: dict, hint: str = "", categories: l
         except ValueError:
             msg = ""
         raise VisionError(f"KI-Fehler {r.status_code}: {msg}"[:300])
-    text = "".join(part.get("text", "") for part in r.json().get("content", []) if part.get("type") == "text")
+    return "".join(part.get("text", "") for part in r.json().get("content", []) if part.get("type") == "text")
+
+
+async def analyze(images: list[bytes], conf: dict, hint: str = "", categories: list[str] | None = None, params: list[str] | None = None,
+                  client: httpx.AsyncClient | None = None) -> dict:
+    text = await ask(images, build_prompt(hint, categories or [], params or []), conf, client)
     return normalize_result(extract_json(text))
 
 

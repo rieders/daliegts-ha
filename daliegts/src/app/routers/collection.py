@@ -51,9 +51,10 @@ def collection_page(request: Request, art: str = "tontraeger", ansicht: str = "g
     f = col.Filters(q=q.strip(), medium=medium, genre=genre, year=_int(jahr), digitized=digital, series=reihe, language=sprache,
                     read=gelesen, location_id=_int(ort))
     tot = col.totals(db)
+    from ..services import vision
     c = {"art": art, "ansicht": ansicht, "views": VIEWS, "q": q, "filters": {"medium": medium, "genre": genre, "jahr": jahr, "digital": digital,
          "ort": ort, "reihe": reihe, "sprache": sprache, "gelesen": gelesen}, "totals": tot, "tc": tc, "job": job,
-         "MEDIA_MEDIUMS": MEDIA_MEDIUMS, "GRADES": GRADES}
+         "MEDIA_MEDIUMS": MEDIA_MEDIUMS, "GRADES": GRADES, "vision_active": vision.active(db)}
     if art == "tontraeger":
         all_rows = col.query_records(db, col.Filters())
         rows = col.query_records(db, f) if any((f.q, f.medium, f.genre, f.year, f.digitized, f.location_id)) else all_rows
@@ -96,11 +97,15 @@ def _record(db: Session, record_id: int) -> MediaRecord:
 
 
 @router.get("/sammlung/tontraeger/neu")
-def record_new(request: Request, barcode: str = "", ort: str = "", db: Session = Depends(get_db), ctx=Depends(require("items", 3))):
+def record_new(request: Request, barcode: str = "", ort: str = "", foto: str = "", db: Session = Depends(get_db),
+               ctx=Depends(require("items", 3))):
+    from ..services import vision
+
     conf = cfg.load(db)
     return render(request, "record_form.html", {"rec": None, "data": {"barcode": barcode, "medium": "LP", "tracks": []}, "preset_location": ort,
                                                 "MEDIA_MEDIUMS": MEDIA_MEDIUMS, "GRADES": GRADES, "COVER_ROLES": COVER_ROLES,
-                                                "has_discogs_token": bool(conf.get("discogs_token")), "covers": {}})
+                                                "has_discogs_token": bool(conf.get("discogs_token")), "covers": {},
+                                                "vision_active": vision.active(db), "foto": foto == "1"})
 
 
 @router.get("/sammlung/tontraeger/scannen")

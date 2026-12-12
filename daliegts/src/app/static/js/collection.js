@@ -62,12 +62,118 @@ function collSelect(records) {
   };
 }
 
+// ------------------------------------------------------------------ Platte per Foto erkennen (v0.36)
+const VISION_MAX = 1568; // wie vision.prepare_image: größere Fotos schon im Browser verkleinern (schneller, günstiger)
+const AI_FIELDS = ["artist", "album", "year", "medium", "label", "catalog_no", "country", "barcode"];
+
+// Datei -> {blob (JPEG, max. 1568 px, EXIF-Drehung eingerechnet), url, w, h}
+async function visionPrepare(file) {
+  const url0 = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((res, rej) => {
+      const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error("Das Bild lässt sich nicht öffnen.")); i.src = url0;
+    });
+    const k = Math.min(1, VISION_MAX / Math.max(img.naturalWidth, img.naturalHeight));
+    const w = Math.round(img.naturalWidth * k), h = Math.round(img.naturalHeight * k);
+    const c = document.createElement("canvas");
+    c.width = w; c.height = h;
+    c.getContext("2d").drawImage(img, 0, 0, w, h);
+    const blob = await new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error("Verkleinern fehlgeschlagen."))), "image/jpeg", 0.88));
+    return { blob, url: URL.createObjectURL(blob), w, h };
+  } finally { URL.revokeObjectURL(url0); }
+}
+
+// Gelesene Trackliste (A1 …) -> Formular-Titel
+function aiTracks(tracks) {
+  return (tracks || []).map((t, i) => ({ side: t.side || "A", position: t.position || i + 1, title: t.title || "", artist: t.artist || "",
+    length_seconds: t.length_seconds ?? null }));
+}
+
+function recordVisionMixin(cfg) {
+  return {
+    photoOpen: !!cfg.foto, ph: { front: null, back: null, label: null }, phase: "", ai: null, aiHits: [], aiNotes: [], aiUnsure: [],
+    async photoChosen(role, ev) {
+      const f = ev.target.files && ev.target.files[0];
+      ev.target.value = "";
+      if (!f) return;
+      try {
+        if (this.ph[role]) URL.revokeObjectURL(this.ph[role].url);
+        this.ph[role] = await visionPrepare(f);
+      } catch (e) { toast("Fehler: " + e.message); }
+    },
+    async recognize() {
+      if (!this.ph.front) { toast("Bitte zuerst die Vorderseite fotografieren."); return; }
+      this.ai = null; this.aiHits = []; this.aiNotes = [];
+      this.phase = "read";
+      try {
+        const fd = new FormData();
+        for (const role of ["front", "back", "label"]) if (this.ph[role]) fd.append(role, this.ph[role].blob, role + ".jpg");
+        const r = await api("/api/v1/collection/records/vision", fd);
+        this.ai = r.read;
+        this.aiNotes = [...(r.read.notes || [])];
+        this.phase = "match";
+        const m = await api("/api/v1/collection/records/vision/match", { fields: r.read.fields, tracks: r.read.tracks });
+        this.aiHits = m.hits || [];
+        this.aiNotes.push(...(m.notes || []));
+      } catch (e) { this.aiNotes.push("Fehler: " + e.message); }
+      this.phase = "";
+    },
+    aiCls(field) { return this.aiUnsure.includes(field) ? "ai-unsure" : ""; },
+    aiTip(field) { return this.aiUnsure.includes(field) ? "von der KI unsicher gelesen" : ""; },
+    aiSeen(name) { if (name && this.aiUnsure.includes(name)) this.aiUnsure = this.aiUnsure.filter((x) => x !== name); },
+    // eigene Fotos als Hüllenbilder (werden erst mit „Speichern“ hochgeladen)
+    aiOwnPhoto(role, p) {
+      if (!p) return;
+      this.cropped[role] = p.blob; this.files[role] = true; this.preview[role] = p.url;
+    },
+    // Treffer gewählt: Daten, Trackliste und offizielles Cover wie beim Platten-Scan, dazu das Foto der Vorderseite als „Eigenes Foto“
+    async aiPick(h) {
+      this.aiUnsure = [];
+      await this.pick(h);
+      if (!this.d.barcode && this.ai && this.ai.fields.barcode) this.d.barcode = this.ai.fields.barcode;
+      this.aiOwnPhoto("foto", this.ph.front);
+      if (this.ph.label) this.aiOwnPhoto("label", this.ph.label);
+      this.photoOpen = false;
+    },
+    // Keiner passt: gelesene Felder + Trackliste; Cover = Foto der Vorderseite, mit cover_warp gerade gezogen (Zuschnitt zum Nachjustieren)
+    async fromPhoto() {
+      const a = this.ai;
+      if (!a) return;
+      for (const k of AI_FIELDS) {
+        const v = a.fields[k];
+        if (v !== null && v !== undefined && v !== "") this.d[k] = String(v);
+      }
+      if (!a.fields.medium) this.d.medium = this.d.medium || "LP";
+      if (a.tracks && a.tracks.length) this.d.tracks = aiTracks(a.tracks);
+      this.aiUnsure = [...(a.unsure || [])];
+      this.d.musicbrainz_id = ""; this.d.discogs_id = ""; this.urls = {};
+      if (this.ph.back) this.aiOwnPhoto("back", this.ph.back);
+      if (this.ph.label) this.aiOwnPhoto("label", this.ph.label);
+      this.photoOpen = false;
+      toast("Aus dem Foto übernommen – gelb markierte Felder bitte prüfen.");
+      await this.aiWarpFront(a.corners);
+    },
+    async aiWarpFront(corners) {
+      const f = this.ph.front;
+      if (!f || typeof cropFresh !== "function") return;
+      const pts = corners && corners.length === 4 ? corners.map(([x, y]) => ({ x: x * f.w, y: y * f.h })) : cropInset(f.w, f.h, 0);
+      this.cr = { ...cropFresh(true), open: true, role: "front", label: "Vorderseite (aus dem Foto)", upload: f.blob,
+                  src: URL.createObjectURL(f.blob), w: f.w, h: f.h, pts, busy: true };
+      await this.cropApply();  // -> Vorschau; „Zuschnitt ändern“ zum Nachjustieren
+      if (this.cr.blob) {  // gleich ins Formular übernehmen – der Dialog bleibt zum Prüfen offen
+        this.cropped.front = this.cr.blob; this.files.front = true; this.preview.front = this.cr.result;
+      } else { this.cr.step = "crop"; this.$nextTick(() => this.cropMeasure && this.cropMeasure()); }
+    },
+  };
+}
+
 // ------------------------------------------------------------------ Tonträger
 function recordForm(cfg) {
   const data = cfg.data || {};
   return {
     ...cameraMixin(),
     ...(typeof coverCrop === "function" ? coverCrop(true) : {}),
+    ...recordVisionMixin(cfg),
     id: cfg.id,
     d: {
       artist: data.artist || "", album: data.album || "", year: data.year || "", medium: data.medium || "LP", genre: data.genre || "",

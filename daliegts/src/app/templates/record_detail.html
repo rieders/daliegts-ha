@@ -21,7 +21,7 @@
     <div class="gallery">
       {% for role in ('front', 'back') if covers[role] %}<figure><a href="{{ covers[role] }}" target="_blank" rel="noopener"><img src="{{ covers[role] }}" alt="{{ COVER_ROLES[role] }}"></a><figcaption>{{ COVER_ROLES[role] }}</figcaption></figure>{% endfor %}
     </div>
-    {% set extra = [] %}{% for role in ('inlay', 'label') if covers[role] %}{% set _ = extra.append(role) %}{% endfor %}
+    {% set extra = [] %}{% for role in ('inlay', 'label', 'foto') if covers[role] %}{% set _ = extra.append(role) %}{% endfor %}
     {% if extra %}<div class="gallery small-imgs" style="margin-top:10px">
       {% for role in extra %}<figure><a href="{{ covers[role] }}" target="_blank" rel="noopener"><img src="{{ covers[role] }}" alt="{{ COVER_ROLES[role] }}"></a><figcaption>{{ COVER_ROLES[role] }}</figcaption></figure>{% endfor %}
     </div>{% endif %}

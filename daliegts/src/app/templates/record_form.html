@@ -8,7 +8,66 @@
 <div class="breadcrumb"><a href="/sammlung?art=tontraeger">Sammlung</a>{% if rec %} › <a href="/sammlung/tontraeger/{{ rec.id }}">{{ rec.album }}</a>{% endif %}</div>
 <h1>{{ 'Tonträger bearbeiten' if rec else 'Neuer Tonträger' }}</h1>
 
-<div x-data='recordForm({{ {"data": data, "id": rec.id if rec else none, "covers": covers}|tojson }})' x-init="init()">
+<div x-data='recordForm({{ {"data": data, "id": rec.id if rec else none, "covers": covers, "foto": foto|default(false)}|tojson }})' x-init="init()">
+  {% if not rec %}
+  <div class="row" style="margin-bottom: var(--gap)" x-show="!photoOpen">
+    {% if vision_active %}<button type="button" class="btn" @click="photoOpen = true">📷 Per Foto erkennen</button>
+    {% else %}<button type="button" class="btn" disabled title="In Verwaltung → KI-Erkennung einrichten">📷 Per Foto erkennen</button>
+      <span class="small muted">In Verwaltung → KI-Erkennung einrichten (<a href="/admin/info-provider#vision">Info-Provider › Bilderkennung</a>)</span>{% endif %}
+  </div>
+  {% if vision_active %}
+  <div class="card" id="foto" x-show="photoOpen" x-cloak>
+    <div class="row" style="justify-content: space-between"><h2 class="mt0">Per Foto erkennen</h2>
+      <button type="button" class="btn ghost sm" @click="photoOpen = false" aria-label="Schließen">✕</button></div>
+    <p class="small muted mt0">Vorderseite (Pflicht), Rückseite (empfohlen – dort steht meist die Trackliste) und Label der Platte (optional) fotografieren: gerade von oben, ohne Blitz-Spiegelung. Die KI liest die Angaben, DaLiegt’s sucht damit online; gespeichert wird erst mit „Speichern“.</p>
+    <div class="cover-pick">
+      {% for role, label in (('front', 'Vorderseite *'), ('back', 'Rückseite'), ('label', 'Label')) %}
+      <div class="slot">
+        <div class="small"><b>{{ label }}</b></div>
+        <template x-if="ph.{{ role }}"><img :src="ph.{{ role }}.url" alt="{{ label }}"></template>
+        <span class="crop-buttons">
+          <label class="btn sm">📷 Fotografieren<input type="file" accept="image/*" capture="environment" hidden @change="photoChosen('{{ role }}', $event)"></label>
+          <label class="btn sm ghost">Bild wählen<input type="file" accept="image/*" hidden @change="photoChosen('{{ role }}', $event)"></label>
+        </span>
+      </div>
+      {% endfor %}
+    </div>
+    <p class="small muted">🔒 Die Fotos werden zur Erkennung an die Anthropic-API gesendet (eigener API-Schlüssel, Verwaltung › Info-Provider). Auf dem Server bleiben sie nur, wenn du den Tonträger speicherst.</p>
+    <div class="row">
+      <button type="button" class="btn primary" :disabled="!ph.front || !!phase" @click="recognize()">Erkennen</button>
+      <span class="small" x-show="phase" x-cloak><span x-text="phase === 'read' ? 'Lese Hülle …' : 'Suche online …'"></span></span>
+    </div>
+    <progress x-show="phase" x-cloak :value="phase === 'read' ? 1 : 2" max="3" style="width: 100%; margin-top: 6px"></progress>
+    <template x-for="n in aiNotes"><p class="small" style="color: var(--warn)" x-text="n"></p></template>
+    <template x-if="ai && !phase">
+      <div style="margin-top: 8px">
+        <p class="small mt0"><b>Gelesen:</b> <span x-text="[ai.fields.artist, ai.fields.album].filter(Boolean).join(' – ') || '–'"></span>
+          <span class="muted" x-text="[ai.fields.label, ai.fields.catalog_no, ai.fields.year, ai.fields.country].filter(Boolean).join(' · ')"></span>
+          <span class="muted" x-show="ai.tracks.length" x-text="'· ' + ai.tracks.length + ' Titel'"></span>
+          <span class="muted" x-show="ai.fields.notes" x-text="'· ' + ai.fields.notes"></span></p>
+        <div class="hits">
+          <template x-for="h in aiHits" :key="h.source + h.id">
+            <button type="button" class="hit" @click="aiPick(h)">
+              <template x-if="h.thumb || h.cover_front"><img :src="h.thumb || h.cover_front" alt="" loading="lazy" referrerpolicy="no-referrer"></template>
+              <template x-if="!(h.thumb || h.cover_front)"><span class="noimg"></span></template>
+              <span class="grow"><b x-text="h.artist + ' – ' + h.album"></b><br>
+                <span class="small muted" x-text="[h.year, h.country, h.label, h.catalog_no, h.format || h.medium].filter(Boolean).join(' · ')"></span></span>
+              <span class="badge" :class="h.track_match && h.track_match.total && h.track_match.matched / h.track_match.total >= 0.7 ? 'ok' : ''"
+                    x-show="h.track_match" x-text="h.track_match ? 'Tracks passen: ' + h.track_match.text : ''"></span>
+              <span class="badge" x-text="(h.sources || [h.source]).map(s => ({musicbrainz: 'MusicBrainz', discogs: 'Discogs'}[s] || s)).join(' + ')"></span>
+            </button>
+          </template>
+          <button type="button" class="hit" @click="fromPhoto()">
+            <span class="noimg">📷</span>
+            <span class="grow"><b x-text="aiHits.length ? 'Keiner passt – aus dem Foto anlegen' : 'Online nichts gefunden – aus dem Foto anlegen'"></b><br>
+              <span class="small muted">Gelesene Angaben und Trackliste übernehmen, Cover = Foto der Vorderseite (gerade gezogen)</span></span>
+          </button>
+        </div>
+      </div>
+    </template>
+  </div>
+  {% endif %}
+  {% endif %}
   <div class="card">
     <h2 class="mt0">Online suchen</h2>
     <p class="small muted">Interpret + Album oder Barcode / Katalognummer. Quellen: MusicBrainz{{ ' und Discogs' if has_discogs_token else ' (Discogs-Suche braucht ein Token, siehe Verwaltung › Sammlung)' }}.</p>
@@ -46,19 +105,19 @@
   </div>
 
   {{ dup_box(true) }}
-  <form x-ref="form" @submit.prevent="save()" enctype="multipart/form-data">
+  <form x-ref="form" @submit.prevent="save()" @input="aiSeen($event.target.name)" @change="aiSeen($event.target.name)" enctype="multipart/form-data">
     <div class="card">
       <h2 class="mt0">Angaben</h2>
       <div class="fields">
-        <div><label>Interpret *</label><input name="artist" x-model="d.artist" required></div>
-        <div><label>Album *</label><input name="album" x-model="d.album" required></div>
-        <div><label>Jahr</label><input name="year" x-model="d.year" inputmode="numeric" maxlength="4"></div>
-        <div><label>Medium</label><select name="medium" x-model="d.medium">{% for k, v in MEDIA_MEDIUMS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
-        <div><label>Genre</label><input name="genre" x-model="d.genre"></div>
-        <div><label>Label</label><input name="label" x-model="d.label"></div>
-        <div><label>Katalognummer</label><input name="catalog_no" x-model="d.catalog_no"></div>
-        <div><label>Land</label><input name="country" x-model="d.country"></div>
-        <div><label>Barcode</label><input name="barcode" x-model="d.barcode" inputmode="numeric"></div>
+        <div><label>Interpret *</label><input name="artist" x-model="d.artist" :class="aiCls('artist')" :title="aiTip('artist')" required></div>
+        <div><label>Album *</label><input name="album" x-model="d.album" :class="aiCls('album')" :title="aiTip('album')" required></div>
+        <div><label>Jahr</label><input name="year" x-model="d.year" :class="aiCls('year')" :title="aiTip('year')" inputmode="numeric" maxlength="4"></div>
+        <div><label>Medium</label><select name="medium" x-model="d.medium" :class="aiCls('medium')" :title="aiTip('medium')">{% for k, v in MEDIA_MEDIUMS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
+        <div><label>Genre</label><input name="genre" x-model="d.genre" :class="aiCls('genre')" :title="aiTip('genre')"></div>
+        <div><label>Label</label><input name="label" x-model="d.label" :class="aiCls('label')" :title="aiTip('label')"></div>
+        <div><label>Katalognummer</label><input name="catalog_no" x-model="d.catalog_no" :class="aiCls('catalog_no')" :title="aiTip('catalog_no')"></div>
+        <div><label>Land</label><input name="country" x-model="d.country" :class="aiCls('country')" :title="aiTip('country')"></div>
+        <div><label>Barcode</label><input name="barcode" x-model="d.barcode" :class="aiCls('barcode')" :title="aiTip('barcode')" inputmode="numeric"></div>
         <div><label>Zustand Platte/Medium</label><select name="media_condition" x-model="d.media_condition"><option value="">–</option>{% for k, v in GRADES.items() %}<option value="{{ k }}">{{ k }} – {{ v }}</option>{% endfor %}</select></div>
         <div><label>Zustand Hülle</label><select name="sleeve_condition" x-model="d.sleeve_condition"><option value="">–</option>{% for k, v in GRADES.items() %}<option value="{{ k }}">{{ k }} – {{ v }}</option>{% endfor %}</select></div>
         <div><label>Lagerort</label>{{ locpicker(value=preset_location) }}</div>
@@ -90,6 +149,7 @@
 
     <div class="card">
       <h2 class="mt0">Titelliste</h2>
+      <p class="small ai-unsure-note" x-show="aiUnsure.includes('tracks')" x-cloak>Titelliste von der KI unsicher gelesen – bitte prüfen.</p>
       <div class="small muted track-edit"><span>Seite</span><span>Nr.</span><span>Titel</span><span class="tl">Länge</span><span></span></div>
       <template x-for="(t, i) in d.tracks" :key="i">
         <div class="track-edit">

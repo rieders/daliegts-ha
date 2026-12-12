@@ -36,6 +36,9 @@
     {% if me.can('items', 3) %}
       {% if rec_mode %}<a class="btn primary" href="/sammlung/tontraeger/neu">{{ icon('plus') }} Tonträger</a>
         <a class="btn" href="/sammlung/tontraeger/scannen">{{ icon('scan') }} Platten scannen</a>
+        {% if vision_active %}<a class="btn" href="/sammlung/tontraeger/neu?foto=1" title="Hülle fotografieren – die KI liest die Angaben, DaLiegt’s sucht online">📷 Per Foto erkennen</a>
+        {% else %}<span class="btn" aria-disabled="true" style="opacity:.5; cursor:not-allowed" title="In Verwaltung → KI-Erkennung einrichten">📷 Per Foto erkennen</span>
+          <a class="small muted" href="/admin/info-provider#vision">In Verwaltung → KI-Erkennung einrichten</a>{% endif %}
       {% else %}<a class="btn primary" href="/sammlung/buecher/neu">{{ icon('scan') }} Bücher scannen</a>{% endif %}
     {% endif %}
   </div>

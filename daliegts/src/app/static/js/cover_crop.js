@@ -164,7 +164,10 @@ function coverCrop(squareDefault) {
     },
     cropAttach(fd) {
       for (const [role, blob] of Object.entries(this.cropped)) {
-        if (blob) fd.set("cover_" + role, new File([blob], "cover-" + role + ".webp", { type: "image/webp" }));
+        if (!blob) continue;
+        const type = blob.type || "image/webp";  // v0.36: eigenes Foto (JPEG) neben entzerrten Covern (WebP)
+        const ext = type === "image/jpeg" ? ".jpg" : type === "image/png" ? ".png" : ".webp";
+        fd.set("cover_" + role, new File([blob], "cover-" + role + ext, { type }));
       }
     },
   };

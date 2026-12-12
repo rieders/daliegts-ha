@@ -765,7 +765,7 @@ MEDIA_MEDIUMS = {"LP": "LP", "Single": "Single", "Maxi": "Maxi", "CD": "CD", "Ka
 # Discogs-Zustandsstufen (Goldmine) – Schlüssel = Kürzel
 GRADES = {"M": "Mint", "NM": "Near Mint", "VG+": "Very Good Plus", "VG": "Very Good", "G+": "Good Plus", "G": "Good", "F": "Fair", "P": "Poor"}
 BOOK_BINDINGS = {"Hardcover": "Hardcover", "Taschenbuch": "Taschenbuch", "Heft": "Heft", "Sonstiges": "Sonstiges"}
-COVER_ROLES = {"front": "Vorderseite", "back": "Rückseite", "inlay": "Innenhülle/Inlay", "label": "Label"}
+COVER_ROLES = {"front": "Vorderseite", "back": "Rückseite", "inlay": "Innenhülle/Inlay", "label": "Label", "foto": "Eigenes Foto"}
 
 
 class MediaRecord(Base, TimestampMixin):
