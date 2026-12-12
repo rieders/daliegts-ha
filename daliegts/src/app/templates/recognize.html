@@ -24,9 +24,11 @@
     <h2 class="mt0">🤖 Foto vom Bauteil</h2>
     {% if vision_active %}
     <p class="small">Aufdruck, Farbringe, Wert und Gehäuse werden erkannt; danach sucht {{ APP_NAME }} Bestellnummern und Preise. Tipp: Aufdruck scharf und groß, bei Widerständen die Ringe gut ausgeleuchtet. Bis zu {{ 3 }} Fotos.</p>
-    <form method="post" action="/artikel/erkennen" enctype="multipart/form-data" onsubmit="this.querySelector('button').disabled=true; document.getElementById('busy').classList.remove('hide')">
+    <form method="post" action="/artikel/erkennen" enctype="multipart/form-data" data-draft="bauteil-erkennen" onsubmit="this.querySelector('button.big').disabled=true; document.getElementById('busy').classList.remove('hide')">
       <input type="hidden" name="ort" value="{{ ort }}"><input type="hidden" name="code" value="{{ code }}">
-      <input type="file" name="photos" accept="image/*" capture="environment" multiple required>
+      <div class="row"><button type="button" class="btn" data-camera="input[name=photos]" data-camera-title="Bauteil fotografieren" data-camera-hint="Aufdruck scharf und groß, ohne Blitz-Spiegelung">📷 Fotografieren</button>
+        <input type="file" name="photos" accept="image/*" multiple required class="grow" title="Bild wählen (auch mehrere)"></div>
+      <p class="small muted mt0">Jedes „📷 Fotografieren“ fügt ein weiteres Foto hinzu (bis zu 3).</p>
       <label>Hinweis (optional)</label><input name="hint" placeholder="z. B. „aus DDR-Gerät“, „SMD-Widerstand 0805“, „Elko 25 V“">
       <button class="btn primary big" style="width:100%;margin-top:10px">Erkennen</button>
       <div id="busy" class="hide small" style="margin-top:6px">⏳ Analysiere Foto und frage die Shops an … (ca. 10–30 s)</div>

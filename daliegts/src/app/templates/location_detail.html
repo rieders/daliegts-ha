@@ -107,11 +107,13 @@
 
   {% if me.can('locations', 2) %}
   <details class="card more"><summary>Bearbeiten</summary>
-    <form method="post" action="/orte/{{ loc.id }}/bearbeiten" enctype="multipart/form-data">
+    <form method="post" action="/orte/{{ loc.id }}/bearbeiten" enctype="multipart/form-data" data-draft="ort-{{ loc.id }}">
       <label>Name</label><input name="name" value="{{ loc.name }}">
       <label>Typ</label><select name="type">{% for k, v in LOCATION_TYPES.items() %}<option value="{{ k }}" {{ 'selected' if loc.type == k }}>{{ v }}</option>{% endfor %}</select>
       <label>Beschreibung (z. B. „hinter der Tür links“)</label><textarea name="description" rows="2">{{ loc.description }}</textarea>
-      <label>Foto</label><input type="file" name="photo" accept="image/*" capture="environment">
+      <label>Foto</label>
+      <div class="row"><button type="button" class="btn sm" data-camera="input[name=photo]" data-camera-title="Foto: {{ loc.name }}">📷 Fotografieren</button>
+        <input type="file" name="photo" accept="image/*" class="grow" title="Bild wählen"></div>
       {% if grid %}<label>LED-Anzeige für Abteile</label><select name="light_mode"><option value="both" {{ 'selected' if loc.light_mode == 'both' }}>LED-Abschnitt + Blinkcode</option><option value="segment" {{ 'selected' if loc.light_mode == 'segment' }}>nur LED-Abschnitt (pulsiert)</option><option value="blink" {{ 'selected' if loc.light_mode == 'blink' }}>nur Blinkcode</option></select>{% endif %}
       <label class="inline"><input type="checkbox" name="structural" value="1" {{ 'checked' if loc.structural }}> nur Struktur (kein eigener Bestand)</label>
       <label class="inline"><input type="checkbox" name="is_full" value="1" {{ 'checked' if loc.is_full }}> voll</label>

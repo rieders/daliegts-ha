@@ -4,7 +4,7 @@
 {% block content %}
 <h1>{{ item.name if item else 'Neuer Artikel' }}</h1>
 {% if not item %}<div class="note" style="margin-bottom:12px">Gängiges Bauteil? Im <a href="/katalog">Bauteil-Katalog</a> geht es schneller – Beschreibung, Parameter und Bild werden übernommen.</div>{% endif %}
-<form method="post" enctype="multipart/form-data" action="{{ '/artikel/%d/bearbeiten'|format(item.id) if item else '/artikel/neu' }}">
+<form method="post" enctype="multipart/form-data" action="{{ '/artikel/%d/bearbeiten'|format(item.id) if item else '/artikel/neu' }}" data-draft="{{ 'artikel-%d'|format(item.id) if item else 'artikel-neu' }}">
 <div class="cols-2">
 <div>
   <div class="card">
@@ -52,7 +52,9 @@
   <div class="card">
     <h2>Bild</h2>
     {% if item and item.image %}<div class="thumb lg"><img src="{{ item.image|img }}" alt=""></div>{% endif %}
-    <label>Foto hochladen</label><input type="file" name="image_file" accept="image/*" capture="environment">
+    <label>Foto</label>
+    <div class="row"><button type="button" class="btn sm" data-camera="input[name=image_file]" data-camera-title="Artikelfoto">📷 Fotografieren</button>
+      <input type="file" name="image_file" accept="image/*" class="grow" title="Bild wählen"></div>
     <label>oder Bild-URL</label><input name="image_url" type="url" placeholder="https://…">
   </div>
   <details class="card more" {{ 'open' if item and (item.origin or item.historic_manufacturer) }}><summary>Alt-/DDR-Bauteil</summary>

@@ -5,10 +5,12 @@
 {% from "partials/cover_crop.html" import crop_buttons, crop_modal %}
 {% from "partials/macros.html" import locpicker %}
 {% from "partials/dup_ask.html" import dup_box %}
+{% from "partials/draft_banner.html" import draft_banner %}
 <div class="breadcrumb"><a href="/sammlung?art=buecher">Sammlung</a>{% if book %} › <a href="/sammlung/buecher/{{ book.id }}">{{ book.title }}</a>{% endif %}</div>
 <h1>{{ 'Buch bearbeiten' if book else 'Bücher erfassen' }}</h1>
 
 <div x-data='bookForm({{ {"data": data, "id": book.id if book else none, "covers": covers}|tojson }})' x-init="init()">
+  {{ draft_banner() }}
   {% if not book %}
   <div class="pill-group" style="margin-bottom: var(--gap)">
     <a href="#" :class="mode === 'scan' && 'on'" @click.prevent="mode = 'scan'">📷 ISBN scannen</a>

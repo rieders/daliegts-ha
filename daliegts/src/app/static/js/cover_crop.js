@@ -1,7 +1,8 @@
 // DaLiegt’s – Cover mit der Handykamera (v0.34.4): Foto aufnehmen/wählen -> vier Eckpunkte ziehen -> der Server
 // entzerrt (POST /api/v1/collection/cover/warp, speichert nichts) -> Vorschau -> „Speichern“ übernimmt das Cover ins
 // Formular; hochgeladen (und ein vorhandenes Cover ersetzt) wird es erst mit dem Speichern des Formulars.
-// <input type="file" capture="environment"> öffnet die Kamera-App – das geht auch ohne HTTPS und in der HA-App.
+// v0.36.3: „📷 Fotografieren“ nutzt die Kamera in der Seite (camera.js, lwCamera.shoot) statt <input capture> – die
+// Kamera-App des Handys beendete die HA-App. „Bild wählen“ nimmt ein Foto aus der Galerie.
 "use strict";
 
 const CROP_MAX = 2500; // größere Handyfotos vor dem Hochladen verkleinern
@@ -57,9 +58,18 @@ function coverCrop(squareDefault) {
       const input = ev.target;
       const f = input.files && input.files[0];
       if (!f) return;
-      this.cropFreeUrls();
-      this.cr = { ...cropFresh(this.cr.square), open: true, role, label: label || "Cover", busy: true, input };
       input.value = ""; // dieselbe Datei nochmal wählen können
+      await this.cropFile(role, f, label, input);
+    },
+    // Kamera in der Seite -> Foto -> Zuschnitt
+    async cropCamera(role, label) {
+      if (this.draftTouch) this.draftTouch();
+      const blob = await lwCamera.shoot({ title: label || "Cover", square: this.cropSquareDefault });
+      if (blob) await this.cropFile(role, blob, label, null);
+    },
+    async cropFile(role, f, label, input) {
+      this.cropFreeUrls();
+      this.cr = { ...cropFresh(this.cr.square), open: true, role, label: label || "Cover", busy: true, input, camera: !input };
       try {
         const p = await cropPrepare(f);
         Object.assign(this.cr, { upload: p.blob, src: p.url, w: p.w, h: p.h, pts: cropInset(p.w, p.h), busy: false });
@@ -72,9 +82,10 @@ function coverCrop(squareDefault) {
     },
     cropClose() { this.cropFreeUrls(); this.cr = cropFresh(this.cr.square); },
     cropRetake() {
-      const input = this.cr.input;
+      const { input, camera, role, label } = this.cr;
       this.cropClose();
-      if (input) input.click();
+      if (camera) this.cropCamera(role, label);
+      else if (input) input.click();
     },
     cropMeasure() {
       const svg = this.$refs.cropSvg;
@@ -161,6 +172,7 @@ function coverCrop(squareDefault) {
       if (this.cr.src) URL.revokeObjectURL(this.cr.src);
       this.cr = cropFresh(this.cr.square);
       toast("Cover übernommen – wird mit „Speichern“ gespeichert.");
+      if (this.draftSave) this.draftSave();  // v0.36.3: Cover im Browser sichern
     },
     cropAttach(fd) {
       for (const [role, blob] of Object.entries(this.cropped)) {

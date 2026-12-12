@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.36.3 – 2026-12-12
+
+- **Alle Foto-Knöpfe mit der Kamera in der Seite.** Wie seit v0.36.2 bei „Per Foto erkennen“ startet kein Knopf mehr die Kamera-App des Handys (die beendete die Home-Assistant-App). Neues gemeinsames Modul `camera.js` (auf allen Seiten): Vollbild-Kamera mit Rahmen, großem Auslöser und „Abbrechen“; der Kamera-Stream endet sofort nach dem Auslösen, bei „Abbrechen“, beim Verlassen der Seite und wenn die App in den Hintergrund geht. Umgestellt:
+  - Cover im Tonträger- und Buchformular (danach wie gewohnt Zuschnitt; „Neu aufnehmen“ öffnet wieder die Kamera),
+  - Artikelfoto (Neuer Artikel / Bearbeiten), Lagerort-Foto, Bauteil-Erkennung (jedes „📷 Fotografieren“ fügt ein Foto hinzu) und das Foto in der Schnell-Neuanlage des Scanners.
+  - **Schnell-Neuanlage im Scanner**: Die Felder liegen jetzt in einem Formular. Damit der USB-Barcodescanner (sendet nach jedem Code ein Enter) nichts vorschnell anlegt, springt Enter ins nächste Feld (Barcode → Name → Kategorie → Lagerort → Menge). Angelegt wird nur per Knopf „Anlegen“ oder mit Enter im letzten Feld „Menge“. Das Barcode-Feld steht dafür jetzt oben.
+  - Überall bleibt **„Bild wählen“** (Galerie, ohne `capture`). Ohne Kamera in der Seite (kein HTTPS, Zugriff verweigert) erscheint ein Hinweis, darauf auszuweichen. Im Code steht kein `capture=` mehr.
+- **30-Minuten-Absicherung in allen Formularen mit Fotos.** Sobald ein Foto aufgenommen oder gewählt wird (auch die Galerie kann die App beenden), sichert der Browser Eingaben und Fotos in IndexedDB. Beim nächsten Öffnen innerhalb von 30 Minuten: „Eingaben und Fotos von eben gefunden – übernehmen?“ (Übernehmen/Verwerfen). Gilt für Tonträger und Bücher (neu und Bearbeiten, je eigener Bereich), Neuer Artikel/Bearbeiten, Lagerort bearbeiten, Bauteil-Erkennung und Schnell-Neuanlage. Speichern/Absenden, „Verwerfen“ und „Leeren“ löschen den Entwurf; ältere verfallen von selbst. Ohne IndexedDB geht es ohne Absicherung weiter.
+- **KI-Modell `claude-sonnet-5-5`** als Standard (statt `claude-sonnet-5`). Eine gespeicherte Einstellung mit dem alten Standard wird automatisch auf das neue Modell umgestellt; ein selbst eingetragenes anderes Modell bleibt.
+- **Fehler der KI im Klartext.** Bei API-Fehlern steht jetzt neben der deutschen Erklärung immer die Meldung der API, z. B. „Kein Guthaben auf dem Anthropic-Konto … Meldung der API: invalid_request_error: Your credit balance is too low …“, „API-Schlüssel ungültig. Meldung der API: authentication_error: invalid x-api-key“ oder „Modell … nicht gefunden“. Gilt für Platte per Foto und Bauteil-Erkennung.
+- **Verwaltung › Info-Provider › Bilderkennung: „Verbindung testen“.** Ein winziger Text-Aufruf (ohne Bild, höchstens 5 Tokens) prüft Schlüssel, Modell und Guthaben und zeigt „✓ Verbindung OK – Modell … antwortet“ oder die Fehlermeldung der API. Getestet wird mit dem gerade eingetippten Schlüssel/Modell, auch vor dem Speichern. Der bisherige Test mit gezeichnetem Bild heißt jetzt „Testbild erkennen“. Neuer Endpunkt `POST /api/v1/vision/check`.
+
 ## v0.36.2 – 2026-12-12
 
 - **Fehler behoben: „Per Foto erkennen“ brach auf dem Handy ab.** „📷 Fotografieren“ startete über `<input capture>` die Kamera-App des Handys. Währenddessen beendete Android die Home-Assistant-App bzw. den WebView; beim Zurückkommen lud sie neu, das Foto war weg, und danach ging weder Aufnehmen noch Hochladen.

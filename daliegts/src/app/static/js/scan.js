@@ -34,23 +34,7 @@ function beep() {
   if (navigator.vibrate) navigator.vibrate(60);
 }
 
-// Rückkamera öffnen – gemeinsam für Barcode-Scanner und Foto-Kamera („Per Foto erkennen“, v0.36.2).
-// Wirft Error mit deutschem Text: ohne HTTPS/getUserMedia (code "nosupport") bzw. wenn die Kamera verweigert wird.
-async function lwOpenCamera(video) {
-  if (typeof navigator === "undefined" || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.isSecureContext) {
-    const e = new Error("Kamera braucht HTTPS. Bitte DaLiegt’s über https:// öffnen (siehe Anleitung „Zertifikat aufs Handy“).");
-    e.code = "nosupport"; throw e;
-  }
-  try {
-    return await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" }, ...(video || {}) }, audio: false });
-  } catch (err) {
-    const e = new Error("Kamera nicht verfügbar: " + (err && err.message || err)); e.code = "denied"; throw e;
-  }
-}
-function lwStopStream(stream) {
-  if (stream) try { stream.getTracks().forEach((t) => t.stop()); } catch (_) { /* egal */ }
-}
-
+// Rückkamera: lwOpenCamera/lwStopStream aus camera.js (v0.36.3, auf allen Seiten eingebunden).
 // Kamera-Scan (BarcodeDetector bzw. zxing) – gemeinsam für Scanner- und Buchen-Seite. Erwartet this.handle(code) und $refs.video.
 function cameraMixin() {
   return {
@@ -312,6 +296,18 @@ function scanApp(cfg) {
       if (this.qc.name.trim().length < 2) { this.qc.catalog = []; return; }
       this.qc.catalog = (await api("/api/v1/catalog?q=" + encodeURIComponent(this.qc.name), undefined, "GET")).slice(0, 8);
     },
+    // Enter in der Schnell-Neuanlage (v0.36.3): USB-Scanner senden nach jedem Code ein Enter – das darf nicht absenden.
+    // Reihenfolge der Felder [data-qc]: Barcode -> Name -> Kategorie -> Lagerort -> Menge; nur Enter in „Menge“ legt an.
+    qcEnter(ev) {
+      const t = ev.target;
+      if (!t || t.tagName === "BUTTON" || t.tagName === "TEXTAREA") return;
+      const order = [...this.$refs.qcForm.querySelectorAll("[data-qc]")];
+      const i = order.indexOf(t);
+      if (i >= 0 && i === order.length - 1) return;  // letztes Feld: Enter = Anlegen
+      ev.preventDefault();
+      const next = order[i + 1] || order[0];
+      if (next && next.focus) next.focus();
+    },
     async quickCreate() {
       const fd = new FormData();
       fd.append("name", this.qc.name); fd.append("catalog_key", this.qc.key); fd.append("location", this.qc.location);
@@ -324,6 +320,8 @@ function scanApp(cfg) {
         toast("✔ angelegt: " + r.item.name);
         this.qc = { name: "", key: "", catalog: [], category: this.qc.category, location: this.qc.location, locationPath: this.qc.locationPath, qty: 1, barcode: "" };
         this.$refs.photo.value = "";
+        const form = this.$refs.qcForm;
+        if (form && form.lwDraft) form.lwDraft.clear();  // v0.36.3: gesicherte Eingaben/Fotos verwerfen
       } catch (e) { toast("Fehler: " + e.message, 4000); }
     },
 

@@ -128,18 +128,23 @@
   <!-- Schnell-Neuanlage -->
   <div class="card" x-show="mode==='neu'" x-cloak>
     <h2 class="mt0">Schnell neu anlegen</h2>
-    <label>Foto</label><input type="file" accept="image/*" capture="environment" x-ref="photo">
+    <form data-draft="scan-neu" x-ref="qcForm" @submit.prevent="quickCreate()" @lwdraft="mode = 'neu'" @keydown.enter="qcEnter($event)">
+    {# Enter (auch vom USB-Scanner nach jedem Code) springt ins nächste Feld; angelegt wird nur per Knopf oder Enter in „Menge“ #}
+    <label>Foto</label>
+    <div class="row"><button type="button" class="btn sm" data-camera="input[name=qc_photo]" data-camera-title="Foto für den neuen Artikel" @click="stopCamera()">📷 Fotografieren</button>
+      <input type="file" name="qc_photo" accept="image/*" x-ref="photo" class="grow" title="Bild wählen"></div>
+    <label>Barcode</label><input x-model="qc.barcode" data-qc placeholder="scannen oder eintippen">
     <label>Name oder Katalog-Suche</label>
-    <input x-model="qc.name" @input.debounce.300ms="catalogSearch()" placeholder="z. B. BC547 oder Akkuschrauber">
+    <input x-model="qc.name" data-qc @input.debounce.300ms="catalogSearch()" placeholder="z. B. BC547 oder Akkuschrauber">
     <div x-show="qc.catalog.length" class="small" style="margin:6px 0">
       <template x-for="p in qc.catalog" :key="p.key"><button type="button" class="btn sm" :class="{primary: qc.key===p.key}" @click="qc.key=p.key; qc.name=p.name" style="margin:2px"><span x-text="p.name + ' – ' + p.description.slice(0,40)"></span></button></template>
     </div>
     <label>Kategorie (wenn nicht aus Katalog)</label>
-    <select x-model="qc.category"><option value="">–</option>{% for id, p in cats %}<option value="{{ id }}">{{ p }}</option>{% endfor %}</select>
-    <label>Lagerort</label><div class="row"><input x-model="qc.location" placeholder="Etikett scannen oder Code" class="grow"><span class="small muted" x-text="qc.locationPath"></span></div>
-    <label>Menge</label><input type="number" x-model="qc.qty" step="any" min="0">
-    <label>Barcode</label><input x-model="qc.barcode">
-    <button class="btn primary big" style="margin-top:10px;width:100%" @click="quickCreate()">Anlegen</button>
+    <select x-model="qc.category" data-qc><option value="">–</option>{% for id, p in cats %}<option value="{{ id }}">{{ p }}</option>{% endfor %}</select>
+    <label>Lagerort</label><div class="row"><input x-model="qc.location" data-qc placeholder="Etikett scannen oder Code" class="grow"><span class="small muted" x-text="qc.locationPath"></span></div>
+    <label>Menge</label><input type="number" x-model="qc.qty" step="any" min="0" data-qc>
+    <button class="btn primary big" style="margin-top:10px;width:100%">Anlegen</button>
+    </form>
   </div>
 
   <!-- Etiketten zuordnen -->

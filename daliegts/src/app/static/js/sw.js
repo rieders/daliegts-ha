@@ -1,7 +1,7 @@
 // Service Worker: App-Shell cachen, Daten immer live vom Server.
 const CACHE = "lagerwerk-shell-v1";
 const SHELL = [
-  "/static/css/app.css", "/static/js/app.js", "/static/js/scan.js", "/static/js/wall.js",
+  "/static/css/app.css", "/static/js/app.js", "/static/js/camera.js", "/static/js/scan.js", "/static/js/wall.js",
   "/static/vendor/htmx-2.0.11.min.js", "/static/vendor/alpine-3.17.4.min.js", "/static/vendor/sortable-1.15.7.min.js",
   "/static/vendor/zxing/zxing-reader-2.2.4.js", "/static/vendor/zxing/zxing_reader.wasm",
   "/static/icons/icon.svg", "/static/icons/icon-192.png",

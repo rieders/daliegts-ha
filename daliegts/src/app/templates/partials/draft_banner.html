@@ -1,0 +1,11 @@
+{# v0.36.2/v0.36.3: „Fotos von eben gefunden – übernehmen?“ für Alpine-Formulare mit collDraftMixin (collection.js). #}
+{% macro draft_banner() -%}
+<div class="card draft-banner" x-show="draftFound" x-cloak>
+  <b>Fotos von eben gefunden – übernehmen?</b>
+  <span class="small muted" x-text="draftFound ? '(vor ' + draftFound.min + ' min, ' + draftFound.photos + ' Foto(s))' : ''"></span>
+  <div class="row" style="margin-top: 6px">
+    <button type="button" class="btn primary sm" @click="draftRestore()">Übernehmen</button>
+    <button type="button" class="btn ghost sm" @click="draftDiscard()">Verwerfen</button>
+  </div>
+</div>
+{%- endmacro %}

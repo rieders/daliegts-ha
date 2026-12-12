@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -114,6 +115,28 @@ async def vision_test(request: Request, db: Session = Depends(get_db), ctx=Depen
     except vision.VisionError as e:
         flash(request, str(e), "err")
     return redirect("/admin/info-provider#vision")
+
+
+class VisionCheckIn(BaseModel):
+    api_key: str = ""
+    model: str = ""
+
+
+@router.post("/api/v1/vision/check")
+async def vision_check(body: VisionCheckIn, db: Session = Depends(get_db), ctx=Depends(require("system", 1))):
+    """„Verbindung testen“ (v0.36.3): kleiner Text-Aufruf mit gespeichertem bzw. gerade eingetipptem Schlüssel/Modell.
+    Antwort immer 200: {"ok": true, "message"} oder {"ok": false, "message": <Meldung der API im Klartext>}."""
+    from ..services import vision
+
+    conf = dict(vision.load_config(db))
+    if body.api_key.strip():
+        conf["api_key"] = body.api_key.strip()
+    if body.model.strip():
+        conf["model"] = body.model.strip()[:80]
+    try:
+        return await vision.check(conf)
+    except vision.VisionError as e:
+        return {"ok": False, "model": conf.get("model"), "message": str(e)}
 
 
 @router.post("/admin/info-provider/{key}/test")

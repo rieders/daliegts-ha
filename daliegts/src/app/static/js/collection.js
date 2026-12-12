@@ -152,18 +152,14 @@ function photoCamMixin() {
     async pcStart(role) {
       this.pcStop();
       if (this.stopCamera) this.stopCamera();  // Barcode-Kamera freigeben
+      if (this.draftTouch) this.draftTouch();  // ab jetzt sichern
       this.pc.err = "";
       try {
-        stream = await lwOpenCamera({ width: { ideal: 4096 }, height: { ideal: 3072 } });
+        stream = await lwOpenPhotoCamera();  // camera.js: Rückkamera, höchste Auflösung
       } catch (e) {
         this.pc.err = e.message + " – bitte „Bild wählen“ nutzen.";
         return false;
       }
-      const track = stream.getVideoTracks && stream.getVideoTracks()[0];
-      try {  // höchste verfügbare Auflösung
-        const c = track && track.getCapabilities && track.getCapabilities();
-        if (c && c.width && c.width.max) await track.applyConstraints({ width: { ideal: c.width.max }, height: { ideal: c.height && c.height.max } });
-      } catch (_) { /* dann eben die angebotene */ }
       this.pc.on = true; this.pc.role = role;
       await this.$nextTick();
       const v = this.$refs && this.$refs.pcVideo;
@@ -182,136 +178,84 @@ function photoCamMixin() {
       if (!stream || !v || !v.videoWidth) { toast("Kamera noch nicht bereit."); return; }
       this.pc.busy = true;
       let blob = null;
-      try {
-        const c = document.createElement("canvas");
-        c.width = v.videoWidth; c.height = v.videoHeight;
-        c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
-        blob = await new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error("Bild konnte nicht abgegriffen werden."))), "image/jpeg", 0.92));
-      } catch (e) { toast("Fehler: " + e.message); }
+      try { blob = await lwGrabFrame(v); } catch (e) { toast("Fehler: " + e.message); }
       this.pcStop();  // Kamera sofort aus – auch wenn das Abgreifen schiefging
       if (blob) await this.photoSet(role, blob);
     },
   };
 }
 
-// ------------------------------------------------------------------ Absicherung gegen Neuladen (v0.36.2)
-// Fotos (als ArrayBuffer) und Formularzustand liegen bis zum Speichern in IndexedDB „daliegts-foto“ (Schlüssel photo:<rolle>,
-// cover:<rolle>, state). Jünger als 30 min -> beim nächsten „Neuer Tonträger“ Banner „übernehmen?“, älter -> gelöscht.
-const AI_DRAFT_TTL = 30 * 60 * 1000;
-function aiDraftBackend() {
-  try {
-    const idb = typeof window !== "undefined" && window.indexedDB;
-    if (!idb) return null;
-    let dbp = null;
-    const open = () => dbp || (dbp = new Promise((res, rej) => {
-      const r = idb.open("daliegts-foto", 1);
-      r.onupgradeneeded = () => r.result.createObjectStore("draft");
-      r.onsuccess = () => res(r.result);
-      r.onerror = () => rej(r.error);
-    }));
-    const run = async (mode, fn) => {
-      const db = await open();
-      return new Promise((res, rej) => {
-        const t = db.transaction("draft", mode);
-        const out = fn(t.objectStore("draft"));
-        t.oncomplete = () => res(out && out.value ? out.value() : undefined);
-        t.onerror = () => rej(t.error); t.onabort = () => rej(t.error);
-      });
-    };
-    return {
-      put: (k, v) => run("readwrite", (st) => { st.put(v, k); }),
-      del: (k) => run("readwrite", (st) => { st.delete(k); }),
-      clear: () => run("readwrite", (st) => { st.clear(); }),
-      all: () => run("readonly", (st) => {
-        const ks = st.getAllKeys(), vs = st.getAll();
-        return { value: () => ks.result.map((k, i) => [k, vs.result[i]]) };
-      }),
-    };
-  } catch (_) { return null; }
-}
-// Entwurf lesen: null, wenn nichts da, kein Speicher oder der jüngste Eintrag älter als 30 min (dann wird gelöscht).
-async function aiDraftRead(store, now) {
-  if (!store) return null;
-  try {
-    const all = (await store.all()) || [];
-    if (!all.length) return null;
-    const ts = Math.max(...all.map(([, v]) => (v && v.ts) || 0));
-    if (!ts || (now ?? Date.now()) - ts > AI_DRAFT_TTL) { await store.clear(); return null; }
-    const d = { ts, photos: {}, covers: {}, state: null };
-    for (const [k, v] of all) {
-      if (k.startsWith("photo:")) d.photos[k.slice(6)] = v;
-      else if (k.startsWith("cover:")) d.covers[k.slice(6)] = v;
-      else if (k === "state") d.state = v;
-    }
-    return Object.keys(d.photos).length || d.state ? d : null;
-  } catch (_) { return null; }
-}
-async function aiBlobRec(blob, extra) {
-  const buf = blob.arrayBuffer ? await blob.arrayBuffer() : await new Response(blob).arrayBuffer();
-  return { buf, type: blob.type || "image/jpeg", ts: Date.now(), ...(extra || {}) };
-}
-function aiRecBlob(rec) { return new Blob([rec.buf], { type: rec.type || "image/jpeg" }); }
-
-function aiDraftMixin() {
+// ------------------------------------------------------------------ Absicherung gegen Neuladen (v0.36.2, v0.36.3 allgemein)
+// Tonträger- und Buchformular: sobald ein Foto aufgenommen oder gewählt wird (die Kamera-/Galerie-App kann die HA-App
+// beenden), liegen Fotos (photo:<rolle>), Cover (cover:<rolle>) und Formularzustand (state) in IndexedDB (camera.js),
+// Bereich this.draftKey (z. B. „tontraeger-neu“, „buch-12“). Jünger als 30 min -> Banner „übernehmen?“.
+function collDraftMixin(extraKeys) {
   let store, pending = null, timer = null;
   const saved = new Map();  // Cover-Blobs, die schon gesichert sind
-  const ds = () => (store === undefined ? (store = aiDraftBackend()) : store);
-  const safe = async (fn) => { const st = ds(); if (!st) return; try { await fn(st); } catch (_) { /* ohne Absicherung weiter */ } };
+  const ds = (key) => (store === undefined ? (store = lwDraftBackend(key)) : store);
+  const plain = (x) => (x === undefined ? undefined : JSON.parse(JSON.stringify(x)));
   return {
     draftFound: null, draftActive: false,
+    _ds() { return typeof lwDraftBackend === "function" ? ds(this.draftKey) : null; },
+    async _safe(fn) { const st = this._ds(); if (!st) return; try { await fn(st); } catch (_) { /* ohne Absicherung weiter */ } },
     async draftCheck() {
-      const d = await aiDraftRead(ds());
+      const d = await lwDraftRead(this._ds(), Date.now(), lwDraftDoneAt(this.draftKey));
       if (!d) return;
       pending = d;
-      this.draftFound = { min: Math.max(1, Math.round((Date.now() - d.ts) / 60000)), photos: Object.keys(d.photos).length };
+      this.draftFound = { min: Math.max(1, Math.round((Date.now() - d.ts) / 60000)),
+                          photos: Object.keys(d.photos).length + Object.keys(d.covers).length };
     },
     async draftRestore() {
       const d = pending;
       this.draftFound = null; pending = null;
       if (!d) return;
-      for (const [role, r] of Object.entries(d.photos)) {
-        const blob = aiRecBlob(r);
+      if (this.ph) for (const [role, r] of Object.entries(d.photos)) {
+        const blob = lwRecBlob(r);
         this.ph[role] = { blob, url: URL.createObjectURL(blob), w: r.w, h: r.h };
       }
       for (const [role, r] of Object.entries(d.covers)) {
-        const blob = aiRecBlob(r);
+        const blob = lwRecBlob(r);
         saved.set(role, blob);
         this.cropped[role] = blob; this.files[role] = true; this.preview[role] = URL.createObjectURL(blob);
       }
       const s = d.state || {};
       if (s.d) Object.assign(this.d, s.d);
-      for (const k of ["ai", "aiHits", "aiNotes", "aiUnsure"]) if (s[k] !== undefined) this[k] = s[k];
+      for (const k of extraKeys || []) if (s[k] !== undefined) this[k] = s[k];
       if (s.urls) { this.urls = { ...s.urls }; for (const [r, u] of Object.entries(s.urls)) if (!this.files[r]) this.preview[r] = u; }
-      this.photoOpen = s.photoOpen !== undefined ? s.photoOpen : true;
       this.draftActive = true;
       toast("Fotos und Eingaben wiederhergestellt.");
     },
     async draftDiscard() {
       this.draftFound = null; pending = null; this.draftActive = false; saved.clear();
-      await safe((st) => st.clear());
+      await this._safe((st) => st.clear());
+    },
+    // Foto-/Galerie-Aufnahme beginnt: ab jetzt sichern (ein offenes „übernehmen?“ ist damit erledigt)
+    async draftTouch() {
+      if (pending) await this.draftDiscard();
+      this.draftActive = true;
+      await this.draftSave();
     },
     async draftPhoto(role, p) {
-      if (this.id) return;
-      if (pending) await this.draftDiscard();  // neues Foto statt „übernehmen“: alter Entwurf ist erledigt
+      if (pending) await this.draftDiscard();
       this.draftActive = true;
-      await safe(async (st) => st.put("photo:" + role, await aiBlobRec(p.blob, { w: p.w, h: p.h })));
+      await this._safe(async (st) => st.put("photo:" + role, await lwBlobRec(p.blob, { w: p.w, h: p.h })));
       await this.draftSave();
     },
     async draftSave() {
-      if (this.id || !this.draftActive) return;
-      await safe(async (st) => {
+      if (!this.draftActive) return;
+      await this._safe(async (st) => {
         for (const [role, blob] of Object.entries(this.cropped || {})) {
           if (!(blob instanceof Blob) || saved.get(role) === blob) continue;
-          await st.put("cover:" + role, await aiBlobRec(blob));
+          await st.put("cover:" + role, await lwBlobRec(blob));
           saved.set(role, blob);
         }
-        const plain = (x) => (x === undefined ? undefined : JSON.parse(JSON.stringify(x)));
-        await st.put("state", { ts: Date.now(), d: plain(this.d), ai: plain(this.ai), aiHits: plain(this.aiHits), aiNotes: plain(this.aiNotes),
-          aiUnsure: plain(this.aiUnsure), urls: plain(this.urls), photoOpen: !!this.photoOpen });
+        const state = { ts: Date.now(), d: plain(this.d), urls: plain(this.urls) };
+        for (const k of extraKeys || []) state[k] = plain(this[k]);
+        await st.put("state", state);
       });
     },
     draftSoon() {
-      if (this.id || !this.draftActive) return;
+      if (!this.draftActive) return;
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => this.draftSave(), 500);
     },
@@ -319,8 +263,12 @@ function aiDraftMixin() {
       try {
         if (timer) clearTimeout(timer);
         timer = null; this.draftActive = false; pending = null; saved.clear();
-        await safe((st) => st.clear());
+        await this._safe((st) => st.clear());
       } catch (_) { /* egal */ }
+    },
+    draftWatch() {
+      this.draftCheck();
+      if (this.$watch) { this.$watch("d", () => this.draftSoon()); this.$watch("preview", () => this.draftSoon()); }
     },
   };
 }
@@ -422,8 +370,9 @@ function recordForm(cfg) {
     ...(typeof coverCrop === "function" ? coverCrop(true) : {}),
     ...recordVisionMixin(cfg),
     ...photoCamMixin(),
-    ...aiDraftMixin(),
+    ...collDraftMixin(["ai", "aiHits", "aiNotes", "aiUnsure", "photoOpen"]),
     id: cfg.id,
+    draftKey: cfg.id ? "tontraeger-" + cfg.id : "tontraeger-neu",
     d: {
       artist: data.artist || "", album: data.album || "", year: data.year || "", medium: data.medium || "LP", genre: data.genre || "",
       label: data.label || "", catalog_no: data.catalog_no || "", country: data.country || "", barcode: data.barcode || "",
@@ -438,10 +387,7 @@ function recordForm(cfg) {
     fmtLen, parseLen, dupLabel,
     init() {
       if (!this.id && this.s.barcode) this.search();
-      if (!this.id) {  // v0.36.2: Fotos/Eingaben von eben (App neu geladen?) anbieten und laufend sichern
-        this.draftCheck();
-        if (this.$watch) { this.$watch("d", () => this.draftSoon()); this.$watch("preview", () => this.draftSoon()); }
-      }
+      this.draftWatch();  // v0.36.2/v0.36.3: Fotos/Eingaben von eben (App neu geladen?) anbieten und laufend sichern
       // Kamera nie im Hintergrund weiterlaufen lassen (Seitenwechsel, App verlassen, Bildschirm aus)
       const off = () => { this.pcStop(); if (this.stopCamera) this.stopCamera(); };
       window.addEventListener("pagehide", off);
@@ -502,7 +448,7 @@ function recordForm(cfg) {
       try {
         const r = await api("/api/v1/collection/records", fd);
         this.dup = null;
-        if (!this.id) await this.draftClear();  // gespeichert -> gesicherte Fotos im Browser löschen
+        await this.draftClear();  // gespeichert -> gesicherte Fotos im Browser löschen
         toast(r.created ? "Tonträger angelegt." : "Tonträger aktualisiert.");
         lwGo(r.record.url);
       } catch (e) {
@@ -529,7 +475,9 @@ function bookForm(cfg) {
   return {
     ...cameraMixin(),
     ...(typeof coverCrop === "function" ? coverCrop(false) : {}),
+    ...collDraftMixin(["mode"]),  // v0.36.3: Eingaben + Cover-Fotos überstehen ein Neuladen
     id: cfg.id,
+    draftKey: cfg.id ? "buch-" + cfg.id : "buch-neu",
     mode: cfg.id ? "form" : "scan",
     d, isbnInput: "", existing: null, sources: [], notes: [], busy: false, saving: false,
     autoSave: false, saved: [],
@@ -541,6 +489,7 @@ function bookForm(cfg) {
       try { this.autoSave = localStorage.getItem("lw-book-autosave") === "1"; } catch (_) { /* egal */ }
       this.$watch("autoSave", (v) => { try { localStorage.setItem("lw-book-autosave", v ? "1" : "0"); } catch (_) { /* egal */ } });
       if (!this.id && d.isbn13) this.lookup(d.isbn13);
+      this.draftWatch();
     },
     handle(code) {
       if (!looksLikeIsbn(code)) { toast("Kein ISBN-Barcode: " + code); return; }
@@ -551,6 +500,7 @@ function bookForm(cfg) {
       this.d = { ...BOOK_EMPTY }; this.existing = null; this.sources = []; this.notes = [];
       this.preview = {}; this.urls = {}; this.files = {}; this.cropped = {};
       this.$refs.form.querySelectorAll("input[type=file]").forEach((i) => { i.value = ""; });
+      this.draftClear();  // Formular leer -> nichts mehr zu sichern
     },
     async lookup(raw) {
       const isbn = isbnDigits(raw);
@@ -620,6 +570,7 @@ function bookForm(cfg) {
       if (!fd.get("isbn13")) fd.delete("isbn13");
       try {
         const r = await api("/api/v1/collection/books", fd);
+        await this.draftClear();
         if (this.id) { lwGo(r.book.url); return; } // Bearbeiten: zurück zur Detailseite; Neu: auf der Seite bleiben (Serien-Scan)
         this.saved.unshift({ title: r.book.title, url: r.book.url, created: r.created, location: r.book.location,
           copy: duplicate === "new" });
@@ -636,7 +587,7 @@ function bookForm(cfg) {
     },
     addAgain() { this.dup = null; return this.save("new"); },
     skipDup() { this.dup = null; this.resetBook(); this.mode = "scan"; toast("Übersprungen."); this.resume(); },
-    cancelDup() { lwGo("/sammlung?art=buecher"); },
+    async cancelDup() { await this.draftClear(); lwGo("/sammlung?art=buecher"); },
     resume() {  // Serie fortsetzen: angehaltene Scans abarbeiten
       if (this.dup || !this.held.length) return;
       this.lookup(this.held.shift());

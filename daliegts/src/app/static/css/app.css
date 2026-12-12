@@ -633,3 +633,12 @@ tr.sel-row td:first-child .thumb { display: inline-flex; vertical-align: middle;
 .photo-cam .frame.sleeve { inset: auto; left: 6%; right: 6%; top: 50%; transform: translateY(-50%); aspect-ratio: 1; border-style: dashed; }
 .photo-cam .shutter { width: 64px; height: 64px; border-radius: 50%; font-size: 1.6rem; padding: 0; }
 .draft-banner { border-left: 4px solid var(--warn); }
+/* v0.36.3: Kamera in der Seite als Vollbild-Dialog (camera.js, lwCamera.shoot) */
+.cam-modal { position: fixed; inset: 0; z-index: 1000; background: rgba(0,0,0,.92); display: flex; align-items: center; justify-content: center; padding: 10px; }
+.cam-box { width: 100%; max-width: 720px; display: flex; flex-direction: column; gap: 8px; }
+.cam-title { color: #fff; font-weight: 600; text-align: center; }
+.cam-stage { aspect-ratio: 3/4; max-height: 74vh; margin: 0 auto; width: 100%; }
+.cam-stage .frame.sleeve { inset: auto; left: 6%; right: 6%; top: 50%; transform: translateY(-50%); aspect-ratio: 1; border-style: dashed; }
+.cam-controls { justify-content: center; }
+.cam-controls .btn.ghost { color: #fff; }
+.cam-controls .shutter { width: 68px; height: 68px; border-radius: 50%; font-size: 1.7rem; padding: 0; }

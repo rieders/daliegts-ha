@@ -15,7 +15,8 @@ import re
 import httpx
 
 API_URL = "https://api.anthropic.com/v1/messages"
-DEFAULT_MODEL = "claude-sonnet-5"
+DEFAULT_MODEL = "claude-sonnet-5-5"
+OLD_DEFAULT_MODELS = {"claude-sonnet-5"}  # früherer Standard (bis v0.36.2): gespeicherte Einstellung -> neuer Standard
 MAX_SIDE = 1568
 
 
@@ -27,6 +28,8 @@ def load_config(db) -> dict:
     from ..security import get_setting
 
     conf = {"enabled": False, "model": DEFAULT_MODEL, **(get_setting(db, "vision", {}) or {})}
+    if not conf.get("model") or conf["model"] in OLD_DEFAULT_MODELS:
+        conf["model"] = DEFAULT_MODEL
     conf.update(get_setting(db, "secret.vision", {}) or {})
     env_key = os.environ.get("LAGERWERK_VISION_API_KEY") or os.environ.get("ANTHROPIC_API_KEY")
     if env_key:
@@ -123,6 +126,68 @@ def extract_json(text: str) -> dict:
         raise VisionError("Die KI-Antwort war nicht lesbar – bitte erneut versuchen.")
 
 
+def api_message(r: httpx.Response) -> str:
+    """Fehlermeldung der Anthropic-API im Klartext ({"error": {"type", "message"}}), sonst der Anfang der Antwort."""
+    try:
+        err = (r.json() or {}).get("error") or {}
+        msg = str(err.get("message") or "").strip()
+        typ = str(err.get("type") or "").strip()
+        return f"{typ}: {msg}" if typ and msg else msg or typ
+    except ValueError:
+        return (r.text or "").strip()[:200]
+
+
+def api_error(r: httpx.Response, model: str) -> VisionError:
+    """HTTP-Fehler der API -> VisionError mit deutscher Erklärung und der Original-Meldung der API (v0.36.3)."""
+    raw = api_message(r)
+    low = raw.lower()
+    if r.status_code == 401:
+        text = "API-Schlüssel ungültig."
+    elif r.status_code == 403:
+        text = "Der API-Schlüssel hat keine Berechtigung dafür."
+    elif "credit balance" in low or "billing" in low:
+        text = "Kein Guthaben auf dem Anthropic-Konto (console.anthropic.com › Billing)."
+    elif r.status_code == 404 or "not_found" in low or ("model" in low and "not" in low and "found" in low):
+        text = f"Modell „{model}“ nicht gefunden – unter Verwaltung › Info-Provider ein anderes eintragen."
+    elif r.status_code == 429:
+        text = "Anfragelimit erreicht – bitte gleich noch einmal versuchen."
+    elif r.status_code == 529 or "overloaded" in low:
+        text = "KI gerade ausgelastet – bitte gleich noch einmal versuchen."
+    else:
+        text = f"KI-Fehler {r.status_code}."
+    return VisionError(f"{text} Meldung der API: {raw}"[:500] if raw else text)
+
+
+async def _post(body: dict, conf: dict, client: httpx.AsyncClient | None = None) -> dict:
+    headers = {"x-api-key": conf["api_key"], "anthropic-version": "2023-06-01", "content-type": "application/json"}
+    own = client is None
+    client = client or httpx.AsyncClient(timeout=90)
+    try:
+        r = await client.post(API_URL, json=body, headers=headers)
+    except httpx.HTTPError as e:
+        raise VisionError(f"KI nicht erreichbar ({type(e).__name__}: {e}) – hat der Server Internet?"[:300])
+    finally:
+        if own:
+            await client.aclose()
+    if r.status_code >= 400:
+        raise api_error(r, body.get("model", ""))
+    try:
+        return r.json()
+    except ValueError:
+        raise VisionError("Die Antwort der KI war nicht lesbar.")
+
+
+async def check(conf: dict, client: httpx.AsyncClient | None = None) -> dict:
+    """„Verbindung testen“ (v0.36.3): ein winziger Text-Aufruf (ohne Bild, max. 5 Tokens) prüft Schlüssel, Modell und Guthaben.
+    Liefert {"ok": True, "model", "message"}; Fehler als VisionError mit der Meldung der API."""
+    if not conf.get("api_key"):
+        raise VisionError("Kein API-Schlüssel hinterlegt.")
+    model = conf.get("model") or DEFAULT_MODEL
+    data = await _post({"model": model, "max_tokens": 5, "messages": [{"role": "user", "content": "Antworte nur mit: OK"}]}, conf, client)
+    used = data.get("model") or model
+    return {"ok": True, "model": used, "message": f"Verbindung OK – Modell {used} antwortet."}
+
+
 async def ask(images: list[bytes], prompt: str, conf: dict, client: httpx.AsyncClient | None = None, max_tokens: int = 1500,
               max_images: int = 3) -> str:
     """Ein Aufruf an Claude-Vision (Bilder + Text) – gemeinsamer Weg für Bauteil- und Plattenerkennung (v0.36).
@@ -135,29 +200,8 @@ async def ask(images: list[bytes], prompt: str, conf: dict, client: httpx.AsyncC
                for b in images[:max_images]]
     content.append({"type": "text", "text": prompt})
     body = {"model": conf.get("model") or DEFAULT_MODEL, "max_tokens": max_tokens, "messages": [{"role": "user", "content": content}]}
-    headers = {"x-api-key": conf["api_key"], "anthropic-version": "2023-06-01", "content-type": "application/json"}
-    own = client is None
-    client = client or httpx.AsyncClient(timeout=90)
-    try:
-        r = await client.post(API_URL, json=body, headers=headers)
-    except httpx.HTTPError as e:
-        raise VisionError(f"KI nicht erreichbar ({type(e).__name__}) – hat der Server Internet?")
-    finally:
-        if own:
-            await client.aclose()
-    if r.status_code == 401:
-        raise VisionError("API-Schlüssel ungültig.")
-    if r.status_code == 404:
-        raise VisionError(f"Modell „{body['model']}“ nicht gefunden – unter Verwaltung › Info-Provider ein anderes eintragen.")
-    if r.status_code in (429, 529):
-        raise VisionError("KI gerade ausgelastet – bitte gleich noch einmal versuchen.")
-    if r.status_code >= 400:
-        try:
-            msg = r.json().get("error", {}).get("message", "")
-        except ValueError:
-            msg = ""
-        raise VisionError(f"KI-Fehler {r.status_code}: {msg}"[:300])
-    return "".join(part.get("text", "") for part in r.json().get("content", []) if part.get("type") == "text")
+    data = await _post(body, conf, client)
+    return "".join(part.get("text", "") for part in data.get("content", []) if part.get("type") == "text")
 
 
 async def analyze(images: list[bytes], conf: dict, hint: str = "", categories: list[str] | None = None, params: list[str] | None = None,

@@ -5,19 +5,13 @@
 {% from "partials/macros.html" import locpicker %}
 {% from "partials/cover_crop.html" import crop_buttons, crop_modal %}
 {% from "partials/dup_ask.html" import dup_box %}
+{% from "partials/draft_banner.html" import draft_banner %}
 <div class="breadcrumb"><a href="/sammlung?art=tontraeger">Sammlung</a>{% if rec %} › <a href="/sammlung/tontraeger/{{ rec.id }}">{{ rec.album }}</a>{% endif %}</div>
 <h1>{{ 'Tonträger bearbeiten' if rec else 'Neuer Tonträger' }}</h1>
 
 <div x-data='recordForm({{ {"data": data, "id": rec.id if rec else none, "covers": covers, "foto": foto|default(false)}|tojson }})' x-init="init()">
+  {{ draft_banner() }}
   {% if not rec %}
-  <div class="card draft-banner" x-show="draftFound" x-cloak>
-    <b>Fotos von eben gefunden – übernehmen?</b>
-    <span class="small muted" x-text="draftFound ? '(vor ' + draftFound.min + ' min, ' + draftFound.photos + ' Foto(s))' : ''"></span>
-    <div class="row" style="margin-top: 6px">
-      <button type="button" class="btn primary sm" @click="draftRestore()">Übernehmen</button>
-      <button type="button" class="btn ghost sm" @click="draftDiscard()">Verwerfen</button>
-    </div>
-  </div>
   <div class="row" style="margin-bottom: var(--gap)" x-show="!photoOpen">
     {% if vision_active %}<button type="button" class="btn" @click="photoOpen = true">📷 Per Foto erkennen</button>
     {% else %}<button type="button" class="btn" disabled title="In Verwaltung → KI-Erkennung einrichten">📷 Per Foto erkennen</button>
@@ -35,7 +29,7 @@
         <template x-if="ph.{{ role }}"><img :src="ph.{{ role }}.url" alt="{{ label }}"></template>
         <span class="crop-buttons">
           <button type="button" class="btn sm" :disabled="pc.on" @click="pcStart('{{ role }}')">📷 Fotografieren</button>
-          <label class="btn sm ghost">Bild wählen<input type="file" accept="image/*" hidden @change="photoChosen('{{ role }}', $event)"></label>
+          <label class="btn sm ghost" @click="draftTouch()">Bild wählen<input type="file" accept="image/*" hidden @change="photoChosen('{{ role }}', $event)"></label>
         </span>
       </div>
       {% endfor %}
@@ -152,7 +146,7 @@
 
     <div class="card" id="cover">
       <h2 class="mt0">Hüllenbilder</h2>
-      <p class="small muted">Am Handy öffnet „📷“ direkt die Kamera; danach die Ecken des Covers antippen und ziehen – das Bild wird gerade gerückt. Ein eigenes Foto ersetzt das Bild aus der Online-Suche.</p>
+      <p class="small muted">„📷“ zeigt das Kamerabild direkt in der Seite, „Bild wählen“ nimmt ein Foto aus der Galerie; danach die Ecken des Covers antippen und ziehen – das Bild wird gerade gerückt. Ein eigenes Foto ersetzt das Bild aus der Online-Suche.</p>
       <div class="cover-pick">
         {% for role, label in COVER_ROLES.items() %}
         <div class="slot">
