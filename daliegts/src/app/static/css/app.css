@@ -627,3 +627,9 @@ tr.sel-row td:first-child .thumb { display: inline-flex; vertical-align: middle;
 /* v0.36: Platte per Foto erkennen – von der KI unsicher gelesene Felder */
 .ai-unsure { background: color-mix(in srgb, #f5c518 28%, var(--surface, #fff)) !important; border-color: #d9a400 !important; }
 .ai-unsure-note { background: color-mix(in srgb, #f5c518 28%, transparent); padding: 4px 8px; border-radius: 6px; }
+/* v0.36.2: Foto-Kamera in der Seite („Per Foto erkennen“) */
+.photo-cam { margin-top: 8px; }
+.photo-cam .scanner { aspect-ratio: 3/4; max-height: 70vh; }
+.photo-cam .frame.sleeve { inset: auto; left: 6%; right: 6%; top: 50%; transform: translateY(-50%); aspect-ratio: 1; border-style: dashed; }
+.photo-cam .shutter { width: 64px; height: 64px; border-radius: 50%; font-size: 1.6rem; padding: 0; }
+.draft-banner { border-left: 4px solid var(--warn); }

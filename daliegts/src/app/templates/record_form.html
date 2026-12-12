@@ -10,6 +10,14 @@
 
 <div x-data='recordForm({{ {"data": data, "id": rec.id if rec else none, "covers": covers, "foto": foto|default(false)}|tojson }})' x-init="init()">
   {% if not rec %}
+  <div class="card draft-banner" x-show="draftFound" x-cloak>
+    <b>Fotos von eben gefunden – übernehmen?</b>
+    <span class="small muted" x-text="draftFound ? '(vor ' + draftFound.min + ' min, ' + draftFound.photos + ' Foto(s))' : ''"></span>
+    <div class="row" style="margin-top: 6px">
+      <button type="button" class="btn primary sm" @click="draftRestore()">Übernehmen</button>
+      <button type="button" class="btn ghost sm" @click="draftDiscard()">Verwerfen</button>
+    </div>
+  </div>
   <div class="row" style="margin-bottom: var(--gap)" x-show="!photoOpen">
     {% if vision_active %}<button type="button" class="btn" @click="photoOpen = true">📷 Per Foto erkennen</button>
     {% else %}<button type="button" class="btn" disabled title="In Verwaltung → KI-Erkennung einrichten">📷 Per Foto erkennen</button>
@@ -18,7 +26,7 @@
   {% if vision_active %}
   <div class="card" id="foto" x-show="photoOpen" x-cloak>
     <div class="row" style="justify-content: space-between"><h2 class="mt0">Per Foto erkennen</h2>
-      <button type="button" class="btn ghost sm" @click="photoOpen = false" aria-label="Schließen">✕</button></div>
+      <button type="button" class="btn ghost sm" @click="photoClose()" aria-label="Schließen">✕</button></div>
     <p class="small muted mt0">Vorderseite (Pflicht), Rückseite (empfohlen – dort steht meist die Trackliste) und Label der Platte (optional) fotografieren: gerade von oben, ohne Blitz-Spiegelung. Die KI liest die Angaben, DaLiegt’s sucht damit online; gespeichert wird erst mit „Speichern“.</p>
     <div class="cover-pick">
       {% for role, label in (('front', 'Vorderseite *'), ('back', 'Rückseite'), ('label', 'Label')) %}
@@ -26,13 +34,23 @@
         <div class="small"><b>{{ label }}</b></div>
         <template x-if="ph.{{ role }}"><img :src="ph.{{ role }}.url" alt="{{ label }}"></template>
         <span class="crop-buttons">
-          <label class="btn sm">📷 Fotografieren<input type="file" accept="image/*" capture="environment" hidden @change="photoChosen('{{ role }}', $event)"></label>
+          <button type="button" class="btn sm" :disabled="pc.on" @click="pcStart('{{ role }}')">📷 Fotografieren</button>
           <label class="btn sm ghost">Bild wählen<input type="file" accept="image/*" hidden @change="photoChosen('{{ role }}', $event)"></label>
         </span>
       </div>
       {% endfor %}
     </div>
-    <p class="small muted">🔒 Die Fotos werden zur Erkennung an die Anthropic-API gesendet (eigener API-Schlüssel, Verwaltung › Info-Provider). Auf dem Server bleiben sie nur, wenn du den Tonträger speicherst.</p>
+    {# v0.36.2: Kamera in der Seite statt <input capture> (die Kamera-App beendete auf dem Handy die HA-App) #}
+    <p class="small" style="color: var(--warn)" x-show="pc.err" x-cloak x-text="pc.err"></p>
+    <div class="photo-cam" x-show="pc.on" x-cloak>
+      <div class="scanner"><video x-ref="pcVideo" playsinline muted autoplay></video><div class="frame sleeve"></div>
+        <div class="hint" x-text="{front: 'Vorderseite', back: 'Rückseite', label: 'Label'}[pc.role] + ' in den Rahmen – gerade von oben, ohne Blitz'"></div></div>
+      <div class="row" style="justify-content: center; margin-top: 8px">
+        <button type="button" class="btn ghost" @click="pcStop()">Abbrechen</button>
+        <button type="button" class="btn primary shutter" :disabled="pc.busy" @click="pcShoot()" aria-label="Auslösen">●</button>
+      </div>
+    </div>
+    <p class="small muted">🔒 Die Fotos werden zur Erkennung an die Anthropic-API gesendet (eigener API-Schlüssel, Verwaltung › Info-Provider). Auf dem Server bleiben sie nur, wenn du den Tonträger speicherst. Damit beim Neuladen der App nichts verloren geht, liegen sie bis dahin höchstens 30 Minuten zusätzlich im Browser.</p>
     <div class="row">
       <button type="button" class="btn primary" :disabled="!ph.front || !!phase" @click="recognize()">Erkennen</button>
       <span class="small" x-show="phase" x-cloak><span x-text="phase === 'read' ? 'Lese Hülle …' : 'Suche online …'"></span></span>

@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.36.2 – 2026-12-12
+
+- **Fehler behoben: „Per Foto erkennen“ brach auf dem Handy ab.** „📷 Fotografieren“ startete über `<input capture>` die Kamera-App des Handys. Währenddessen beendete Android die Home-Assistant-App bzw. den WebView; beim Zurückkommen lud sie neu, das Foto war weg, und danach ging weder Aufnehmen noch Hochladen.
+  - **Kamera in der Seite**: „📷 Fotografieren“ zeigt jetzt das Live-Bild direkt im Formular (Rückkamera, höchste verfügbare Auflösung, gleiche Kamera-Logik wie der Barcode-Scanner), mit Rahmen als Hilfslinie für die Hülle, großem Auslöser und „Abbrechen“. Das Bild wird per Canvas abgegriffen und wie bisher auf höchstens 1568 px verkleinert. Die Kamera geht sofort aus: nach dem Auslösen, bei „Abbrechen“, beim Schließen des Foto-Bereichs, beim Seitenwechsel und wenn die App in den Hintergrund geht.
+  - Ohne Kamera in der Seite (kein HTTPS, Zugriff verweigert) erscheint ein Hinweis, dann hilft **„Bild wählen“**. Das nimmt jetzt ein Foto aus der Galerie (ohne `capture`).
+  - **Absicherung gegen Neuladen**: Jedes Foto und der Formularzustand (Eingaben, Trackliste, KI-Ergebnis, Treffer, zugeschnittene Cover) werden sofort im Browser gesichert (IndexedDB). Beim nächsten „Neuer Tonträger“ innerhalb von 30 Minuten: **„Fotos von eben gefunden – übernehmen?“** mit **Übernehmen** (stellt Fotos, Formular und den Foto-Bereich wieder her) und **Verwerfen**. Nach dem Speichern, „Verwerfen“ oder „Abbrechen“ wird alles gelöscht, ältere Entwürfe verfallen von selbst. Fehlt IndexedDB im WebView, geht es einfach ohne Absicherung weiter.
+- Intern: `lwOpenCamera`/`lwStopStream` in `scan.js` öffnen bzw. beenden die Rückkamera für Scanner und Foto-Kamera gemeinsam.
+
 ## v0.36.1 – 2026-12-12
 
 - **Per Foto erkennen: fehlende Tracklängen ergänzen.** Wer einen Online-Treffer übernimmt, bekommt fehlende Längen (häufig bei Discogs) aus der vom Foto gelesenen Trackliste ergänzt. Zuordnung zuerst über Seite + Position (A1, A2 …); steht dort ein anderer Titel oder gar keiner, über den Titel (unscharf, Groß-/Kleinschreibung, Umlaute und Klammerzusätze egal, gleiche Regel wie „Tracks passen“). Gefüllt werden nur leere Längen, die Längen des Treffers bleiben unangetastet. Ergänzte Längen sind gelb markiert („von der KI gelesen“), die Markierung verschwindet beim Ändern.

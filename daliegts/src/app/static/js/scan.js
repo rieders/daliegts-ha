@@ -34,6 +34,23 @@ function beep() {
   if (navigator.vibrate) navigator.vibrate(60);
 }
 
+// Rückkamera öffnen – gemeinsam für Barcode-Scanner und Foto-Kamera („Per Foto erkennen“, v0.36.2).
+// Wirft Error mit deutschem Text: ohne HTTPS/getUserMedia (code "nosupport") bzw. wenn die Kamera verweigert wird.
+async function lwOpenCamera(video) {
+  if (typeof navigator === "undefined" || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.isSecureContext) {
+    const e = new Error("Kamera braucht HTTPS. Bitte DaLiegt’s über https:// öffnen (siehe Anleitung „Zertifikat aufs Handy“).");
+    e.code = "nosupport"; throw e;
+  }
+  try {
+    return await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" }, ...(video || {}) }, audio: false });
+  } catch (err) {
+    const e = new Error("Kamera nicht verfügbar: " + (err && err.message || err)); e.code = "denied"; throw e;
+  }
+}
+function lwStopStream(stream) {
+  if (stream) try { stream.getTracks().forEach((t) => t.stop()); } catch (_) { /* egal */ }
+}
+
 // Kamera-Scan (BarcodeDetector bzw. zxing) – gemeinsam für Scanner- und Buchen-Seite. Erwartet this.handle(code) und $refs.video.
 function cameraMixin() {
   return {
@@ -42,13 +59,9 @@ function cameraMixin() {
     async toggleCamera() { this.camOn ? this.stopCamera() : this.startCamera(); },
     async startCamera() {
       this.camError = "";
-      if (!navigator.mediaDevices || !window.isSecureContext) {
-        this.camError = "Kamera braucht HTTPS. Bitte DaLiegt’s über https:// öffnen (siehe Anleitung „Zertifikat aufs Handy“).";
-        return;
-      }
       try {
-        this.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
-      } catch (e) { this.camError = "Kamera nicht verfügbar: " + e.message; return; }
+        this.stream = await lwOpenCamera({ width: { ideal: 1280 }, height: { ideal: 720 } });
+      } catch (e) { this.camError = e.message; return; }
       this.camOn = true;
       await this.$nextTick();
       const v = this.$refs.video;
@@ -68,7 +81,7 @@ function cameraMixin() {
     },
     stopCamera() {
       this.camOn = false; this.torch = false;
-      if (this.stream) this.stream.getTracks().forEach((t) => t.stop());
+      lwStopStream(this.stream);
       this.stream = null;
     },
     async toggleTorch() {

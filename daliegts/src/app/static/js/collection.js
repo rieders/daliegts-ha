@@ -139,18 +139,210 @@ function aiTracks(tracks) {
     length_seconds: t.length_seconds ?? null }));
 }
 
+// ------------------------------------------------------------------ Foto-Kamera in der Seite (v0.36.2)
+// „📷 Fotografieren“ startete bis v0.36.1 über <input capture> die Kamera-App des Handys; dabei beendet Android die
+// Home-Assistant-App bzw. den WebView, und beim Zurückkommen war alles weg. Jetzt: Live-Bild in der Seite (getUserMedia
+// wie der Barcode-Scanner), Auslösen greift ein Bild per Canvas ab. Der Stream wird nach Auslösen, Abbrechen und beim
+// Verlassen/Verstecken der Seite sofort beendet.
+function photoCamMixin() {
+  let stream = null;  // bewusst nicht in Alpine-Daten (kein Proxy um MediaStream)
+  return {
+    pc: { on: false, role: "", err: "", busy: false },
+    pcStream() { return stream; },
+    async pcStart(role) {
+      this.pcStop();
+      if (this.stopCamera) this.stopCamera();  // Barcode-Kamera freigeben
+      this.pc.err = "";
+      try {
+        stream = await lwOpenCamera({ width: { ideal: 4096 }, height: { ideal: 3072 } });
+      } catch (e) {
+        this.pc.err = e.message + " – bitte „Bild wählen“ nutzen.";
+        return false;
+      }
+      const track = stream.getVideoTracks && stream.getVideoTracks()[0];
+      try {  // höchste verfügbare Auflösung
+        const c = track && track.getCapabilities && track.getCapabilities();
+        if (c && c.width && c.width.max) await track.applyConstraints({ width: { ideal: c.width.max }, height: { ideal: c.height && c.height.max } });
+      } catch (_) { /* dann eben die angebotene */ }
+      this.pc.on = true; this.pc.role = role;
+      await this.$nextTick();
+      const v = this.$refs && this.$refs.pcVideo;
+      if (v && stream) { v.srcObject = stream; if (v.play) await v.play().catch(() => {}); }
+      return true;
+    },
+    pcStop() {
+      lwStopStream(stream);
+      stream = null;
+      const v = this.$refs && this.$refs.pcVideo;
+      if (v) v.srcObject = null;
+      this.pc.on = false; this.pc.busy = false;
+    },
+    async pcShoot() {
+      const v = this.$refs && this.$refs.pcVideo, role = this.pc.role;
+      if (!stream || !v || !v.videoWidth) { toast("Kamera noch nicht bereit."); return; }
+      this.pc.busy = true;
+      let blob = null;
+      try {
+        const c = document.createElement("canvas");
+        c.width = v.videoWidth; c.height = v.videoHeight;
+        c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
+        blob = await new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error("Bild konnte nicht abgegriffen werden."))), "image/jpeg", 0.92));
+      } catch (e) { toast("Fehler: " + e.message); }
+      this.pcStop();  // Kamera sofort aus – auch wenn das Abgreifen schiefging
+      if (blob) await this.photoSet(role, blob);
+    },
+  };
+}
+
+// ------------------------------------------------------------------ Absicherung gegen Neuladen (v0.36.2)
+// Fotos (als ArrayBuffer) und Formularzustand liegen bis zum Speichern in IndexedDB „daliegts-foto“ (Schlüssel photo:<rolle>,
+// cover:<rolle>, state). Jünger als 30 min -> beim nächsten „Neuer Tonträger“ Banner „übernehmen?“, älter -> gelöscht.
+const AI_DRAFT_TTL = 30 * 60 * 1000;
+function aiDraftBackend() {
+  try {
+    const idb = typeof window !== "undefined" && window.indexedDB;
+    if (!idb) return null;
+    let dbp = null;
+    const open = () => dbp || (dbp = new Promise((res, rej) => {
+      const r = idb.open("daliegts-foto", 1);
+      r.onupgradeneeded = () => r.result.createObjectStore("draft");
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => rej(r.error);
+    }));
+    const run = async (mode, fn) => {
+      const db = await open();
+      return new Promise((res, rej) => {
+        const t = db.transaction("draft", mode);
+        const out = fn(t.objectStore("draft"));
+        t.oncomplete = () => res(out && out.value ? out.value() : undefined);
+        t.onerror = () => rej(t.error); t.onabort = () => rej(t.error);
+      });
+    };
+    return {
+      put: (k, v) => run("readwrite", (st) => { st.put(v, k); }),
+      del: (k) => run("readwrite", (st) => { st.delete(k); }),
+      clear: () => run("readwrite", (st) => { st.clear(); }),
+      all: () => run("readonly", (st) => {
+        const ks = st.getAllKeys(), vs = st.getAll();
+        return { value: () => ks.result.map((k, i) => [k, vs.result[i]]) };
+      }),
+    };
+  } catch (_) { return null; }
+}
+// Entwurf lesen: null, wenn nichts da, kein Speicher oder der jüngste Eintrag älter als 30 min (dann wird gelöscht).
+async function aiDraftRead(store, now) {
+  if (!store) return null;
+  try {
+    const all = (await store.all()) || [];
+    if (!all.length) return null;
+    const ts = Math.max(...all.map(([, v]) => (v && v.ts) || 0));
+    if (!ts || (now ?? Date.now()) - ts > AI_DRAFT_TTL) { await store.clear(); return null; }
+    const d = { ts, photos: {}, covers: {}, state: null };
+    for (const [k, v] of all) {
+      if (k.startsWith("photo:")) d.photos[k.slice(6)] = v;
+      else if (k.startsWith("cover:")) d.covers[k.slice(6)] = v;
+      else if (k === "state") d.state = v;
+    }
+    return Object.keys(d.photos).length || d.state ? d : null;
+  } catch (_) { return null; }
+}
+async function aiBlobRec(blob, extra) {
+  const buf = blob.arrayBuffer ? await blob.arrayBuffer() : await new Response(blob).arrayBuffer();
+  return { buf, type: blob.type || "image/jpeg", ts: Date.now(), ...(extra || {}) };
+}
+function aiRecBlob(rec) { return new Blob([rec.buf], { type: rec.type || "image/jpeg" }); }
+
+function aiDraftMixin() {
+  let store, pending = null, timer = null;
+  const saved = new Map();  // Cover-Blobs, die schon gesichert sind
+  const ds = () => (store === undefined ? (store = aiDraftBackend()) : store);
+  const safe = async (fn) => { const st = ds(); if (!st) return; try { await fn(st); } catch (_) { /* ohne Absicherung weiter */ } };
+  return {
+    draftFound: null, draftActive: false,
+    async draftCheck() {
+      const d = await aiDraftRead(ds());
+      if (!d) return;
+      pending = d;
+      this.draftFound = { min: Math.max(1, Math.round((Date.now() - d.ts) / 60000)), photos: Object.keys(d.photos).length };
+    },
+    async draftRestore() {
+      const d = pending;
+      this.draftFound = null; pending = null;
+      if (!d) return;
+      for (const [role, r] of Object.entries(d.photos)) {
+        const blob = aiRecBlob(r);
+        this.ph[role] = { blob, url: URL.createObjectURL(blob), w: r.w, h: r.h };
+      }
+      for (const [role, r] of Object.entries(d.covers)) {
+        const blob = aiRecBlob(r);
+        saved.set(role, blob);
+        this.cropped[role] = blob; this.files[role] = true; this.preview[role] = URL.createObjectURL(blob);
+      }
+      const s = d.state || {};
+      if (s.d) Object.assign(this.d, s.d);
+      for (const k of ["ai", "aiHits", "aiNotes", "aiUnsure"]) if (s[k] !== undefined) this[k] = s[k];
+      if (s.urls) { this.urls = { ...s.urls }; for (const [r, u] of Object.entries(s.urls)) if (!this.files[r]) this.preview[r] = u; }
+      this.photoOpen = s.photoOpen !== undefined ? s.photoOpen : true;
+      this.draftActive = true;
+      toast("Fotos und Eingaben wiederhergestellt.");
+    },
+    async draftDiscard() {
+      this.draftFound = null; pending = null; this.draftActive = false; saved.clear();
+      await safe((st) => st.clear());
+    },
+    async draftPhoto(role, p) {
+      if (this.id) return;
+      if (pending) await this.draftDiscard();  // neues Foto statt „übernehmen“: alter Entwurf ist erledigt
+      this.draftActive = true;
+      await safe(async (st) => st.put("photo:" + role, await aiBlobRec(p.blob, { w: p.w, h: p.h })));
+      await this.draftSave();
+    },
+    async draftSave() {
+      if (this.id || !this.draftActive) return;
+      await safe(async (st) => {
+        for (const [role, blob] of Object.entries(this.cropped || {})) {
+          if (!(blob instanceof Blob) || saved.get(role) === blob) continue;
+          await st.put("cover:" + role, await aiBlobRec(blob));
+          saved.set(role, blob);
+        }
+        const plain = (x) => (x === undefined ? undefined : JSON.parse(JSON.stringify(x)));
+        await st.put("state", { ts: Date.now(), d: plain(this.d), ai: plain(this.ai), aiHits: plain(this.aiHits), aiNotes: plain(this.aiNotes),
+          aiUnsure: plain(this.aiUnsure), urls: plain(this.urls), photoOpen: !!this.photoOpen });
+      });
+    },
+    draftSoon() {
+      if (this.id || !this.draftActive) return;
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => this.draftSave(), 500);
+    },
+    async draftClear() {  // darf Speichern/Abbrechen nie aufhalten
+      try {
+        if (timer) clearTimeout(timer);
+        timer = null; this.draftActive = false; pending = null; saved.clear();
+        await safe((st) => st.clear());
+      } catch (_) { /* egal */ }
+    },
+  };
+}
+
 function recordVisionMixin(cfg) {
   return {
     photoOpen: !!cfg.foto, ph: { front: null, back: null, label: null }, phase: "", ai: null, aiHits: [], aiNotes: [], aiUnsure: [],
     async photoChosen(role, ev) {
       const f = ev.target.files && ev.target.files[0];
       ev.target.value = "";
-      if (!f) return;
+      if (f) await this.photoSet(role, f);
+    },
+    // Foto (Datei aus „Bild wählen“ oder Blob aus der Kamera in der Seite) -> max. 1568 px JPEG -> ph[role] + sofort sichern
+    async photoSet(role, file) {
       try {
+        const p = await visionPrepare(file);
         if (this.ph[role]) URL.revokeObjectURL(this.ph[role].url);
-        this.ph[role] = await visionPrepare(f);
+        this.ph[role] = p;
+        if (this.draftPhoto) await this.draftPhoto(role, p);
       } catch (e) { toast("Fehler: " + e.message); }
     },
+    photoClose() { if (this.pcStop) this.pcStop(); this.photoOpen = false; },
     async recognize() {
       if (!this.ph.front) { toast("Bitte zuerst die Vorderseite fotografieren."); return; }
       this.ai = null; this.aiHits = []; this.aiNotes = [];
@@ -167,6 +359,7 @@ function recordVisionMixin(cfg) {
         this.aiNotes.push(...(m.notes || []));
       } catch (e) { this.aiNotes.push("Fehler: " + e.message); }
       this.phase = "";
+      if (this.draftSave) await this.draftSave();
     },
     aiCls(field) { return this.aiUnsure.includes(field) ? "ai-unsure" : ""; },
     aiTip(field) { return this.aiUnsure.includes(field) ? "von der KI unsicher gelesen" : ""; },
@@ -186,6 +379,7 @@ function recordVisionMixin(cfg) {
       this.aiOwnPhoto("foto", this.ph.front);
       if (this.ph.label) this.aiOwnPhoto("label", this.ph.label);
       this.photoOpen = false;
+      if (this.draftSave) await this.draftSave();
     },
     // Keiner passt: gelesene Felder + Trackliste; Cover = Foto der Vorderseite, mit cover_warp gerade gezogen (Zuschnitt zum Nachjustieren)
     async fromPhoto() {
@@ -215,6 +409,7 @@ function recordVisionMixin(cfg) {
       if (this.cr.blob) {  // gleich ins Formular übernehmen – der Dialog bleibt zum Prüfen offen
         this.cropped.front = this.cr.blob; this.files.front = true; this.preview.front = this.cr.result;
       } else { this.cr.step = "crop"; this.$nextTick(() => this.cropMeasure && this.cropMeasure()); }
+      if (this.draftSave) await this.draftSave();
     },
   };
 }
@@ -226,6 +421,8 @@ function recordForm(cfg) {
     ...cameraMixin(),
     ...(typeof coverCrop === "function" ? coverCrop(true) : {}),
     ...recordVisionMixin(cfg),
+    ...photoCamMixin(),
+    ...aiDraftMixin(),
     id: cfg.id,
     d: {
       artist: data.artist || "", album: data.album || "", year: data.year || "", medium: data.medium || "LP", genre: data.genre || "",
@@ -239,7 +436,17 @@ function recordForm(cfg) {
     preview: { ...(cfg.covers || {}) }, urls: {}, files: {},
     dup: null,  // Rückfrage „gibt es schon“ (v0.35)
     fmtLen, parseLen, dupLabel,
-    init() { if (!this.id && this.s.barcode) this.search(); },
+    init() {
+      if (!this.id && this.s.barcode) this.search();
+      if (!this.id) {  // v0.36.2: Fotos/Eingaben von eben (App neu geladen?) anbieten und laufend sichern
+        this.draftCheck();
+        if (this.$watch) { this.$watch("d", () => this.draftSoon()); this.$watch("preview", () => this.draftSoon()); }
+      }
+      // Kamera nie im Hintergrund weiterlaufen lassen (Seitenwechsel, App verlassen, Bildschirm aus)
+      const off = () => { this.pcStop(); if (this.stopCamera) this.stopCamera(); };
+      window.addEventListener("pagehide", off);
+      document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") off(); });
+    },
     handle(code) {
       this.stopCamera();
       const c = rsIsBarcode(code) ? rsClean(code) : String(code || "").trim();
@@ -295,6 +502,7 @@ function recordForm(cfg) {
       try {
         const r = await api("/api/v1/collection/records", fd);
         this.dup = null;
+        if (!this.id) await this.draftClear();  // gespeichert -> gesicherte Fotos im Browser löschen
         toast(r.created ? "Tonträger angelegt." : "Tonträger aktualisiert.");
         lwGo(r.record.url);
       } catch (e) {
@@ -304,7 +512,7 @@ function recordForm(cfg) {
       }
     },
     addAgain() { return this.save("new"); },  // „Nochmal hinzufügen“: gleiche Eingaben, weiteres Exemplar
-    cancelDup() { lwGo("/sammlung?art=tontraeger"); },
+    async cancelDup() { await this.draftClear(); lwGo("/sammlung?art=tontraeger"); },
   };
 }
 
