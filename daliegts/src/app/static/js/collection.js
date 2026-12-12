@@ -83,6 +83,56 @@ async function visionPrepare(file) {
   } finally { URL.revokeObjectURL(url0); }
 }
 
+// Titelvergleich wie record_vision.track_score (v0.36.1): gleiche Normalisierung (NFKD, Akzente/Umlaut-Punkte weg, ß -> ss,
+// Klammerzusätze weg, nur a–z/0–9) und Ähnlichkeit wie difflib.SequenceMatcher.ratio() (Ratcliff/Obershelp) ab 0,82.
+const AI_TRACK_MATCH = 0.82;
+function aiNormTitle(t) {
+  let s = String(t || "").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/ß/g, "ss");
+  s = s.replace(/\(.*?\)|\[.*?\]/g, " ");
+  return s.replace(/[^a-z0-9]+/g, " ").trim();
+}
+function aiMatchCount(a, b) {  // Summe der Längen gemeinsamer Blöcke (längster gemeinsamer Teilstring, rekursiv links/rechts)
+  if (!a.length || !b.length) return 0;
+  let best = 0, ai = 0, bi = 0;
+  const prev = new Array(b.length + 1).fill(0);
+  for (let i = 1; i <= a.length; i++) {
+    let diag = 0;
+    for (let j = 1; j <= b.length; j++) {
+      const tmp = prev[j];
+      prev[j] = a[i - 1] === b[j - 1] ? diag + 1 : 0;
+      if (prev[j] > best) { best = prev[j]; ai = i - best; bi = j - best; }
+      diag = tmp;
+    }
+  }
+  if (!best) return 0;
+  return best + aiMatchCount(a.slice(0, ai), b.slice(0, bi)) + aiMatchCount(a.slice(ai + best), b.slice(bi + best));
+}
+function aiTitlesMatch(a, b) {
+  const x = aiNormTitle(a), y = aiNormTitle(b);
+  if (!x || !y) return false;
+  return x === y || (2 * aiMatchCount(x, y)) / (x.length + y.length) >= AI_TRACK_MATCH;
+}
+// Fehlende Längen im Treffer aus der vom Foto gelesenen Trackliste ergänzen: zuerst Seite + Position (A1 …), wenn dort
+// ein anderer Titel steht oder nichts, über den Titel. Vorhandene Längen bleiben; ergänzte bekommen aiLen = true.
+function aiFillLengths(tracks, read) {
+  const pool = (read || []).filter((r) => r && r.length_seconds);
+  const used = new Set();
+  let n = 0;
+  for (const t of tracks || []) {
+    if (t.length_seconds) continue;
+    const side = String(t.side || "").toUpperCase();
+    let i = pool.findIndex((r, k) => !used.has(k) && String(r.side || "").toUpperCase() === side && Number(r.position) === Number(t.position)
+      && (!r.title || !t.title || aiTitlesMatch(r.title, t.title)));
+    if (i < 0) i = pool.findIndex((r, k) => !used.has(k) && aiTitlesMatch(r.title, t.title));
+    if (i < 0) continue;
+    used.add(i);
+    t.length_seconds = pool[i].length_seconds;
+    t.aiLen = true;
+    n++;
+  }
+  return n;
+}
+
 // Gelesene Trackliste (A1 …) -> Formular-Titel
 function aiTracks(tracks) {
   return (tracks || []).map((t, i) => ({ side: t.side || "A", position: t.position || i + 1, title: t.title || "", artist: t.artist || "",
@@ -131,6 +181,8 @@ function recordVisionMixin(cfg) {
       this.aiUnsure = [];
       await this.pick(h);
       if (!this.d.barcode && this.ai && this.ai.fields.barcode) this.d.barcode = this.ai.fields.barcode;
+      const filled = this.ai ? aiFillLengths(this.d.tracks, this.ai.tracks) : 0;  // v0.36.1
+      if (filled) toast(filled + " Tracklänge(n) vom Foto ergänzt (gelb markiert).", 4000);
       this.aiOwnPhoto("foto", this.ph.front);
       if (this.ph.label) this.aiOwnPhoto("label", this.ph.label);
       this.photoOpen = false;

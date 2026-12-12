@@ -156,7 +156,8 @@
           <input x-model="t.side" maxlength="4" aria-label="Seite">
           <input x-model.number="t.position" inputmode="numeric" aria-label="Position">
           <input x-model="t.title" aria-label="Titel">
-          <input class="tl" :value="fmtLen(t.length_seconds)" @change="t.length_seconds = parseLen($event.target.value)" placeholder="m:ss" aria-label="Länge">
+          <input class="tl" :class="t.aiLen && 'ai-unsure'" :title="t.aiLen ? 'von der KI gelesen' : ''" :value="fmtLen(t.length_seconds)"
+                 @change="t.length_seconds = parseLen($event.target.value); t.aiLen = false" placeholder="m:ss" aria-label="Länge">
           <button type="button" class="btn ghost sm" @click="d.tracks.splice(i, 1)" title="Titel entfernen">✕</button>
         </div>
       </template>

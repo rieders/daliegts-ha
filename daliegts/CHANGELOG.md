@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.36.1 – 2026-12-12
+
+- **Per Foto erkennen: fehlende Tracklängen ergänzen.** Wer einen Online-Treffer übernimmt, bekommt fehlende Längen (häufig bei Discogs) aus der vom Foto gelesenen Trackliste ergänzt. Zuordnung zuerst über Seite + Position (A1, A2 …); steht dort ein anderer Titel oder gar keiner, über den Titel (unscharf, Groß-/Kleinschreibung, Umlaute und Klammerzusätze egal, gleiche Regel wie „Tracks passen“). Gefüllt werden nur leere Längen, die Längen des Treffers bleiben unangetastet. Ergänzte Längen sind gelb markiert („von der KI gelesen“), die Markierung verschwindet beim Ändern.
+
 ## v0.36.0 – 2026-12-12
 
 - **Platte per Foto erkennen** (Sammlung › Tonträger › „📷 Per Foto erkennen“), für Platten ohne lesbaren Barcode, z. B. Amiga:
