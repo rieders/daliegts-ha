@@ -72,7 +72,19 @@ def collection_page(request: Request, art: str = "tontraeger", ansicht: str = "g
                  locations=_location_options(db, [b.item_id for b in all_rows], tc),
                  shown_value=round(sum(b.market_value or 0 for b in rows), 2))
     c["covers"] = {}  # Front-Bild steht in item.image
+    c["copy_counts"] = col.copy_counts(db, rows)  # Badge „×2“ (v0.35)
     return render(request, "collection.html", c)
+
+
+def _copies(db: Session, entry, tc: TreeCache) -> list[dict]:
+    """Weitere Exemplare für die Detailseite (v0.35): Link und Lagerort je Exemplar."""
+    out = []
+    for other in col.copies_of(db, entry):
+        loc = col.location_of(other.item)
+        kind = "tontraeger" if isinstance(other, MediaRecord) else "buecher"
+        out.append({"id": other.id, "url": f"/sammlung/{kind}/{other.id}", "code": other.item.code,
+                    "location": tc.path(loc.id) if loc else ""})
+    return out
 
 
 # ------------------------------------------------------------------ Tonträger
@@ -108,7 +120,9 @@ def record_detail(record_id: int, request: Request, db: Session = Depends(get_db
     loc = col.location_of(rec.item)
     from ..services.wled import resolve_targets
 
+    inherited, original = col.inherited_barcodes(db, rec)
     return render(request, "record_detail.html", {"rec": rec, "item": rec.item, "sides": sides, "covers": col.covers_of(db, rec.item_id),
+                                                  "copies": _copies(db, rec, tc), "inherited_codes": inherited, "original": original,
                                                   "loc": loc, "loc_path": tc.path(loc.id) if loc else "", "GRADES": GRADES, "COVER_ROLES": COVER_ROLES,
                                                   "has_lights": bool(loc and resolve_targets(db, loc)),
                                                   "has_token": bool(cfg.load(db).get("discogs_token"))})
@@ -118,7 +132,7 @@ def record_detail(record_id: int, request: Request, db: Session = Depends(get_db
 def record_edit(record_id: int, request: Request, db: Session = Depends(get_db), ctx=Depends(require("items", 2))):
     rec = _record(db, record_id)
     data = col.record_json(db, rec, TreeCache(db))
-    data["barcode"] = (data.get("barcodes") or [""])[0]
+    data["barcode"] = (rec.item.codes[0].code if rec.item.codes else "")  # nur eigene, nicht die vom Original
     loc = col.location_of(rec.item)
     return render(request, "record_form.html", {"rec": rec, "data": data, "preset_location": loc.code if loc else "",
                                                 "MEDIA_MEDIUMS": MEDIA_MEDIUMS, "GRADES": GRADES, "COVER_ROLES": COVER_ROLES,
@@ -207,6 +221,7 @@ def book_detail(book_id: int, request: Request, db: Session = Depends(get_db), c
     if b.series:
         same_series = sorted(db.scalars(select(BookRecord).where(BookRecord.series == b.series)).unique(), key=col.book_order)
     return render(request, "book_detail.html", {"b": b, "item": b.item, "covers": col.covers_of(db, b.item_id), "loc": loc,
+                                                "copies": _copies(db, b, tc),
                                                 "loc_path": tc.path(loc.id) if loc else "", "same_series": same_series,
                                                 "has_lights": bool(loc and resolve_targets(db, loc)),
                                                 "market_provider": bool(cfg.load(db).get("book_market"))})

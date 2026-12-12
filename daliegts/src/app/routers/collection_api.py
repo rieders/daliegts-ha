@@ -10,6 +10,7 @@ import json
 import re
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -29,6 +30,31 @@ from ..services.providers import sammlung as cfg
 from .items import resolve_location
 
 router = APIRouter(prefix="/api/v1/collection", tags=["Sammlung"])
+
+
+def _dup_mode(value: str | None) -> str:
+    """duplicate (v0.35): fehlt/„update“ = wie bisher (Dublette aktualisieren), „new“ = weiteres Exemplar,
+    „ask“ = bei Dublette nichts speichern, sondern 409 mit dem vorhandenen Medium."""
+    v = (value or "update").strip().lower()
+    if v not in ("update", "new", "ask"):
+        raise HTTPException(400, "duplicate muss „update“, „new“ oder „ask“ sein.")
+    return v
+
+
+def _dup_conflict(existing: dict, copies: int, name: str) -> JSONResponse:
+    return JSONResponse(status_code=409, content={
+        "status": "duplicate", "existing": existing, "copies": copies,
+        "detail": f"Dieses Medium gibt es schon in der Sammlung: {name}. Nochmal hinzufügen?"})
+
+
+def dup_label_record(rec: MediaRecord) -> str:
+    extra = ", ".join(str(p) for p in (rec.year, rec.medium) if p)
+    return col.record_name(rec) + (f" ({extra})" if extra else "")
+
+
+def dup_label_book(b: BookRecord) -> str:
+    authors = col.split_authors(b.authors)
+    return " – ".join(p for p in (b.title or b.item.name, ", ".join(authors)) if p)
 
 
 def _page(limit: int, offset: int) -> tuple[int, int]:
@@ -117,6 +143,7 @@ class RecordScanIn(BaseModel):
     media_condition: str = ""
     sleeve_condition: str = ""
     auto_save: bool = True
+    duplicate: str = ""  # „new“ (v0.35): „Nochmal hinzufügen“ – Dublettenprüfung überspringen, weiteres Exemplar anlegen
 
 
 def _scan_dup(db: Session, rec: MediaRecord, tc: TreeCache, hint: str) -> dict:
@@ -131,14 +158,16 @@ async def _scan_save(db: Session, ctx, body: RecordScanIn, client, tc: TreeCache
         details, notes = await rscan.release(cfg.load(db), client, mbid=body.mbid.strip(), discogs_id=body.discogs_id.strip())
     except ProviderError as e:
         raise HTTPException(502, str(e)) from e
-    dup = col.find_record_duplicate(db, {**details, "barcode": [v for b in [*scanned, details.get("barcode") or ""]
-                                                                for v in rscan.storage_codes(b)]})
-    if dup is not None:
-        return {**_scan_dup(db, dup, tc, "Diese Platte ist schon in der Sammlung."), "notes": notes}
+    again = body.duplicate == "new"
+    if not again:
+        dup = col.find_record_duplicate(db, {**details, "barcode": [v for b in [*scanned, details.get("barcode") or ""]
+                                                                    for v in rscan.storage_codes(b)]})
+        if dup is not None:
+            return {**_scan_dup(db, dup, tc, "Diese Platte ist schon in der Sammlung."), "notes": notes}
     loc_id = _location_id(db, body.location)
     data = rscan.record_data(details, rscan.series_settings(body.model_dump()), scanned)
     covers = await _covers({}, {"front": details.get("cover_front"), "back": details.get("cover_back")})
-    rec, created = col.upsert_record(db, data, ctx.user_id, loc_id, covers)
+    rec, created = col.upsert_record(db, data, ctx.user_id, loc_id, covers, duplicate="new" if again else "update")
     db.commit()
     return {"status": "saved", "created": created, "record": rscan.record_summary(db, rec, tc), "hits": [], "notes": notes}
 
@@ -162,7 +191,7 @@ async def records_scan(body: RecordScanIn, db: Session = Depends(get_db), ctx=De
                 return {"status": "location", "location": loc.code, "path": tc.path(loc.id), "hits": [], "notes": []}
         if not (barcode or catno or body.artist.strip() or body.album.strip()):
             raise HTTPException(400, "Barcode, Katalognummer oder Interpret/Album angeben.")
-        if barcode or scanned:
+        if (barcode or scanned) and body.duplicate != "new":
             dup = rscan.find_existing(db, [v for b in (barcode, scanned) for v in rscan.storage_codes(b)])
             if dup is not None:
                 return _scan_dup(db, dup, tc, "Diese Platte ist schon in der Sammlung.")
@@ -215,26 +244,35 @@ async def record_save(
     category_id: int | None = Form(None), tracks: str | None = Form(None),
     cover_front: UploadFile | None = File(None), cover_back: UploadFile | None = File(None),
     cover_inlay: UploadFile | None = File(None), cover_label: UploadFile | None = File(None),
-    cover_front_url: str | None = Form(None), cover_back_url: str | None = Form(None),
+    cover_front_url: str | None = Form(None), cover_back_url: str | None = Form(None), duplicate: str | None = Form(None),
     db: Session = Depends(get_db), ctx=Depends(require("items", 2)),
 ):
     """Tonträger anlegen oder – bei Dublette (oder id) – aktualisieren. Dublette: gleiche MusicBrainz-ID, Discogs-ID oder
-    Barcode (12/13 Stellen); Interpret + Album + Jahr nur, wenn die vorhandene Platte keine dieser IDs hat."""
+    Barcode (12/13 Stellen); Interpret + Album + Jahr nur, wenn die vorhandene Platte keine dieser IDs hat.
+    duplicate (v0.35, nur ohne id): fehlt/„update“ = älteste Dublette aktualisieren (wie bisher), „new“ = weiteres
+    Exemplar anlegen, „ask“ = bei Dublette 409 {"status": "duplicate", "existing": {...}} und nichts speichern."""
+    mode = _dup_mode(duplicate)
     data = {k: v for k, v in dict(artist=artist, album=album, year=year, genre=genre, label=label, catalog_no=catalog_no, medium=medium,
                                    country=country, musicbrainz_id=musicbrainz_id, discogs_id=discogs_id, media_condition=media_condition,
                                    sleeve_condition=sleeve_condition, digitized=digitized, digitized_path=digitized_path, barcode=barcode,
                                    tracks=tracks).items() if v is not None}
-    if id is None and col.find_record_duplicate(db, data) is None:
-        check(ctx, "items", 3)
     try:
         col.parse_tracks(data.get("tracks"))
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
+    if id is None:
+        dup = None if mode == "new" else col.find_record_duplicate(db, data)
+        if dup is None:
+            check(ctx, "items", 3)
+        elif mode == "ask":
+            check(ctx, "items", 3)
+            return _dup_conflict(col.record_json(db, dup, TreeCache(db)), len(col.copies_of(db, dup)) + 1, dup_label_record(dup))
     loc_id = _location_id(db, location)
     covers = await _covers({"front": cover_front, "back": cover_back, "inlay": cover_inlay, "label": cover_label},
                            {"front": cover_front_url, "back": cover_back_url})
     try:
-        rec, created = col.upsert_record(db, data, ctx.user_id, loc_id, covers, record_id=id, category_id=category_id)
+        rec, created = col.upsert_record(db, data, ctx.user_id, loc_id, covers, record_id=id, category_id=category_id,
+                                         duplicate="new" if mode == "new" else "update")
     except LookupError as e:
         raise HTTPException(404, str(e)) from e
     db.commit()
@@ -324,10 +362,12 @@ async def book_save(
     condition: str | None = Form(None), signed: str | None = Form(None), read: str | None = Form(None),
     market_value: str | None = Form(None), market_currency: str | None = Form(None), location: str | None = Form(None),
     category_id: int | None = Form(None), cover_front: UploadFile | None = File(None), cover_back: UploadFile | None = File(None),
-    cover_front_url: str | None = Form(None), cover_back_url: str | None = Form(None),
+    cover_front_url: str | None = Form(None), cover_back_url: str | None = Form(None), duplicate: str | None = Form(None),
     db: Session = Depends(get_db), ctx=Depends(require("items", 2)),
 ):
-    """Buch anlegen oder – bei gleicher ISBN-13 (oder id) – aktualisieren."""
+    """Buch anlegen oder – bei gleicher ISBN-13 (oder id) – aktualisieren. duplicate wie bei POST /records:
+    fehlt/„update“ = ältestes Exemplar aktualisieren, „new“ = weiteres Exemplar, „ask“ = bei Dublette 409."""
+    mode = _dup_mode(duplicate)
     data = {k: v for k, v in dict(title=title, subtitle=subtitle, authors=authors, publisher=publisher, year=year, edition=edition,
                                    isbn13=isbn13, isbn10=isbn10, isbn=isbn, language=language, pages=pages, series=series,
                                    series_number=series_number, genre=genre, binding=binding, condition=condition, signed=signed, read=read,
@@ -335,12 +375,18 @@ async def book_save(
     i13, _ = col.normalize_isbn(isbn13 or isbn or isbn10)
     if (isbn13 or isbn or isbn10) and not i13:
         raise HTTPException(400, f"„{isbn13 or isbn or isbn10}“ ist keine gültige ISBN.")
-    if id is None and col.find_book_duplicate(db, i13) is None:
-        check(ctx, "items", 3)
+    if id is None:
+        dup = None if mode == "new" else col.find_book_duplicate(db, i13)
+        if dup is None:
+            check(ctx, "items", 3)
+        elif mode == "ask":
+            check(ctx, "items", 3)
+            return _dup_conflict(col.book_json(db, dup, TreeCache(db)), len(col.copies_of(db, dup)) + 1, dup_label_book(dup))
     loc_id = _location_id(db, location)
     covers = await _covers({"front": cover_front, "back": cover_back}, {"front": cover_front_url, "back": cover_back_url})
     try:
-        b, created = col.upsert_book(db, data, ctx.user_id, loc_id, covers, book_id=id, category_id=category_id)
+        b, created = col.upsert_book(db, data, ctx.user_id, loc_id, covers, book_id=id, category_id=category_id,
+                                     duplicate="new" if mode == "new" else "update")
     except LookupError as e:
         raise HTTPException(404, str(e)) from e
     db.commit()

@@ -34,7 +34,7 @@
       <table>
         {% if rec.label or rec.catalog_no %}<tr><th>Label</th><td>{{ rec.label }}{% if rec.catalog_no %} · <code>{{ rec.catalog_no }}</code>{% endif %}</td></tr>{% endif %}
         {% if rec.genre %}<tr><th>Genre</th><td>{{ rec.genre }}</td></tr>{% endif %}
-        {% if item.codes %}<tr><th>Barcode</th><td>{% for c in item.codes %}<code>{{ c.code }}</code> {% endfor %}</td></tr>{% endif %}
+        {% if item.codes %}<tr><th>Barcode</th><td>{% for c in item.codes %}<code>{{ c.code }}</code> {% endfor %}</td></tr>{% elif inherited_codes %}<tr><th>Barcode</th><td>{% for c in inherited_codes %}<code>{{ c }}</code> {% endfor %}<span class="small muted">(vom <a href="/sammlung/tontraeger/{{ original.id }}">Original</a>)</span></td></tr>{% endif %}
         <tr><th>Zustand Platte</th><td>{% if rec.media_condition %}<span class="grade">{{ rec.media_condition }}</span> <span class="small muted">{{ GRADES[rec.media_condition] }}</span>{% else %}<span class="muted">nicht erfasst</span>{% endif %}</td></tr>
         <tr><th>Zustand Hülle</th><td>{% if rec.sleeve_condition %}<span class="grade">{{ rec.sleeve_condition }}</span> <span class="small muted">{{ GRADES[rec.sleeve_condition] }}</span>{% else %}<span class="muted">nicht erfasst</span>{% endif %}</td></tr>
         <tr><th>Digitalisiert</th><td>{% if rec.digitized %}ja{% if rec.digitized_path %}<br><code class="small">{{ rec.digitized_path }}</code>{% endif %}{% else %}nein{% endif %}</td></tr>
@@ -61,6 +61,12 @@
       {% endif %}
     </div>
 
+    {% if copies %}
+    <div class="card" id="exemplare">
+      <h2 class="mt0">Weitere Exemplare: {{ copies|length }}</h2>
+      {% for c in copies %}<a class="coll-row" href="{{ c.url }}"><span class="grow">Exemplar <code>{{ c.code }}</code></span><span class="small muted">{{ c.location or 'ohne Lagerort' }}</span></a>{% endfor %}
+    </div>
+    {% endif %}
     <div class="card">
       <h2 class="mt0">Lagerort</h2>
       {% if loc %}<p><a href="/orte/{{ loc.id }}">{{ loc_path }}</a> <span class="badge code">{{ loc.code }}</span></p>

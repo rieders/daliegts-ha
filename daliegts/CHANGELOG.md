@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.35.0 – 2026-12-12
+
+- **Rückfrage bei Dubletten statt stillem Aktualisieren.** Wer einen Tonträger oder ein Buch neu anlegt, das es nach der Dubletten-Regel schon gibt (gleiche MusicBrainz-/Discogs-ID, gleicher Barcode bzw. Interpret + Album + Jahr bei Platten ohne IDs; bei Büchern gleiche ISBN), bekommt über dem Formular die Rückfrage „Dieses Medium gibt es schon in der Sammlung: Interpret – Album (Jahr, Medium) bzw. Titel – Autor“ mit Vorschaubild und Link:
+  - **Nochmal hinzufügen** legt ein zweites, eigenständiges Exemplar an (eigener Artikel, eigener Lagerort). Alle Eingaben und ein zugeschnittenes Cover bleiben erhalten, das Formular wird nur noch einmal gesendet.
+  - **Vorhandenes öffnen** springt zur Detailseite, **Abbrechen** zurück zur Sammlung (nichts gespeichert).
+  - Bearbeiten eines vorhandenen Mediums fragt nicht nach.
+- **Platten scannen**: Bei „schon vorhanden“ gibt es den Knopf **„Nochmal hinzufügen“**. Er legt dieselbe Pressung mit den Serien-Einstellungen (Lagerort, Medium, Zustand) als weiteres Exemplar an.
+- **Bücher scannen mit „sofort speichern“**: Eine Dublette wird nicht mehr automatisch gespeichert. Die Serie hält an, und die Rückfrage bietet **Nochmal hinzufügen / Überspringen / Vorhandenes öffnen**. Scans, die währenddessen kommen, warten und laufen danach weiter.
+- **Weitere Exemplare**: Die Detailseite zeigt „Weitere Exemplare: N“ mit Link und Lagerort je Exemplar, die Sammlungsliste ein Abzeichen „×2“ usw. (in allen Ansichten).
+- **Barcodes/ISBN bleiben beim Original.** Ein Artikel-Code gehört immer genau einem Artikel. Ein weiteres Exemplar bekommt ihn nicht (früher wäre er still auf das neue Exemplar umgezogen), der Scanner findet weiter das Original. Auf der Detailseite und im JSON eines Exemplars stehen die Barcodes „vom Original“ (`barcodes_from_original`, `original_id`). Wird ein Exemplar mit Codes gelöscht, wandern sie auf das nächstälteste verbleibende Exemplar.
+- **Dublettensuche eindeutig**: Bei mehreren Exemplaren trifft „aktualisieren“ immer das älteste.
+- **API** (`POST /api/v1/collection/records` und `/books`): neues optionales Feld `duplicate` = `update` (Standard, wie bisher) | `new` (weiteres Exemplar) | `ask` (bei Dublette `409 {"status": "duplicate", "existing": {…}, "copies": n}`, nichts gespeichert). Ohne den Parameter bleiben Verhalten und Antwortformat exakt wie bisher, **Vinyl2MP3** schickt erneutes Digitalisieren also weiter als Aktualisierung. `POST /records/scan` nimmt `"duplicate": "new"`; Scan-Treffer enthalten jetzt `musicbrainz_id`/`discogs_id`. Neue Doku: `docs/SAMMLUNG-API.md`.
+
 ## v0.34.4 – 2026-11-22
 
 - **Tonträger und Bücher löschen**:

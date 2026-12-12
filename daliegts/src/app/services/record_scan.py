@@ -288,5 +288,6 @@ def record_summary(db: Session, rec: MediaRecord, tc=None) -> dict:
     """Kurzform für die Liste „in dieser Serie erfasst“."""
     loc = col.location_of(rec.item)
     return {"id": rec.id, "artist": rec.artist, "album": rec.album, "year": rec.year, "medium": rec.medium, "label": rec.label,
-            "catalog_no": rec.catalog_no, "url": f"/sammlung/tontraeger/{rec.id}", "thumb": image_url(rec.item.image) if rec.item.image else "",
+            "catalog_no": rec.catalog_no, "musicbrainz_id": rec.musicbrainz_id or "", "discogs_id": rec.discogs_id or "",
+            "url": f"/sammlung/tontraeger/{rec.id}", "thumb": image_url(rec.item.image) if rec.item.image else "",
             "location": (tc.path(loc.id) if tc else loc.name) if loc else None}

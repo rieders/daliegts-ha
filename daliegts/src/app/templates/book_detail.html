@@ -44,6 +44,12 @@
         <a class="btn sm" href="https://openlibrary.org/isbn/{{ b.isbn13 }}" target="_blank" rel="noopener noreferrer">Open Library ↗</a>
       </div>{% endif %}
     </div>
+    {% if copies %}
+    <div class="card" id="exemplare">
+      <h2 class="mt0">Weitere Exemplare: {{ copies|length }}</h2>
+      {% for c in copies %}<a class="coll-row" href="{{ c.url }}"><span class="grow">Exemplar <code>{{ c.code }}</code></span><span class="small muted">{{ c.location or 'ohne Lagerort' }}</span></a>{% endfor %}
+    </div>
+    {% endif %}
     <div class="card">
       <h2 class="mt0">Lagerort</h2>
       {% if loc %}<p><a href="/orte/{{ loc.id }}">{{ loc_path }}</a> <span class="badge code">{{ loc.code }}</span></p>

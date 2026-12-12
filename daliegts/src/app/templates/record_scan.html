@@ -82,7 +82,7 @@
 
   <div class="card" x-show="done.length" x-cloak>
     <div class="row" style="justify-content: space-between">
-      <h2 class="mt0">In dieser Serie erfasst (<span x-text="done.filter(d => d.status === 'neu').length"></span>)</h2>
+      <h2 class="mt0">In dieser Serie erfasst (<span x-text="done.filter(d => d.status === 'neu' || d.status === 'copy').length"></span>)</h2>
       <button type="button" class="btn sm ghost" @click="clearDone()">Liste leeren</button>
     </div>
     <div class="saved-records">
@@ -92,7 +92,8 @@
           <span class="yr" x-text="r.year || ''"></span>
           <span class="grow"><b x-text="r.album || '–'"></b> <span class="muted" x-text="r.artist"></span><br>
             <span class="small muted" x-text="[r.medium, r.label, r.catalog_no, r.location].filter(Boolean).join(' · ')"></span></span>
-          <span class="badge" :style="r.status === 'dup' && 'background: var(--warn); color: #000'" x-text="r.status === 'dup' ? 'schon vorhanden' : 'neu'"></span>
+          <span class="badge" :style="r.status === 'dup' && 'background: var(--warn); color: #000'" x-text="{dup: 'schon vorhanden', 'dup-added': 'schon vorhanden', copy: 'weiteres Exemplar'}[r.status] || 'neu'"></span>
+          <button type="button" class="btn sm" x-show="r.status === 'dup'" @click.prevent.stop="addAgain(r)" title="Diese Platte als weiteres, eigenständiges Exemplar anlegen (Lagerort/Zustand der Serie)">Nochmal hinzufügen</button>
         </a>
       </template>
     </div>

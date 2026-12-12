@@ -25,7 +25,11 @@ async function api(path, body, method = "POST") {
   const r = await fetch(path, opts);
   let data = null;
   try { data = await r.json(); } catch (_) { /* leer */ }
-  if (!r.ok) throw new Error((data && data.detail) || r.statusText);
+  if (!r.ok) {  // status/data dazu (v0.35: 409 „duplicate“ mit dem vorhandenen Medium)
+    const err = new Error((data && data.detail) || r.statusText);
+    err.status = r.status; err.data = data;
+    throw err;
+  }
   return data;
 }
 

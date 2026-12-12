@@ -1,0 +1,27 @@
+{# Dubletten-Rückfrage (v0.35) – innerhalb von recordForm()/bookForm(): zeigt sich, wenn „dup“ gesetzt ist. #}
+{% macro dup_box(records) %}
+<div class="card dup-ask" x-ref="dup" x-show="dup" x-cloak role="alertdialog" aria-labelledby="dup-title" style="border-color: var(--warn)">
+  <template x-if="dup">
+    <div class="row top">
+      <a :href="dup.existing.url" class="thumb" style="flex: none; width: 72px; height: 72px">
+        <template x-if="dup.existing.covers && dup.existing.covers.front"><img :src="dup.existing.covers.front" alt="" referrerpolicy="no-referrer"></template>
+        <span x-show="!(dup.existing.covers && dup.existing.covers.front)">{{ '💿' if records else '📖' }}</span>
+      </a>
+      <div class="grow">
+        <b id="dup-title">Dieses Medium gibt es schon in der Sammlung:</b>
+        <a :href="dup.existing.url" x-text="dupLabel(dup.existing, {{ 'true' if records else 'false' }})"></a>
+        <span class="small muted" x-show="dup.existing.location" x-text="'· ' + dup.existing.location"></span>
+        <span class="small muted" x-show="dup.copies > 1" x-text="'· schon ' + dup.copies + ' Exemplare'"></span>
+        <p class="mt0" style="margin-top: 4px">Nochmal hinzufügen? Das legt ein zweites, eigenständiges Exemplar an (eigener Artikel, eigener Lagerort).</p>
+        <div class="row">
+          <button type="button" class="btn primary" :disabled="saving" @click="addAgain()">Nochmal hinzufügen</button>
+          <a class="btn" :href="dup.existing.url">Vorhandenes öffnen</a>
+          {% if not records %}<button type="button" class="btn ghost" x-show="dup.serial" @click="skipDup()">Überspringen</button>{% endif %}
+          <button type="button" class="btn ghost" {% if not records %}x-show="!dup.serial" {% endif %}@click="cancelDup()">Abbrechen</button>
+        </div>
+        {% if not records %}<p class="small muted" x-show="held.length" x-text="'Serie angehalten – ' + held.length + ' Scan(s) warten.'"></p>{% endif %}
+      </div>
+    </div>
+  </template>
+</div>
+{% endmacro %}

@@ -12,7 +12,7 @@ import re
 from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from ..models import (BOOK_BINDINGS, COVER_ROLES, GRADES, MEDIA_MEDIUMS, Attachment, BookRecord, Category, Item, ItemCode, MediaRecord,
@@ -253,18 +253,18 @@ def _barcode_list(v) -> list[str]:
 def find_record_by_ids(db: Session, barcodes: list[str] | tuple = (), mbid: str = "", discogs_id: str = "") -> MediaRecord | None:
     """Gleiche Platte über MusicBrainz-ID, Discogs-ID oder Barcode (alle Schreibweisen)."""
     if mbid:
-        r = db.scalar(select(MediaRecord).where(MediaRecord.musicbrainz_id == mbid).limit(1))
+        r = db.scalar(select(MediaRecord).where(MediaRecord.musicbrainz_id == mbid).order_by(MediaRecord.id).limit(1))
         if r:
             return r
     if discogs_id:
-        r = db.scalar(select(MediaRecord).where(MediaRecord.discogs_id == str(discogs_id)).limit(1))
+        r = db.scalar(select(MediaRecord).where(MediaRecord.discogs_id == str(discogs_id)).order_by(MediaRecord.id).limit(1))
         if r:
             return r
     codes = {normalize(v) for b in barcodes for v in barcode_variants(b)}
     if codes:
         r = db.scalar(select(MediaRecord).join(ItemCode, ItemCode.item_id == MediaRecord.item_id)
                       .join(Item, Item.id == MediaRecord.item_id)
-                      .where(ItemCode.code.in_(codes), Item.kind == "tontraeger").limit(1))
+                      .where(ItemCode.code.in_(codes), Item.kind == "tontraeger").order_by(MediaRecord.id).limit(1))
         if r:
             return r
     return None
@@ -282,7 +282,7 @@ def find_handmade_twin(db: Session, data: dict) -> MediaRecord | None:
                                   func.coalesce(MediaRecord.musicbrainz_id, "") == "", func.coalesce(MediaRecord.discogs_id, "") == "")
     year = _int(data.get("year"))
     q = q.where(MediaRecord.year == year) if year is not None else q.where(MediaRecord.year.is_(None))
-    return db.scalar(q.limit(1))
+    return db.scalar(q.order_by(MediaRecord.id).limit(1))
 
 
 def find_record_duplicate(db: Session, data: dict) -> MediaRecord | None:
@@ -304,18 +304,46 @@ def detail_url(db: Session, item: Item | None) -> str | None:
     return f"/sammlung/buecher/{book.id}" if book else None
 
 
+DUPLICATE_MODES = ("update", "new")
+
+
+def _check_mode(duplicate: str) -> str:
+    if duplicate not in DUPLICATE_MODES:
+        raise ValueError(f"duplicate muss „update“ oder „new“ sein, nicht „{duplicate}“.")
+    return duplicate
+
+
+def _add_codes(db: Session, item: Item, codes: list[str], kind: str, source: str, only_free: bool) -> None:
+    """Codes am Artikel anlegen. only_free (zweites Exemplar, v0.35): Codes, die schon einem anderen Artikel
+    gehören, bleiben dort – sonst würde add_item_code sie still umhängen und das Original verlöre seinen Barcode."""
+    for raw in codes:
+        if not raw:
+            continue
+        if only_free:
+            owner = db.scalar(select(ItemCode.item_id).where(ItemCode.code == normalize(str(raw))))
+            if owner is not None and owner != item.id:
+                continue
+        add_item_code(db, item.id, str(raw), kind, source)
+
+
 def record_name(rec: MediaRecord) -> str:
     return " – ".join(p for p in (rec.artist, rec.album) if p) or "Tonträger"
 
 
 def upsert_record(db: Session, data: dict, user_id: int | None, location_id: int | None = None, covers: dict | None = None,
-                  record_id: int | None = None, category_id: int | None = None) -> tuple[MediaRecord, bool]:
+                  record_id: int | None = None, category_id: int | None = None, duplicate: str = "update") -> tuple[MediaRecord, bool]:
     """Tonträger anlegen oder – Dublette nach find_record_duplicate bzw. record_id – aktualisieren.
 
     data: Feldwerte als Strings/Zahlen (nur übergebene Felder werden geändert), optional „tracks“ (Liste/JSON)
     und „barcode“ (Text oder Liste von Schreibweisen). covers: {Rolle: Pfad unter media/}.
+    duplicate (v0.35): „update“ = Dublette (die älteste) aktualisieren wie bisher; „new“ = ohne record_id immer ein
+    weiteres, eigenständiges Exemplar anlegen (eigener Artikel, eigener Lagerort; Barcodes bleiben beim Original).
     """
-    rec = db.get(MediaRecord, record_id) if record_id else find_record_duplicate(db, data)
+    _check_mode(duplicate)
+    if record_id:
+        rec = db.get(MediaRecord, record_id)
+    else:
+        rec = None if duplicate == "new" else find_record_duplicate(db, data)
     if record_id and rec is None:
         raise LookupError("Tonträger nicht gefunden")
     created = rec is None
@@ -358,10 +386,7 @@ def upsert_record(db: Session, data: dict, user_id: int | None, location_id: int
     item.name = record_name(rec)[:255]
     item.description = " · ".join(str(p) for p in (rec.medium, rec.year, rec.label, rec.catalog_no) if p)
     item.tags = ", ".join(p for p in ("Sammlung", "Tonträger", rec.genre) if p)
-    bcs = data.get("barcode")
-    for bc in _barcode_list(bcs):
-        if bc:
-            add_item_code(db, item.id, str(bc), "barcode", "sammlung")
+    _add_codes(db, item, _barcode_list(data.get("barcode")), "barcode", "sammlung", only_free=duplicate == "new")
     for role, path in (covers or {}).items():
         set_cover(db, item, role, path)
     db.flush()
@@ -389,15 +414,27 @@ def apply_market(rec: MediaRecord, lowest: float | None, suggested: float | None
     rec.item.collector_value = rec.market_value
 
 
+def inherited_barcodes(db: Session, rec: MediaRecord) -> tuple[list[str], MediaRecord | None]:
+    """Weiteres Exemplar ohne eigene Barcodes: die Barcodes des ältesten Exemplars, das welche hat (v0.35)."""
+    if rec.item.codes:
+        return [], None
+    for other in copies_of(db, rec):
+        if other.item.codes:
+            return [c.code for c in other.item.codes], other
+    return [], None
+
+
 def record_json(db: Session, rec: MediaRecord, tc=None) -> dict:
     loc = location_of(rec.item)
+    inherited, original = inherited_barcodes(db, rec)
+    extra = {"barcodes_from_original": inherited, "original_id": original.id} if original else {}
     return {
         "id": rec.id, "item_id": rec.item_id, "code": rec.item.code, "artist": rec.artist, "artist_sort": rec.artist_sort,
         "album": rec.album, "year": rec.year, "genre": rec.genre, "label": rec.label, "catalog_no": rec.catalog_no, "medium": rec.medium,
         "country": rec.country, "musicbrainz_id": rec.musicbrainz_id, "discogs_id": rec.discogs_id,
         "media_condition": rec.media_condition, "sleeve_condition": rec.sleeve_condition, "digitized": rec.digitized,
         "digitized_path": rec.digitized_path,
-        "barcodes": [c.code for c in rec.item.codes],
+        "barcodes": [c.code for c in rec.item.codes] + inherited,
         "market": {"lowest": rec.market_lowest, "suggested": rec.market_suggested, "currency": rec.market_currency,
                    "for_sale": rec.market_for_sale, "checked_at": rec.market_checked_at.isoformat() if rec.market_checked_at else None,
                    "value": rec.market_value, "error": rec.market_error or None},
@@ -406,6 +443,7 @@ def record_json(db: Session, rec: MediaRecord, tc=None) -> dict:
         "covers": covers_of(db, rec.item_id),
         "location_id": loc.id if loc else None, "location": (tc.path(loc.id) if tc else loc.name) if loc else None,
         "url": f"/sammlung/tontraeger/{rec.id}",
+        **extra,
     }
 
 
@@ -415,17 +453,22 @@ BOOK_FIELDS = ("title", "subtitle", "authors", "publisher", "year", "edition", "
 
 
 def find_book_duplicate(db: Session, isbn13: str | None) -> BookRecord | None:
-    return db.scalar(select(BookRecord).where(BookRecord.isbn13 == isbn13).limit(1)) if isbn13 else None
+    return db.scalar(select(BookRecord).where(BookRecord.isbn13 == isbn13).order_by(BookRecord.id).limit(1)) if isbn13 else None
 
 
 def upsert_book(db: Session, data: dict, user_id: int | None, location_id: int | None = None, covers: dict | None = None,
-                book_id: int | None = None, category_id: int | None = None) -> tuple[BookRecord, bool]:
-    """Buch anlegen oder aktualisieren (gleiche ISBN-13 bzw. book_id). Nur übergebene Felder werden geändert."""
+                book_id: int | None = None, category_id: int | None = None, duplicate: str = "update") -> tuple[BookRecord, bool]:
+    """Buch anlegen oder aktualisieren (gleiche ISBN-13 – das älteste Exemplar – bzw. book_id). Nur übergebene Felder
+    werden geändert. duplicate="new" (v0.35): ohne book_id immer ein weiteres Exemplar; der ISBN-Code bleibt beim Original."""
+    _check_mode(duplicate)
     isbn_raw = data.get("isbn13") or data.get("isbn") or data.get("isbn10")
     isbn13, isbn10 = normalize_isbn(isbn_raw)
     if isbn_raw and not isbn13:
         raise ValueError(f"„{isbn_raw}“ ist keine gültige ISBN.")
-    book = db.get(BookRecord, book_id) if book_id else find_book_duplicate(db, isbn13)
+    if book_id:
+        book = db.get(BookRecord, book_id)
+    else:
+        book = None if duplicate == "new" else find_book_duplicate(db, isbn13)
     if book_id and book is None:
         raise LookupError("Buch nicht gefunden")
     created = book is None
@@ -472,7 +515,7 @@ def upsert_book(db: Session, data: dict, user_id: int | None, location_id: int |
     item.condition = book.condition[:40]
     item.collector_value = book.market_value
     if book.isbn13:
-        add_item_code(db, item.id, book.isbn13, "barcode", "isbn")
+        _add_codes(db, item, [book.isbn13], "barcode", "isbn", only_free=duplicate == "new")
     for role, path in (covers or {}).items():
         set_cover(db, item, role, path)
     db.flush()
@@ -640,6 +683,102 @@ def search_text(db: Session, item: Item) -> list[str]:
     return []
 
 
+# ------------------------------------------------------------------ Weitere Exemplare (v0.35)
+# Gleiche Regel wie die Dublettensuche: gleiche MusicBrainz-ID, Discogs-ID oder gemeinsamer Barcode; Interpret + Album +
+# Jahr nur, wenn mindestens eine der beiden Platten weder MusicBrainz- noch Discogs-ID hat. Bücher: gleiche ISBN-13.
+def _has_ids(rec: MediaRecord) -> bool:
+    return bool(rec.musicbrainz_id or rec.discogs_id)
+
+
+def _twin_key(rec: MediaRecord) -> tuple | None:
+    a, b = (rec.artist or "").strip().lower(), (rec.album or "").strip().lower()
+    return (a, b, rec.year) if a and b else None
+
+
+def copies_of(db: Session, entry: MediaRecord | BookRecord) -> list:
+    """Weitere Exemplare desselben Mediums (ohne entry selbst), älteste zuerst."""
+    if isinstance(entry, BookRecord):
+        if not entry.isbn13:
+            return []
+        return list(db.scalars(select(BookRecord).where(BookRecord.isbn13 == entry.isbn13, BookRecord.id != entry.id)
+                               .order_by(BookRecord.id)).unique())
+    rec = entry
+    conds = []
+    if rec.musicbrainz_id:
+        conds.append(MediaRecord.musicbrainz_id == rec.musicbrainz_id)
+    if rec.discogs_id:
+        conds.append(MediaRecord.discogs_id == rec.discogs_id)
+    codes = [c.code for c in rec.item.codes]
+    if codes:
+        conds.append(MediaRecord.item_id.in_(select(ItemCode.item_id).where(ItemCode.code.in_(codes))))
+    key = _twin_key(rec)
+    if key:
+        twin = ((func.lower(MediaRecord.artist) == key[0]) & (func.lower(MediaRecord.album) == key[1])
+                & (MediaRecord.year == key[2] if key[2] is not None else MediaRecord.year.is_(None)))
+        if _has_ids(rec):  # nur Platten ohne IDs (von Hand erfasst) gelten über den Titel als dieselbe
+            twin = twin & (func.coalesce(MediaRecord.musicbrainz_id, "") == "") & (func.coalesce(MediaRecord.discogs_id, "") == "")
+        conds.append(twin)
+    if not conds:
+        return []
+    return list(db.scalars(select(MediaRecord).where(MediaRecord.id != rec.id, or_(*conds)).order_by(MediaRecord.id)).unique())
+
+
+def copy_counts(db: Session, rows: list) -> dict[int, int]:
+    """{id: Anzahl Exemplare} für die Sammlungsliste (Badge „×2“) – nur Einträge mit mehr als einem Exemplar.
+    Rechnet im Speicher mit derselben Regel wie copies_of (eine Abfrage statt einer je Zeile)."""
+    if not rows:
+        return {}
+    if isinstance(rows[0], BookRecord):
+        by_isbn: dict[str, int] = {}
+        for isbn in db.scalars(select(BookRecord.isbn13).where(BookRecord.isbn13.is_not(None))):
+            by_isbn[isbn] = by_isbn.get(isbn, 0) + 1
+        return {b.id: by_isbn[b.isbn13] for b in rows if b.isbn13 and by_isbn.get(b.isbn13, 0) > 1}
+    recs = list(db.scalars(select(MediaRecord)).unique())
+    codes: dict[int, set[str]] = {}
+    for item_id, code in db.execute(select(ItemCode.item_id, ItemCode.code).join(Item, Item.id == ItemCode.item_id)
+                                    .where(Item.kind == "tontraeger")):
+        codes.setdefault(item_id, set()).add(code)
+    idx: dict[tuple, set[int]] = {}
+    for r in recs:
+        keys = [("mb", r.musicbrainz_id), ("dc", r.discogs_id), *(("bc", c) for c in codes.get(r.item_id, ()))]
+        for k in keys:
+            if k[1]:
+                idx.setdefault(k, set()).add(r.id)
+        tk = _twin_key(r)
+        if tk:
+            idx.setdefault(("tw", tk), set()).add(r.id)
+    by_id = {r.id: r for r in recs}
+    out = {}
+    for r in rows:
+        found = set()
+        for k in [("mb", r.musicbrainz_id), ("dc", r.discogs_id), *(("bc", c) for c in codes.get(r.item_id, ()))]:
+            if k[1]:
+                found |= idx.get(k, set())
+        tk = _twin_key(r)
+        if tk:
+            found |= {i for i in idx.get(("tw", tk), set()) if not _has_ids(r) or not _has_ids(by_id[i])}
+        found.discard(r.id)
+        if found:
+            out[r.id] = len(found) + 1
+    return out
+
+
+def _hand_over_codes(db: Session, item: Item, entry) -> None:
+    """Vor dem Löschen: Barcodes/ISBN-Code auf das älteste verbleibende Exemplar umhängen (Scanner findet es weiter)."""
+    if entry is None or not item.codes:
+        return
+    others = copies_of(db, entry)
+    if not others:
+        return
+    target = others[0].item
+    db.flush()
+    db.execute(update(ItemCode).where(ItemCode.item_id == item.id).values(item_id=target.id))
+    db.expire(item, ["codes"])
+    db.expire(target, ["codes"])
+    db.flush()
+    reindex(db, target)
+
+
 # ------------------------------------------------------------------ Löschen (v0.34.4)
 def _local_media(path: str | None) -> bool:
     """Nur eigene Dateien unter media/ – keine Katalog-Bilder („catalog:…“) oder Web-Adressen."""
@@ -669,6 +808,7 @@ def delete_entry(db: Session, item: Item, user_id: int | None) -> list[str]:
     files = {p for p in [item.image, *(a.filename for a in atts)] if _local_media(p)}
     audit.log(db, user_id, "delete", entity, oid, f"{label} gelöscht",
               {"snapshot": [audit.snapshot(rec or book) if (rec or book) else None, None]})
+    _hand_over_codes(db, item, rec or book)
     remove_from_index(db, item.id)
     for v in item.variants:
         v.variant_of_id = None
