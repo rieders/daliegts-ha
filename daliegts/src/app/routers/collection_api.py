@@ -193,6 +193,13 @@ async def _scan_save(db: Session, ctx, body: RecordScanIn, client, tc: TreeCache
     codes = [v for b in [*scanned, details.get("barcode") or ""] for v in rscan.storage_codes(b)]
     if not again:
         dup, why = col.match_record_duplicate(db, {**details, "barcode": codes})
+        if dup is not None and body.other and col.dup_kind(why) == "id":
+            # v0.37.3: die richtige Platte ist schon da (z. B. per Foto angelegt, ohne Barcode) – Barcode dorthin umhängen?
+            holder, held = col.code_holder(db, codes, item_id=dup.item_id)
+            if holder is not None:
+                return {"status": "move_existing", "record": rscan.record_summary(db, dup, tc),
+                        "holder": rscan.record_summary(db, holder, tc), "code": held[0].code,
+                        "message": str(col.CodeOwnedElsewhere(holder, held, dup)), "hits": [], "notes": notes}
         if dup is not None and (not body.other or col.dup_kind(why) == "id"):  # andere LP: nur gleiche Pressung zählt
             return {**_scan_dup(db, dup, tc, why), "notes": notes}
     holder, held = col.code_holder(db, codes) if body.other and not again else (None, [])
@@ -406,6 +413,15 @@ async def record_save(
         dup, why = (None, "") if mode == "new" else col.match_record_duplicate(db, data)
         if dup is not None and mode == "other" and col.dup_kind(why) != "id":  # v0.37.2: „Das ist eine andere LP“
             dup = None
+        if dup is not None and mode == "other":  # v0.37.3: richtige Platte schon da -> Barcode dorthin umhängen?
+            holder, held = col.code_holder(db, col.valid_barcodes(data.get("barcode")), item_id=dup.item_id)
+            if holder is not None:
+                check(ctx, "items", 3)
+                return JSONResponse(status_code=409, content={
+                    "status": "move_existing", "existing": col.record_json(db, dup, TreeCache(db)),
+                    "holder": col.record_json(db, holder, TreeCache(db)), "code": held[0].code,
+                    "detail": str(col.CodeOwnedElsewhere(holder, held, dup))})
+            holder, held = None, []
         if dup is None:
             check(ctx, "items", 3)
         elif mode in ("ask", "other"):
@@ -438,6 +454,36 @@ async def record_save(
     col.cleanup_replaced(db)
     out = {"ok": True, "created": created, "record": col.record_json(db, rec, TreeCache(db))}
     return {**out, "warnings": warnings} if warnings else out  # ohne Warnung: Antwort genau wie bisher (Vinyl2MP3)
+
+
+class BarcodeIn(BaseModel):
+    code: str
+    move: bool = False
+
+
+@router.post("/records/{record_id}/barcode")
+def record_barcode(record_id: int, body: BarcodeIn, db: Session = Depends(get_db), ctx=Depends(require("items", 3))):
+    """v0.37.3: Barcode einer vorhandenen Platte zuordnen („Das ist Led Zeppelin II“, „Platte aus meiner Sammlung
+    wählen“, „Barcode zuordnen“). Hängt er an einem anderen Tonträger: 409 {status: "code_owner", holder, codes, detail}
+    – mit move=true bewusst umhängen (Verlauf an beiden Platten, Paar gemerkt). Anderer Besitzer (Artikel, Lagerort): 409.
+    Ungültiger Barcode: 400."""
+    rec = db.get(MediaRecord, record_id)
+    if rec is None:
+        raise HTTPException(404, "Tonträger nicht gefunden.")
+    tc = TreeCache(db)
+    try:
+        res = col.assign_record_barcode(db, rec, body.code, ctx.user_id, move=body.move)
+    except col.CodeOwnedElsewhere as e:
+        return JSONResponse(status_code=409, content={"status": "code_owner", "holder": col.record_json(db, e.holder, tc),
+                                                      "codes": [gtin.pretty(c.code) for c in e.codes], "detail": str(e)})
+    except col.CodeConflict as e:
+        raise HTTPException(409, str(e)) from e
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    db.commit()
+    src = res["from"]
+    return {"ok": True, "record": col.record_json(db, rec, tc), "moved": [gtin.pretty(c) for c in res["moved"]],
+            "added": [gtin.pretty(c) for c in res["added"]], "from": col.record_json(db, src, tc) if src else None}
 
 
 @router.post("/records/{record_id}/market")

@@ -1076,3 +1076,52 @@ def move_book_isbn(db: Session, source: BookRecord, target: BookRecord, user_id:
     for b in (source, target):
         audit.log(db, user_id, "update", "book_record", b.id, text, {"isbn13": [source.id, target.id]})
     return isbn13
+
+
+# ------------------------------------------------------------------ Barcode einer vorhandenen Platte zuordnen (v0.37.3)
+class CodeOwnedElsewhere(ValueError):
+    """Der Barcode hängt an einem anderen Tonträger – erst nach Rückfrage umhängen (holder, codes)."""
+
+    def __init__(self, holder: MediaRecord, codes: list[ItemCode], target: MediaRecord):
+        self.holder, self.codes, self.target = holder, codes, target
+        shown = ", ".join(dict.fromkeys(gtin.pretty(c.code) for c in codes))
+        super().__init__(f"Barcode {shown} hängt an »{record_name(holder)}«. Der vorhandenen Platte »{record_name(target)}« zuordnen?")
+
+
+def assign_record_barcode(db: Session, rec: MediaRecord, raw: str, user_id: int | None, move: bool = False) -> dict:
+    """Barcode an eine vorhandene Platte hängen – „Das ist Led Zeppelin II“, „Platte aus meiner Sammlung wählen“,
+    „Barcode zuordnen“. Nur gültige EAN/UPC (alle Speicherformen). Hängt er an einem anderen Tonträger:
+    CodeOwnedElsewhere, mit move=True bewusst umhängen (Verlauf an beiden Platten, Paar gemerkt).
+    Gehört er zu etwas anderem (Artikel, Lagerort …): CodeConflict. Ungültig: ValueError."""
+    from .codes import resolve
+    from .record_scan import storage_codes
+
+    forms = storage_codes(raw)
+    if not forms:
+        raise ValueError(f"„{raw}“ ist kein gültiger Barcode (EAN-8, UPC-A oder EAN-13 mit Prüfziffer).")
+    holder, held = code_holder(db, forms, item_id=rec.item_id)
+    for f in forms:  # Lagerort, Bestand, normaler Artikel, Buch: nie umhängen
+        r = resolve(db, f)
+        if r.kind not in ("unknown", "item") or (r.kind == "item" and r.id != rec.item_id
+                                                   and not (holder is not None and r.id == holder.item_id)):
+            from .codes import describe_owner
+
+            raise CodeConflict(f"Der Code {gtin.pretty(f)} gehört schon zu {describe_owner(db, r)} und wird nicht umgehängt.")
+    if holder is not None and not move:
+        raise CodeOwnedElsewhere(holder, held, rec)
+    moved = move_record_codes(db, held, holder, rec, user_id) if holder is not None else []
+    added = []
+    for f in forms:
+        if f not in moved and not db.scalar(select(ItemCode.id).where(ItemCode.code == normalize(f))):
+            add_item_code(db, rec.item_id, f, kind="barcode", source="sammlung")
+            added.append(f)
+    if added:
+        db.flush()
+        db.expire(rec.item, ["codes"])
+        reindex(db, rec.item)
+        if not moved:
+            audit.log(db, user_id, "update", "media_record", rec.id,
+                      f"Barcode {gtin.pretty(added[0])} zugeordnet ({record_name(rec)})", {"codes": added})
+    if holder is not None:
+        remember_not_duplicate(db, "record", holder.id, rec.id, held[0].code if held else forms[0])
+    return {"moved": moved, "added": added, "from": holder}

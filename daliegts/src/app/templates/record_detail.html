@@ -1,6 +1,8 @@
 {% extends "base.html" %}
 {% block title %}{{ rec.artist }} – {{ rec.album }}{% endblock %}
+{% block head %}{% if me.can('items', 3) %}<script src="/static/js/scan.js?v={{ APP_VERSION }}" defer></script><script src="/static/js/collection.js?v={{ APP_VERSION }}" defer></script>{% endif %}{% endblock %}
 {% block content %}
+{% from "partials/barcode_move.html" import pick_box, bc_box %}
 {% macro mins(s) %}{% if s %}{{ s // 60 }}:{{ '%02d'|format(s % 60) }}{% endif %}{% endmacro %}
 {% macro money(v) %}{{ v|euro if rec.market_currency == 'EUR' else ('%.2f'|format(v)).replace('.', ',') ~ ' ' ~ rec.market_currency }}{% endmacro %}
 <div class="breadcrumb"><a href="/sammlung?art=tontraeger">Sammlung</a> › <a href="/sammlung?art=tontraeger&q={{ rec.artist|urlencode }}">{{ rec.artist }}</a></div>
@@ -15,6 +17,9 @@
   </div>
 </div>
 
+{% set can_bc = me.can('items', 3) %}
+<div {% if can_bc %}x-data='recordDetail({{ {"record": {"id": rec.id, "url": "/sammlung/tontraeger/" ~ rec.id, "artist": rec.artist, "album": rec.album}}|tojson }})'{% endif %}>
+{% if can_bc %}{{ pick_box() }}{{ bc_box() }}{% endif %}
 <div class="row top" style="align-items: stretch">
   <div class="card grow" style="min-width: 280px">
     {% if covers %}
@@ -35,7 +40,22 @@
         {% if rec.label or rec.catalog_no %}<tr><th>Label</th><td>{{ rec.label }}{% if rec.catalog_no %} · <code>{{ rec.catalog_no }}</code>{% endif %}</td></tr>{% endif %}
         {% if rec.genre %}<tr><th>Genre</th><td>{{ rec.genre }}</td></tr>{% endif %}
         {% if item.codes %}<tr><th>Barcode</th><td>{% for c in item.codes %}<code>{{ c.code }}</code> {% endfor %}
-          {% if other_lp_code and me.can('items', 3) %}<br><a class="small" href="/sammlung/tontraeger/scannen?code={{ other_lp_code }}&amp;andere=1" title="Den Barcode online nachschlagen, die richtige Platte anlegen und den Barcode auf Wunsch dorthin umhängen">Falsche Platte? Barcode gehört zu einer anderen LP</a>{% endif %}</td></tr>{% elif inherited_codes %}<tr><th>Barcode</th><td>{% for c in inherited_codes %}<code>{{ c }}</code> {% endfor %}<span class="small muted">(vom <a href="/sammlung/tontraeger/{{ original.id }}">Original</a>)</span></td></tr>{% endif %}
+          {% if other_lp_code and me.can('items', 3) %}<br><a class="small" href="#" @click.prevent="wrong = !wrong" title="Der Barcode gehört eigentlich zu einer anderen Platte">Falsche Platte? Barcode gehört zu einer anderen LP</a>
+          <div class="row" x-show="wrong" x-cloak style="margin-top: 4px">
+            <a class="btn sm" href="/sammlung/tontraeger/scannen?code={{ other_lp_code }}&amp;andere=1" title="Den Barcode online nachschlagen, die richtige Platte anlegen oder finden und den Barcode dorthin umhängen">Online suchen</a>
+            <button type="button" class="btn sm" @click="wrong = false; pickStart('{{ other_lp_code }}', {{ rec.id }})" title="Die richtige Platte ist schon in der Sammlung: auswählen, der Barcode wird umgehängt">Platte aus meiner Sammlung wählen</button>
+          </div>{% endif %}</td></tr>{% elif inherited_codes %}<tr><th>Barcode</th><td>{% for c in inherited_codes %}<code>{{ c }}</code> {% endfor %}<span class="small muted">(vom <a href="/sammlung/tontraeger/{{ original.id }}">Original</a>)</span></td></tr>{% endif %}
+        {% if not item.codes and me.can('items', 3) %}<tr><th>Barcode</th><td>
+          <a class="small" href="#" x-show="!assign" @click.prevent="assign = true; $nextTick(() => $refs.bcInput.focus())">Barcode zuordnen</a>
+          <div x-show="assign" x-cloak>
+            <form class="row" @submit.prevent="assignCode()">
+              <input x-ref="bcInput" x-model="code" inputmode="numeric" autocomplete="off" placeholder="Barcode scannen oder tippen" style="flex: 1; min-width: 160px">
+              <button class="btn sm primary" :disabled="bcBusy">Zuordnen</button>
+              <button type="button" class="btn sm" @click="toggleCamera()" x-text="camOn ? 'Kamera aus' : '📷'" title="Mit der Kamera scannen"></button>
+            </form>
+            <div class="scanner" x-show="camOn" x-cloak style="margin-top:8px"><video x-ref="video" playsinline muted></video><div class="frame"></div></div>
+            <p class="small" x-show="camError" x-text="camError" style="color: var(--err)"></p>
+          </div></td></tr>{% endif %}
         <tr><th>Zustand Platte</th><td>{% if rec.media_condition %}<span class="grade">{{ rec.media_condition }}</span> <span class="small muted">{{ GRADES[rec.media_condition] }}</span>{% else %}<span class="muted">nicht erfasst</span>{% endif %}</td></tr>
         <tr><th>Zustand Hülle</th><td>{% if rec.sleeve_condition %}<span class="grade">{{ rec.sleeve_condition }}</span> <span class="small muted">{{ GRADES[rec.sleeve_condition] }}</span>{% else %}<span class="muted">nicht erfasst</span>{% endif %}</td></tr>
         <tr><th>Digitalisiert</th><td>{% if rec.digitized %}ja{% if rec.digitized_path %}<br><code class="small">{{ rec.digitized_path }}</code>{% endif %}{% else %}nein{% endif %}</td></tr>
@@ -95,4 +115,5 @@
   <button class="btn danger" data-confirm="„{{ [rec.artist, rec.album]|select|join(' – ') or 'Tonträger' }}“ wirklich löschen? Das lässt sich nicht rückgängig machen.">🗑 Löschen</button>
 </form>
 {% endif %}
+</div>
 {% endblock %}

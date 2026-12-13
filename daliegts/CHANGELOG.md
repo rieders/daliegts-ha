@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.37.3 – 2026-12-13
+
+- **Barcode an eine vorhandene Platte umhängen („Das ist Led Zeppelin II“).** Fall: Der Barcode hing fälschlich an „Bochum“, „Led Zeppelin II“ war schon in der Sammlung (per Foto angelegt, mit Discogs-ID, ohne Barcode). „Das ist eine andere LP“ fand online Led Zeppelin II, erkannte über die Discogs-ID die vorhandene Platte und bot nur „Vorhandenes öffnen“ an. Der Barcode blieb bei Bochum.
+  - **Statt der Sackgasse** kommt jetzt die Frage „Barcode 0 75678 16422 4 hängt an »Herbert Grönemeyer – Bochum«. Der vorhandenen Platte »Led Zeppelin – Led Zeppelin II« zuordnen?“ mit „Ja, umhängen“ (vorausgewählt) und „Abbrechen“. Gilt im Platten-Scan und im Formular. „Ja“ hängt den Barcode um (Verlauf an beiden Platten), merkt sich das Paar und öffnet die Detailseite von Led Zeppelin II.
+  - **Neuer Knopf in der Rückfrage bei Barcode-Dublette** (Platten-Scan und Formular): „Gehört zu einer anderen Platte in meiner Sammlung …“. Suchfeld für Interpret/Album über die eigene Sammlung, ohne Online-Suche. Platte wählen, Frage bestätigen, Barcode wandert dorthin.
+  - **Detailseite, „Falsche Platte?“** bietet beide Wege: „Online suchen“ (wie bisher) und „Platte aus meiner Sammlung wählen“.
+  - **Detailseite einer Platte ohne Barcode: „Barcode zuordnen“** – scannen (Handscanner oder 📷 Kamera) oder tippen. Hängt der Code an einer anderen Platte, kommt dieselbe Umhängen-Frage. Codes von normalen Artikeln, Lagerorten oder Beständen werden nie umgehängt (Meldung). Nur gültige EAN/UPC.
+  - API: `POST /api/v1/collection/records/{id}/barcode` mit `{"code": "…", "move": false|true}`; Platten-Scan `status: "move_existing"`, Formular `409` mit `status: "move_existing"` (siehe `docs/SAMMLUNG-API.md`).
+- Tests: `tests/test_v0373.py`.
+
 ## v0.37.2 – 2026-12-13
 
 - **Neu: „Das ist eine andere LP“.** Fall aus der Praxis: Grönemeyer „Bochum“ (Amiga, ohne Barcode) trug fälschlich den EAN von „Led Zeppelin II“. Ein Scan von Led Zeppelin II meldete dann „Bochum ist schon vorhanden“.

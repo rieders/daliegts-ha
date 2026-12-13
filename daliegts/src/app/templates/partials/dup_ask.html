@@ -1,10 +1,20 @@
 {# Dubletten-Rückfrage (v0.35) – innerhalb von recordForm()/bookForm(): zeigt sich, wenn „dup“ gesetzt ist.
    v0.37.2: bei Dublette über Barcode/ISBN zusätzlich „Das ist eine andere LP/ein anderes Buch“; danach (status „code_owner“)
    die Frage, ob der Barcode umgehängt werden soll. Bei gleicher Discogs-/MusicBrainz-ID bleibt es bei drei Knöpfen. #}
+{% from "partials/barcode_move.html" import pick_box, bc_box %}
 {% macro dup_box(records) %}
 {% set other_label = 'Das ist eine andere LP' if records else 'Das ist ein anderes Buch' %}
 <div class="card dup-ask" x-ref="dup" x-show="dup" x-cloak role="alertdialog" aria-labelledby="dup-title" style="border-color: var(--warn)">
-  <template x-if="dup && dup.status !== 'code_owner'">
+  <template x-if="dup && dup.status === 'move_existing'">
+    <div>
+      <b id="dup-title" x-text="dup.detail"></b>
+      <div class="row" style="margin-top: 8px">
+        <button type="button" class="btn primary" x-init="$nextTick(() => $el.focus())" :disabled="bcBusy" @click="bcAssign(dup.existing, dup.code, true)">Ja, umhängen</button>
+        <button type="button" class="btn ghost" @click="dup = null; saving = false">Abbrechen</button>
+      </div>
+    </div>
+  </template>
+  <template x-if="dup && dup.status !== 'code_owner' && dup.status !== 'move_existing'">
     <div class="row top">
       <a :href="dup.existing.url" class="thumb" style="flex: none; width: 72px; height: 72px">
         <template x-if="dup.existing.covers && dup.existing.covers.front"><img :src="dup.existing.covers.front" alt="" referrerpolicy="no-referrer"></template>
@@ -22,6 +32,7 @@
           <a class="btn" :href="dup.existing.url">Vorhandenes öffnen</a>
           <button type="button" class="btn primary" :disabled="saving" @click="addAgain()">Nochmal hinzufügen (2. Exemplar)</button>
           <button type="button" class="btn" x-show="dup.by === 'barcode'" :disabled="saving" @click="otherRecord()">{{ other_label }}</button>
+          {% if records %}<button type="button" class="btn" x-show="dup.by === 'barcode'" @click="pickStart(dupCode(dup.reason), dup.existing.id); dup = null; saving = false">Gehört zu einer anderen Platte in meiner Sammlung …</button>{% endif %}
           {% if not records %}<button type="button" class="btn ghost" x-show="dup.serial" @click="skipDup()">Überspringen</button>{% endif %}
           <button type="button" class="btn ghost" {% if not records %}x-show="!dup.serial" {% endif %}@click="cancelDup()">Abbrechen</button>
         </div>
@@ -40,4 +51,5 @@
     </div>
   </template>
 </div>
+{% if records %}{{ pick_box() }}{{ bc_box() }}{% endif %}
 {% endmacro %}

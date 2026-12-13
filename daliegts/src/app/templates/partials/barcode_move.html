@@ -1,0 +1,40 @@
+{# v0.37.3: Barcode einer vorhandenen Platte zuordnen – innerhalb einer Komponente mit barcodeMoveMixin() (collection.js).
+   pick_box(): „Platte aus meiner Sammlung wählen“ (Suche Interpret/Album in der eigenen Sammlung, ohne Online-Suche).
+   bc_box(): Frage „Barcode … hängt an »…«. Der vorhandenen Platte »…« zuordnen?“ [Ja, umhängen] [Abbrechen]. #}
+{% macro pick_box() %}
+<div class="card" x-show="pick.open" x-cloak style="border-color: var(--warn)">
+  <div class="row" style="justify-content: space-between">
+    <b>Zu welcher Platte in deiner Sammlung gehört der Barcode <code x-text="pick.code"></code>?</b>
+    <button type="button" class="btn sm ghost" @click="pick.open = false">Abbrechen</button>
+  </div>
+  <form class="row" style="margin-top: 6px" @submit.prevent="pickSearch()">
+    <input x-ref="pickQ" x-model="pick.q" placeholder="Interpret oder Album" autocomplete="off" style="flex: 1; min-width: 180px">
+    <button class="btn primary" :disabled="pick.busy">Suchen</button>
+  </form>
+  <p class="small muted" x-show="pick.searched && !pick.results.length">Nichts gefunden – anders schreiben (Interpret oder Album).</p>
+  <div class="saved-records">
+    <template x-for="r in pick.results" :key="r.id">
+      <button type="button" class="coll-row" style="width: 100%; text-align: left" @click="pickChoose(r)">
+        <div class="thumb"><template x-if="r.covers && r.covers.front"><img :src="r.covers.front" alt="" loading="lazy"></template><span x-show="!(r.covers && r.covers.front)">💿</span></div>
+        <span class="yr" x-text="r.year || ''"></span>
+        <span class="grow"><b x-text="r.album || '–'"></b> <span class="muted" x-text="r.artist"></span><br>
+          <span class="small muted" x-text="[r.medium, r.label, r.catalog_no, (r.barcodes || []).length ? 'Barcode ' + r.barcodes.join(', ') : 'ohne Barcode'].filter(Boolean).join(' · ')"></span></span>
+      </button>
+    </template>
+  </div>
+</div>
+{% endmacro %}
+
+{% macro bc_box() %}
+<div class="card" x-show="bc" x-cloak role="alertdialog" style="border-color: var(--warn)">
+  <template x-if="bc">
+    <div>
+      <b x-text="bc.detail"></b>
+      <div class="row" style="margin-top: 8px">
+        <button type="button" class="btn primary" x-init="$nextTick(() => $el.focus())" :disabled="bcBusy" @click="bcConfirm()">Ja, umhängen</button>
+        <button type="button" class="btn ghost" @click="bc = null">Abbrechen</button>
+      </div>
+    </div>
+  </template>
+</div>
+{% endmacro %}

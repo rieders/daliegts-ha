@@ -27,7 +27,8 @@ function looksLikeIsbn(code) {
 // ------------------------------------------------------------------ Dubletten-Rückfrage (v0.35)
 // Neues Medium wird mit duplicate=ask gesendet; gibt es es schon, antwortet der Server 409 {status: "duplicate", existing}.
 // v0.37.2: auch „code_owner“ – Barcode/ISBN hängt an einem anderen Medium („Das ist eine andere LP“ -> umhängen?)
-function isDupConflict(e) { return e && e.status === 409 && e.data && ["duplicate", "code_owner"].includes(e.data.status); }
+// v0.37.3: auch „move_existing“ – die richtige Platte ist schon da, Barcode dorthin umhängen?
+function isDupConflict(e) { return e && e.status === 409 && e.data && ["duplicate", "code_owner", "move_existing"].includes(e.data.status); }
 function dupLabel(x, records) {
   if (!x) return "";
   if (records) {
@@ -364,10 +365,71 @@ function recordVisionMixin(cfg) {
 }
 
 // ------------------------------------------------------------------ Tonträger
+// Barcode aus der Dubletten-Begründung („gleicher Barcode 0 75678 16422 4“) – v0.37.3
+function dupCode(reason) { const m = /^gleicher Barcode (.+)$/.exec(reason || ""); return m ? m[1].replace(/\s/g, "") : ""; }
+
+// v0.37.3: Barcode einer VORHANDENEN Platte zuordnen – „Gehört zu einer anderen Platte in meiner Sammlung …“ (Suche in
+// der eigenen Sammlung, ohne Online-Suche), „Das ist Led Zeppelin II“ beim Scan, „Barcode zuordnen“ auf der Detailseite.
+// Hängt der Code an einem anderen Tonträger, kommt erst die Frage (bc); „Ja, umhängen“ hängt um und öffnet die Platte.
+function barcodeMoveMixin() {
+  return {
+    pick: { open: false, code: "", fromId: null, q: "", results: [], busy: false, searched: false },
+    bc: null, bcBusy: false,
+    pickStart(code, fromId) {
+      this.pick = { open: true, code: code || "", fromId: fromId || null, q: "", results: [], busy: false, searched: false };
+      this.$nextTick && this.$nextTick(() => this.$refs.pickQ && this.$refs.pickQ.focus());
+    },
+    async pickSearch() {
+      const q = String(this.pick.q || "").trim();
+      if (!q) return;
+      this.pick.busy = true;
+      try {
+        const r = await api("/api/v1/collection/records?limit=30&q=" + encodeURIComponent(q), undefined, "GET");
+        this.pick.results = (r.records || []).filter((x) => x.id !== this.pick.fromId);
+        this.pick.searched = true;
+      } catch (e) { toast("Fehler: " + e.message, 5000); } finally { this.pick.busy = false; }
+    },
+    pickChoose(rec) { this.pick.open = false; return this.bcAssign(rec, this.pick.code, false); },
+    async bcAssign(target, code, move) {
+      this.bcBusy = true;
+      try {
+        const r = await api("/api/v1/collection/records/" + target.id + "/barcode", { code, move: !!move });
+        this.bc = null;
+        const c = (r.moved && r.moved[0]) || (r.added && r.added[0]) || code;
+        toast("Barcode " + c + (r.from ? " umgehängt" : " zugeordnet") + ": " + [r.record.artist, r.record.album].filter(Boolean).join(" – "));
+        if (typeof this.bcDone === "function") this.bcDone(r);
+        lwGo(r.record.url);
+        return r;
+      } catch (e) {
+        if (e.status === 409 && e.data && e.data.status === "code_owner") { this.bc = { detail: e.data.detail, target, code }; return null; }
+        toast("Fehler: " + e.message, 6000);
+        return null;
+      } finally { this.bcBusy = false; }
+    },
+    bcConfirm() { return this.bc && this.bcAssign(this.bc.target, this.bc.code, true); },
+  };
+}
+
+function recordDetail(cfg) {  // Detailseite eines Tonträgers (v0.37.3): „Falsche Platte?“ und „Barcode zuordnen“
+  return {
+    ...cameraMixin(),
+    ...barcodeMoveMixin(),
+    rec: cfg.record, wrong: false, assign: false, code: "",
+    init() { this.camWatch(); },
+    handle(code) { this.code = code; this.stopCamera(); this.assignCode(); },
+    assignCode() {
+      const c = String(this.code || "").trim();
+      if (!c) return;
+      return this.bcAssign(this.rec, c, false);
+    },
+  };
+}
+
 function recordForm(cfg) {
   const data = cfg.data || {};
   return {
     ...cameraMixin(),
+    ...barcodeMoveMixin(),
     ...(typeof coverCrop === "function" ? coverCrop(true) : {}),
     ...recordVisionMixin(cfg),
     ...photoCamMixin(),
@@ -627,6 +689,7 @@ function rsIsBarcode(code) { const d = rsClean(code); return /^\d+$/.test(d) && 
 function recordScan(cfg) {
   return {
     ...cameraMixin(),
+    ...barcodeMoveMixin(),
     set: { location: "", medium: "", media_condition: "", sleeve_condition: "", auto_save: true },
     input: "", queue: [], working: false, pending: [], done: [], seq: 0,
     init() {
@@ -691,6 +754,8 @@ function recordScan(cfg) {
           this.done.unshift({ ...r.record, status: "dup", reason: r.reason || "", by: r.by || "", body: { ...body, scanned: barcode } });
           toast("⚠ Schon in der Sammlung: " + [r.record.artist, r.record.album].filter(Boolean).join(" – ")
             + (r.reason ? " (" + r.reason + ")" : ""), 5000);
+        } else if (r.status === "move_existing") {  // v0.37.3: richtige Platte schon da – Barcode dorthin umhängen?
+          this.pending.unshift({ ...base, kind: "move_existing", message: r.message, target: r.record, code: r.code, notes });
         } else if (r.status === "move_code") {  // v0.37.2: Barcode hängt an einer anderen Platte – umhängen?
           this.pending.unshift({ ...base, kind: "move", message: r.message, retry: r.retry || {}, notes });
         } else if (r.status === "choose") {
