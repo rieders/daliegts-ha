@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.37.6 – 2026-12-13
+
+- **„Per Foto erkennen“ liest den Barcode selbst (ZXing, vor der KI).** Anlass: U2 – Achtung Baby (Barcode 6 02557 97009 8 deutlich auf der Rückseite) wurde nicht zuverlässig gefunden; die KI liest Barcodes unsicher, eine falsche Ziffer heißt „nichts gefunden“.
+  - Im Browser wird vor dem KI-Aufruf jedes Foto (Rückseite zuerst, dann Vorderseite und Label) mit dem vorhandenen ZXing auf EAN-13, UPC-A und EAN-8 geprüft, zusätzlich um 90/180/270° gedreht und in vergrößerten Ausschnitten. Nur Codes mit richtiger Länge und Prüfziffer zählen.
+  - **Gefunden:** Anzeige „Barcode aus dem Foto gelesen: …“, die Barcode-Suche wie im Platten-Scan startet sofort, die KI läuft parallel nur noch für Trackliste, Jahr, Land und Label. Ein eindeutiger Treffer wird als Vorschlag markiert, der Trackvergleich bestätigt ihn. Barcode-Treffer haben Vorrang vor den KI-Feldern; „Aus dem Foto anlegen“ übernimmt den Barcode aus dem Foto. Fällt die KI aus, bleiben die Barcode-Treffer trotzdem stehen.
+  - **Kein Barcode im Foto:** Ablauf wie bisher (KI-Felder → Katalognummer → Interpret/Album).
+  - **KI liest einen anderen Barcode als ZXing:** ZXing gilt, ein Hinweis nennt beide.
+- **MusicBrainz/Discogs überlastet (503/429):** nicht mehr still „nichts gefunden“, sondern sichtbar „MusicBrainz überlastet – nochmal versuchen“ mit Knopf und automatischer Wiederholung nach 30 Sekunden – bei „Per Foto erkennen“ und im Platten-Scan.
+- **API:** `POST /records/vision/match` nimmt optional `photo_barcode` und `hits` und liefert `busy` und `photo_barcode`; `POST /records/vision` liefert `read.barcode_read`; `POST /records/scan` liefert `busy`. Ohne die neuen Angaben verhält sich alles wie bisher. Doku: `docs/PLATTE-PER-FOTO.md`.
+- Tests: `tests/test_v0376.py`; in `tests/test_v036.py` zwei Erwartungen an die neuen Felder angepasst.
+
 ## v0.37.5 – 2026-12-13
 
 - **Discogs-Verkaufsstatistik als Reserve für den Marktwert.** Discogs zeigt auf der Release-Seite die Statistik der letzten Verkäufe (Niedrig/Durchschnitt/Hoch, „Zuletzt verkauft“). Die API gibt sie nicht heraus, automatisches Auslesen der Seite verbieten die Nutzungsbedingungen. Deshalb übernimmt man sie per Kopieren und Einfügen.

@@ -20,8 +20,8 @@ import httpx
 
 from ..models import MEDIA_MEDIUMS
 from . import collection as col
+from . import gtin, vision
 from . import record_scan as rscan
-from . import vision
 from .providers import ProviderError
 from .providers.music import Discogs, MusicBrainz, parse_duration, release_details, split_position
 
@@ -137,6 +137,7 @@ def normalize_read(d: dict) -> dict:
     year = col._int(d.get("year"))
     fields["year"] = year if year and 1890 <= year <= 2100 else None
     bc = rscan.clean_code(_s(d.get("barcode"), 40))
+    read_bc = bc  # v0.37.6: wie gelesen – für den Vergleich mit dem Barcode aus dem Foto (ZXing)
     notes = []
     if bc and not rscan.valid_barcode(bc):  # v0.37.1: Länge und Prüfziffer müssen stimmen
         notes.append(f"Barcode „{bc}“ unvollständig gelesen oder Prüfziffer falsch – nicht verwendet.")
@@ -154,7 +155,7 @@ def normalize_read(d: dict) -> dict:
     filled = [k for k in FIELDS if k != "notes" and fields.get(k) not in (None, "")] + (["tracks"] if tracks else [])
     unsure = [k for k in filled if conf.get(k, 0.0) < UNSURE_BELOW]
     return {"fields": fields, "tracks": tracks, "confidence": conf, "unsure": unsure,
-            "corners": _corners(d.get("cover_ecken") or d.get("corners")), "notes": notes}
+            "corners": _corners(d.get("cover_ecken") or d.get("corners")), "notes": notes, "barcode_read": read_bc}
 
 
 async def read_cover(images: dict[str, bytes], conf: dict, client: httpx.AsyncClient | None = None) -> dict:
@@ -265,12 +266,31 @@ async def find_hits(conf: dict, client, f: dict, notes: list[str]) -> tuple[str,
     return "none", []
 
 
-async def match(conf: dict, client: httpx.AsyncClient | None, read: dict) -> dict:
-    """Gelesene Daten -> bis zu 5 bewertete Treffer. read = Ergebnis von normalize_read (oder {fields, tracks})."""
+def photo_barcode_wins(f: dict, photo_barcode: str, notes: list[str]) -> tuple[dict, str]:
+    """v0.37.6: Barcode, den der Browser mit ZXing direkt aus dem Foto gelesen hat, gilt vor dem der KI. Ungültig -> „“.
+    Liest die KI einen anderen Barcode: Hinweis. Rückgabe (Felder mit diesem Barcode, Barcode)."""
+    bc = rscan.clean_code(photo_barcode or "")
+    if not bc or not rscan.valid_barcode(bc):
+        return f, ""
+    ai = rscan.clean_code(f.get("barcode") or "")
+    if ai and set(rscan.storage_codes(ai)) != set(rscan.storage_codes(bc)):
+        notes.append(f"Die KI hat den Barcode als „{ai}“ gelesen, im Foto steht aber {gtin.pretty(bc)} – der Barcode aus dem Foto gilt.")
+    return {**f, "barcode": bc}, bc
+
+
+async def match(conf: dict, client: httpx.AsyncClient | None, read: dict, photo_barcode: str = "",
+                hits: list[dict] | None = None) -> dict:
+    """Gelesene Daten -> bis zu 5 bewertete Treffer. read = Ergebnis von normalize_read (oder {fields, tracks}).
+    photo_barcode (v0.37.6): mit ZXing aus dem Foto gelesen – hat Vorrang vor allen KI-Feldern. hits: schon gefundene
+    Treffer (Barcode-Suche lief, während die KI las) – dann nur noch nach Trackliste bewerten, keine neue Suche."""
     f = read.get("fields") or {}
     tracks = read.get("tracks") or []
     notes: list[str] = []
-    step, hits = await find_hits(conf, client, f, notes)
+    f, pbc = photo_barcode_wins(f, photo_barcode, notes)
+    if hits is not None:
+        step, hits = ("barcode" if pbc else "given"), [h for h in hits if isinstance(h, dict) and h.get("source") and h.get("id")]
+    else:
+        step, hits = await find_hits(conf, client, f, notes)
     hits = sorted(hits, key=lambda h: -_meta_score(h, f))[:MAX_HITS]
     for h in hits:
         h["track_match"] = None
@@ -292,4 +312,6 @@ async def match(conf: dict, client: httpx.AsyncClient | None, read: dict) -> dic
             h["track_match"] = {"matched": m, "total": n, "of": len(other), "text": f"{m}/{n}"}
     hits.sort(key=lambda h: (-((h["track_match"] or {}).get("matched", 0) / max(1, (h["track_match"] or {}).get("total", 1))),
                              -_meta_score(h, f)))
-    return {"hits": hits, "step": step, "notes": list(dict.fromkeys(notes))}
+    notes = list(dict.fromkeys(notes))
+    return {"hits": hits, "step": step, "notes": notes, "busy": rscan.busy_sources(notes),
+            "photo_barcode": gtin.pretty(pbc) if pbc else ""}

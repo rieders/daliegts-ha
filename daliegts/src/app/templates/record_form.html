@@ -47,19 +47,28 @@
     <p class="small muted">🔒 Die Fotos werden zur Erkennung {% if vision_provider == 'gemini' %}an die Google-Gemini-API gesendet (eigener Schlüssel aus Google AI Studio, Verwaltung › Info-Provider; in der kostenlosen Stufe darf Google die Daten zur Verbesserung seiner Modelle verwenden){% else %}an die Anthropic-API gesendet (eigener API-Schlüssel, Verwaltung › Info-Provider){% endif %}. Auf dem Server bleiben sie nur, wenn du den Tonträger speicherst. Damit beim Neuladen der App nichts verloren geht, liegen sie bis dahin höchstens 30 Minuten zusätzlich im Browser.</p>
     <div class="row">
       <button type="button" class="btn primary" :disabled="!ph.front || !!phase" @click="recognize()">Erkennen</button>
-      <span class="small" x-show="phase" x-cloak><span x-text="phase === 'read' ? 'Lese Hülle …' : 'Suche online …'"></span></span>
+      <span class="small" x-show="phase" x-cloak><span x-text="{barcode: 'Suche Barcode im Foto …', read: aiCode ? 'Suche online, lese Hülle …' : 'Lese Hülle …'}[phase] || 'Suche online …'"></span></span>
     </div>
-    <progress x-show="phase" x-cloak :value="phase === 'read' ? 1 : 2" max="3" style="width: 100%; margin-top: 6px"></progress>
+    <progress x-show="phase" x-cloak :value="{barcode: 0.5, read: 1}[phase] || 2" max="3" style="width: 100%; margin-top: 6px"></progress>
+    {# v0.37.6: Barcode direkt aus dem Foto (ZXing) – gilt vor der KI #}
+    <p class="small pb-read" x-show="aiBarcode" x-cloak>✓ Barcode aus dem Foto gelesen: <b x-text="aiBarcode"></b></p>
     <template x-for="n in aiNotes"><p class="small" style="color: var(--warn)" x-text="n"></p></template>
-    <template x-if="ai && !phase">
+    {# v0.37.6: MusicBrainz/Discogs überlastet – nicht still aufgeben #}
+    <div class="ask pb-busy" x-show="aiBusy" x-cloak>
+      <p class="small mt0"><b x-text="aiBusy ? aiBusy.names.join(' und ') + ' überlastet' : ''"></b> –
+        <span x-text="aiBusy ? 'nochmal versuchen (automatisch in ' + aiBusy.left + ' s)' : ''"></span></p>
+      <div class="ask-acts"><button type="button" class="btn primary" :disabled="!!phase" @click="aiRetry()">Nochmal versuchen</button></div>
+    </div>
+    <template x-if="(ai || aiHits.length) && !phase">
       <div style="margin-top: 8px">
-        <p class="small mt0"><b>Gelesen:</b> <span x-text="[ai.fields.artist, ai.fields.album].filter(Boolean).join(' – ') || '–'"></span>
-          <span class="muted" x-text="[ai.fields.label, ai.fields.catalog_no, ai.fields.year, ai.fields.country].filter(Boolean).join(' · ')"></span>
-          <span class="muted" x-show="ai.tracks.length" x-text="'· ' + ai.tracks.length + ' Titel'"></span>
-          <span class="muted" x-show="ai.fields.notes" x-text="'· ' + ai.fields.notes"></span></p>
+        <p class="small mt0" x-show="aiSuggest"><b>Vorschlag über den Barcode:</b> dieser Treffer passt zum Barcode aus dem Foto.</p>
+        <p class="small mt0" x-show="ai"><b>Gelesen:</b> <span x-text="[(ai && ai.fields || {}).artist, (ai && ai.fields || {}).album].filter(Boolean).join(' – ') || '–'"></span>
+          <span class="muted" x-text="[(ai && ai.fields || {}).label, (ai && ai.fields || {}).catalog_no, (ai && ai.fields || {}).year, (ai && ai.fields || {}).country].filter(Boolean).join(' · ')"></span>
+          <span class="muted" x-show="ai && ai.tracks.length" x-text="'· ' + (ai ? ai.tracks.length : 0) + ' Titel'"></span>
+          <span class="muted" x-show="(ai && ai.fields || {}).notes" x-text="'· ' + (ai && ai.fields || {}).notes"></span></p>
         <div class="hits">
           <template x-for="h in aiHits" :key="h.source + h.id">
-            <button type="button" class="hit" @click="aiPick(h)">
+            <button type="button" class="hit" :class="aiSuggest ? 'hit-suggest' : ''" @click="aiPick(h)">
               <template x-if="h.thumb || h.cover_front"><img :src="h.thumb || h.cover_front" alt="" loading="lazy" referrerpolicy="no-referrer"></template>
               <template x-if="!(h.thumb || h.cover_front)"><span class="noimg"></span></template>
               <span class="grow"><b x-text="h.artist + ' – ' + h.album"></b><br>
@@ -69,7 +78,7 @@
               <span class="badge" x-text="(h.sources || [h.source]).map(s => ({musicbrainz: 'MusicBrainz', discogs: 'Discogs'}[s] || s)).join(' + ')"></span>
             </button>
           </template>
-          <button type="button" class="hit" @click="fromPhoto()">
+          <button type="button" class="hit" x-show="ai" @click="fromPhoto()">
             <span class="noimg">📷</span>
             <span class="grow"><b x-text="aiHits.length ? 'Keiner passt – aus dem Foto anlegen' : 'Online nichts gefunden – aus dem Foto anlegen'"></b><br>
               <span class="small muted">Gelesene Angaben und Trackliste übernehmen, Cover = Foto der Vorderseite (gerade gezogen)</span></span>

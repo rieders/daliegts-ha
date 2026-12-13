@@ -674,3 +674,8 @@ tr.sel-row td:first-child .thumb { display: inline-flex; vertical-align: middle;
   .ask-cancel { align-self: center; }
   .done-row .yr { display: none; }
 }
+
+/* v0.37.6: Barcode aus dem Foto, Vorschlag, überlastet */
+.pb-read { color: var(--ok, #2e7d32); margin: 6px 0 0; }
+.hit.hit-suggest { outline: 2px solid var(--ok, #2e7d32); }
+.pb-busy { margin-top: 8px; }

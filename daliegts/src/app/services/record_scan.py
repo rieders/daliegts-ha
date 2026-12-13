@@ -208,11 +208,21 @@ def parse_query(code: str = "", catno: str = "") -> tuple[str, str, str]:
     return raw, barcode, strip_ctrl(catno) or ("" if barcode else raw)
 
 
+# v0.37.6: Überlastung/Anfragelimit erkennen – die Oberfläche bietet dann „nochmal versuchen“ (und wiederholt nach 30 s)
+_BUSY = (("MusicBrainz", re.compile(r"^MusicBrainz\b.*\b(?:Fehler (?:429|503)|überlastet|drosselt)", re.IGNORECASE)),
+         ("Discogs", re.compile(r"^Discogs\b.*(?:Anfragelimit|Fehler (?:429|503))", re.IGNORECASE)))
+
+
+def busy_sources(notes: list[str]) -> list[str]:
+    """Quellen, die laut den Hinweisen gerade überlastet waren bzw. das Anfragelimit gemeldet haben."""
+    return [name for name, rx in _BUSY if any(rx.search(n or "") for n in notes)]
+
+
 async def lookup(conf: dict, client: httpx.AsyncClient | None, barcode: str = "", catno: str = "", artist: str = "",
                  album: str = "", fmt: str = "") -> dict:
     """Online-Suche für beide Wege. Fällt eine Quelle aus, kommen die Treffer der anderen trotzdem; der Ausfall steht
     nur in „notes“. Ohne Treffer: „message“ mit gesuchter Zahl/Ziffernanzahl (und ggf. Token-Hinweis).
-    Rückgabe: {hits, notes, query, message}."""
+    Rückgabe: {hits, notes, query, message, busy} – busy (v0.37.6): überlastete Quellen, z. B. ["MusicBrainz"]."""
     hits, notes = await search(conf, client, barcode=barcode, catno=catno, artist=artist, album=album, fmt=fmt)
     query = {"barcode": barcode, "digits": len(barcode), "catno": catno,
              "variants": search_variants(barcode) or catno_variants(catno)}
@@ -221,7 +231,10 @@ async def lookup(conf: dict, client: httpx.AsyncClient | None, barcode: str = ""
         message = none_message(conf, barcode, "" if barcode else catno)
         if "Token" in message:  # Token-Hinweis steht schon in der Meldung
             notes = [n for n in notes if "kein Token" not in n]
-    return {"hits": hits, "notes": notes, "query": query, "message": message}
+    busy = busy_sources(notes)
+    if busy and not hits:
+        message = f"{' und '.join(busy)} überlastet – nochmal versuchen (automatisch in 30 Sekunden)."
+    return {"hits": hits, "notes": notes, "query": query, "message": message, "busy": busy}
 
 
 async def release(conf: dict, client: httpx.AsyncClient | None, mbid: str = "", discogs_id: str = "") -> tuple[dict, list[str]]:

@@ -275,9 +275,69 @@ function collDraftMixin(extraKeys) {
   };
 }
 
+// ------------------------------------------------------------------ v0.37.6: Barcode direkt aus dem Foto (ZXing, vor der KI)
+const PB_FORMATS = ["EAN-13", "UPC-A", "EAN-8"];
+// GS1-Prüfziffer wie gtin.py: nur EAN-8, UPC-A, EAN-13
+function gtinOk(d) {
+  d = String(d || "");
+  if (!/^\d+$/.test(d) || ![8, 12, 13].includes(d.length)) return false;
+  const ds = [...d].map(Number), check = ds.pop();
+  let sum = 0;
+  ds.reverse().forEach((x, i) => { sum += x * (i % 2 === 0 ? 3 : 1); });
+  return (10 - (sum % 10)) % 10 === check;
+}
+function gtinPretty(d) {
+  d = String(d || "");
+  if (d.length === 13 && d[0] === "0") d = d.slice(1);  // EAN-13 mit führender 0 = UPC-A
+  if (d.length === 12) return d[0] + " " + d.slice(1, 6) + " " + d.slice(6, 11) + " " + d[11];
+  if (d.length === 13) return d[0] + " " + d.slice(1, 7) + " " + d.slice(7);
+  if (d.length === 8) return d.slice(0, 4) + " " + d.slice(4);
+  return d;
+}
+// Bild (Blob) -> Canvas, gedreht (0/90/180/270) und/oder Ausschnitt (Bruchteile x, y, w, h) vergrößert
+function pbCanvas(img, rot, crop, scale) {
+  const c = crop || { x: 0, y: 0, w: 1, h: 1 };
+  const sx = c.x * img.width, sy = c.y * img.height, sw = c.w * img.width, sh = c.h * img.height;
+  const w = Math.round(sw * (scale || 1)), h = Math.round(sh * (scale || 1));
+  const cv = document.createElement("canvas");
+  const turn = rot === 90 || rot === 270;
+  cv.width = turn ? h : w; cv.height = turn ? w : h;
+  const ctx = cv.getContext("2d", { willReadFrequently: true });
+  ctx.translate(cv.width / 2, cv.height / 2);
+  ctx.rotate((rot || 0) * Math.PI / 180);
+  ctx.drawImage(img, sx, sy, sw, sh, -w / 2, -h / 2, w, h);
+  return cv;
+}
+async function pbRead(cv) {
+  const zx = await loadZxing();
+  const data = cv.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, cv.width, cv.height);
+  const res = await zx.readBarcodes(data, { formats: PB_FORMATS, tryHarder: true, tryRotate: true, tryInvert: false, maxNumberOfSymbols: 4 });
+  return (res || []).filter((r) => r.isValid !== false).map((r) => String(r.text || "").replace(/\D/g, "")).filter(gtinOk);
+}
+// Versuche je Foto: ganz (ZXing dreht selbst mit), dann ausdrücklich 90/180/270°, dann vergrößerte Ausschnitte
+const PB_TRIES = [
+  { rot: 0 }, { rot: 90 }, { rot: 180 }, { rot: 270 },
+  { crop: { x: 0.2, y: 0.2, w: 0.6, h: 0.6 }, scale: 2 },
+  ...[[0, 0], [0.4, 0], [0, 0.4], [0.4, 0.4]].map(([x, y]) => ({ crop: { x, y, w: 0.6, h: 0.6 }, scale: 2 })),
+];
+async function photoBarcode(photos) {
+  for (const role of ["back", "front", "label"]) {  // der Barcode steht meist hinten
+    const p = photos && photos[role];
+    if (!p || !p.blob) continue;
+    const img = await createImageBitmap(p.blob);
+    for (const t of PB_TRIES) {
+      let codes = [];
+      try { codes = await pbRead(pbCanvas(img, t.rot || 0, t.crop, t.scale)); } catch (_) { codes = []; }
+      if (codes.length) return { code: codes[0], role, pretty: gtinPretty(codes[0]) };
+    }
+  }
+  return null;
+}
+
 function recordVisionMixin(cfg) {
   return {
     photoOpen: !!cfg.foto, ph: { front: null, back: null, label: null }, phase: "", ai: null, aiHits: [], aiNotes: [], aiUnsure: [],
+    aiCode: "", aiBarcode: "", aiBusy: null, aiSuggest: false, aiTimer: null,
     async photoChosen(role, ev) {
       const f = ev.target.files && ev.target.files[0];
       ev.target.value = "";
@@ -293,23 +353,79 @@ function recordVisionMixin(cfg) {
       } catch (e) { toast("Fehler: " + e.message); }
     },
     photoClose() { if (this.pcStop) this.pcStop(); this.photoOpen = false; },
+    // v0.37.6: erst den Barcode mit ZXing direkt aus den Fotos lesen. Gefunden: Barcode-Suche sofort (wie im Platten-Scan),
+    // die KI liest parallel nur noch Trackliste/Jahr/Land/Label; der Foto-Barcode gilt vor dem der KI. Sonst wie bisher.
     async recognize() {
       if (!this.ph.front) { toast("Bitte zuerst die Vorderseite fotografieren."); return; }
-      this.ai = null; this.aiHits = []; this.aiNotes = [];
-      this.phase = "read";
-      try {
-        const fd = new FormData();
-        for (const role of ["front", "back", "label"]) if (this.ph[role]) fd.append(role, this.ph[role].blob, role + ".jpg");
-        const r = await api("/api/v1/collection/records/vision", fd);
-        this.ai = r.read;
-        this.aiNotes = [...(r.read.notes || [])];
-        this.phase = "match";
-        const m = await api("/api/v1/collection/records/vision/match", { fields: r.read.fields, tracks: r.read.tracks });
-        this.aiHits = m.hits || [];
-        this.aiNotes.push(...(m.notes || []));
-      } catch (e) { this.aiNotes.push("Fehler: " + e.message); }
+      this.aiBusyStop();
+      this.ai = null; this.aiHits = []; this.aiNotes = []; this.aiCode = ""; this.aiBarcode = ""; this.aiBusy = null; this.aiSuggest = false;
+      this.phase = "barcode";
+      let found = null;
+      try { found = await photoBarcode(this.ph); } catch (_) { found = null; }  // ohne ZXing: wie bisher
+      if (found) {
+        this.aiCode = found.code; this.aiBarcode = found.pretty;
+        this.phase = "read";
+        const search = this.aiMatch({ fields: {}, tracks: [] });  // Barcode-Suche sofort …
+        const read = await this.aiRead().catch((e) => { this.aiNote("KI: " + e.message); return null; });  // … KI parallel
+        await search;
+        if (read && !this.aiBusy) {
+          this.phase = "match";  // gefunden: nur nach Trackliste bewerten; nichts gefunden: KI-Felder (Kat.-Nr., Interpret/Album)
+          const fields = { ...read.fields, barcode: read.barcode_read || read.fields.barcode || "" };  // Server meldet Abweichung
+          await this.aiMatch(this.aiHits.length ? { fields, tracks: read.tracks, hits: this.aiHits } : { fields, tracks: read.tracks });
+        }
+        if (this.ai) this.ai.fields.barcode = this.aiCode;  // „Aus dem Foto anlegen“: der Barcode aus dem Foto gilt
+      } else {
+        this.phase = "read";
+        try {
+          const read = await this.aiRead();
+          this.phase = "match";
+          await this.aiMatch({ fields: read.fields, tracks: read.tracks });
+        } catch (e) { this.aiNote("Fehler: " + e.message); }
+      }
       this.phase = "";
       if (this.draftSave) await this.draftSave();
+    },
+    aiNote(n) { if (n && !this.aiNotes.includes(n)) this.aiNotes.push(n); },
+    async aiRead() {
+      const fd = new FormData();
+      for (const role of ["front", "back", "label"]) if (this.ph[role]) fd.append(role, this.ph[role].blob, role + ".jpg");
+      const r = await api("/api/v1/collection/records/vision", fd);
+      const read = r.read;
+      let notes = read.notes || [];
+      if (this.aiCode) notes = notes.filter((n) => !/^Barcode „/.test(n));  // Barcode aus dem Foto gilt (Abweichung meldet der Abgleich)
+      this.ai = read;
+      notes.forEach((n) => this.aiNote(n));
+      return read;
+    },
+    async aiMatch(body) {
+      try {
+        const fields = { ...(body.fields || {}) };
+        const m = await api("/api/v1/collection/records/vision/match", { ...body, fields, photo_barcode: this.aiCode || "" });
+        this.aiHits = m.hits || [];
+        (m.notes || []).filter((n) => !(m.busy && m.busy.length && /überlastet|drosselt|Anfragelimit/.test(n))).forEach((n) => this.aiNote(n));
+        this.aiSuggest = !!this.aiCode && this.aiHits.length === 1;
+        if (m.busy && m.busy.length) this.aiBusyStart(m.busy, body); else this.aiBusy = null;
+      } catch (e) { this.aiNote("Fehler: " + e.message); }
+    },
+    // MusicBrainz/Discogs überlastet (v0.37.6): sichtbar, Knopf „Nochmal versuchen“, von selbst nach 30 s
+    aiBusyStart(names, body) {
+      this.aiBusyStop();
+      this.aiBusy = { names, left: 30, body };
+      this.aiTimer = setInterval(() => {
+        if (!this.aiBusy) { this.aiBusyStop(); return; }
+        this.aiBusy.left -= 1;
+        if (this.aiBusy.left <= 0) this.aiRetry();
+      }, 1000);
+    },
+    aiBusyStop() { if (this.aiTimer) clearInterval(this.aiTimer); this.aiTimer = null; },
+    async aiRetry() {
+      const b = this.aiBusy && this.aiBusy.body;
+      this.aiBusyStop();
+      this.aiBusy = null;
+      if (!b) return;
+      this.phase = "match";
+      await this.aiMatch(this.ai ? { fields: { ...this.ai.fields, barcode: this.aiCode || this.ai.fields.barcode }, tracks: this.ai.tracks } : b);
+      this.phase = "";
     },
     aiCls(field) { return this.aiUnsure.includes(field) ? "ai-unsure" : ""; },
     aiTip(field) { return this.aiUnsure.includes(field) ? "von der KI unsicher gelesen" : ""; },
@@ -836,6 +952,11 @@ function recordScan(cfg) {
         } else if (r.status === "choose") {
           this.pending.unshift({ ...base, kind: "choose", hits: r.hits, notes });
           this.askNew(base.key);
+        } else if (r.busy && r.busy.length) {  // v0.37.6: Quelle überlastet – nicht still aufgeben, nach 30 s von selbst wiederholen
+          const p = { ...base, kind: "busy", message: r.message || "", names: r.busy, left: 30, body, notes: notes.filter((n) => !/überlastet|drosselt|Anfragelimit/.test(n)) };
+          this.pending.unshift(p);
+          this.busyTick(this.pending[0]);
+          this.askNew(base.key);
         } else {
           this.pending.unshift({ ...base, kind: "none", notes, message: r.message || "", variants: (r.query && r.query.variants) || [],
             catno: "", artist: "", album: "" });
@@ -859,7 +980,14 @@ function recordScan(cfg) {
       this.enqueue({ catno: p.catno, artist: p.artist, album: p.album, scanned: p.barcode, duplicate: p.duplicate || "", other: !!p.other });
       if (this.$refs.scan) this.$refs.scan.focus();
     },
-    again(p) { this.drop(p); this.enqueue(p.body); },
+    again(p) { if (p.timer) clearInterval(p.timer); this.drop(p); this.enqueue(p.body); },
+    busyTick(p) {
+      p.timer = setInterval(() => {
+        if (!this.pending.includes(p)) { clearInterval(p.timer); return; }
+        p.left -= 1;
+        if (p.left <= 0) this.again(p);
+      }, 1000);
+    },
     // „Nochmal hinzufügen“ bei „schon vorhanden“ (v0.35): gleiche Pressung als weiteres Exemplar, Serien-Einstellungen gelten
     addAgain(r) {
       r.status = "dup-added";

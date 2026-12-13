@@ -296,17 +296,21 @@ async def records_vision(front: UploadFile | None = File(None), back: UploadFile
 class VisionMatchIn(BaseModel):
     fields: dict = {}
     tracks: list = []
+    photo_barcode: str = ""  # v0.37.6: im Browser mit ZXing aus dem Foto gelesen – gilt vor dem KI-Barcode
+    hits: list | None = None  # v0.37.6: schon gefundene Treffer nur noch nach Trackliste bewerten (keine neue Suche)
 
 
 @router.post("/records/vision/match")
 async def records_vision_match(body: VisionMatchIn, db: Session = Depends(get_db), ctx=Depends(require("items", 3))):
     """Schritt 2 „Per Foto erkennen“: gelesene Angaben -> bis zu 5 Treffer (Barcode, dann Label + Kat.-Nr., dann
     Interpret + Album), bewertet über den Vergleich der Tracklisten. Speichert nichts; beim Speichern des
-    Formulars greift die Dubletten-Rückfrage."""
+    Formulars greift die Dubletten-Rückfrage. photo_barcode (v0.37.6): Barcode aus dem Foto (ZXing) hat Vorrang;
+    hits: Treffer der Barcode-Suche, die schon lief, nur noch bewerten. busy: überlastete Quellen (nochmal versuchen)."""
     from ..services import record_vision as rv
 
     async with market.new_client() as client:
-        res = await rv.match(cfg.load(db), client, {"fields": body.fields, "tracks": body.tracks})
+        res = await rv.match(cfg.load(db), client, {"fields": body.fields, "tracks": body.tracks}, photo_barcode=body.photo_barcode,
+                             hits=body.hits[:10] if body.hits is not None else None)
     return res
 
 

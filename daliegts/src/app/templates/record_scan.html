@@ -66,6 +66,18 @@
         </div>
       </template>
 
+      {# v0.37.6: MusicBrainz/Discogs überlastet – sichtbar, Knopf und Wiederholung nach 30 s #}
+      <template x-if="p.kind === 'busy'">
+        <div>
+          <p class="small" style="margin-bottom: 2px"><b x-text="p.names.join(' und ') + ' überlastet'"></b> –
+            <span x-text="'nochmal versuchen (automatisch in ' + p.left + ' s)'"></span></p>
+          <div class="ask-actions">
+            {{ act('Nochmal versuchen', 'Gleiche Suche sofort wiederholen', click='again(p)', primary=true) }}
+            {{ cancel(click='if (p.timer) clearInterval(p.timer); drop(p)') }}
+          </div>
+        </div>
+      </template>
+
       <template x-if="p.kind === 'none'">
         <div>
           <p class="small" style="margin-bottom: 2px" x-text="p.message || 'Nichts gefunden. Katalognummer oder Interpret/Album versuchen.'"></p>
