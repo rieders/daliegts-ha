@@ -642,3 +642,35 @@ tr.sel-row td:first-child .thumb { display: inline-flex; vertical-align: middle;
 .cam-controls { justify-content: center; }
 .cam-controls .btn.ghost { color: #fff; }
 .cam-controls .shutter { width: 68px; height: 68px; border-radius: 50%; font-size: 1.7rem; padding: 0; }
+
+/* v0.37.4: Rückfragen (Dubletten, Umhängen, „Falsche Platte?“) – Hauptaktion zuerst und farbig, je Knopf eine graue
+   Erklärzeile, „Abbrechen“ als Text-Link. Breit: nebeneinander mit Umbruch; schmal (< 600 px): untereinander, volle Breite. */
+.ask { scroll-margin: 80px 0; }
+.ask-actions { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px 14px; margin-top: 10px; }
+.ask-act { display: flex; flex-direction: column; gap: 3px; max-width: 250px; }
+.ask-act .btn { min-height: 44px; }
+.ask-act .hint { font-size: .8rem; line-height: 1.3; color: var(--muted); }
+.ask-cancel { align-self: center; display: inline-flex; align-items: center; min-height: 44px; padding: 0 6px; color: var(--muted); text-decoration: underline; }
+.ask-search { display: flex; gap: 8px; margin: 8px 0 4px; }
+.ask-search input { flex: 1; min-width: 0; }
+.pick-row { width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--border); font: inherit; cursor: pointer; min-height: 56px; }
+.ask-flash { animation: ask-flash 1.4s ease-out 1; }
+@keyframes ask-flash { 0% { box-shadow: 0 0 0 4px var(--warn); } 100% { box-shadow: 0 0 0 0 transparent; } }
+@media (prefers-reduced-motion: reduce) { .ask-flash { animation: none; outline: 3px solid var(--warn); } }
+.ask-counter { position: sticky; top: 8px; z-index: 20; display: inline-flex; align-items: center; min-height: 40px; margin-bottom: 8px;
+  padding: 6px 14px; border-radius: 999px; background: var(--warn); color: #000; font-weight: 600; text-decoration: none; box-shadow: 0 2px 8px rgba(0,0,0,.2); }
+.done-row { gap: 8px; }
+.done-row .done-link { display: flex; gap: 10px; align-items: center; flex: 1; min-width: 0; color: inherit; text-decoration: none; }
+.row-menu { position: relative; flex: none; }
+.row-menu-list { position: absolute; right: 0; top: calc(100% + 4px); z-index: 30; display: flex; flex-direction: column; min-width: 230px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 6px 20px rgba(0,0,0,.18); overflow: hidden; }
+.row-menu-list > button, .row-menu-list > a { display: flex; align-items: center; min-height: 44px; padding: 8px 14px; border: 0; background: none;
+  color: var(--text); font: inherit; text-align: left; text-decoration: none; cursor: pointer; }
+.row-menu-list > :hover { background: var(--surface-2); }
+@media (max-width: 599px) {
+  .ask-actions { flex-direction: column; align-items: stretch; gap: 12px; }
+  .ask-act { max-width: none; }
+  .ask-act .btn { width: 100%; }
+  .ask-cancel { align-self: center; }
+  .done-row .yr { display: none; }
+}

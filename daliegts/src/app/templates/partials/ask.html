@@ -1,0 +1,13 @@
+{# Knöpfe der Rückfragen (v0.37.4): Hauptaktion zuerst und farbig, kurze Beschriftung + graue Erklärzeile,
+   „Abbrechen“ als Text-Link. Schmal (< 600 px) untereinander in voller Breite, mind. 44 px hoch (app.css .ask-actions). #}
+{% macro act(label, hint='', click='', primary=false, href='', show='', disabled='', focus=false, cls='') -%}
+<div class="ask-act"{% if show %} x-show="{{ show }}"{% endif %}>
+  {%- if href %}<a class="btn{{ ' primary' if primary }}{{ ' ' ~ cls if cls }}" :href="{{ href }}">{{ label }}</a>
+  {%- else %}<button type="button" class="btn{{ ' primary' if primary }}{{ ' ' ~ cls if cls }}"{% if click %} @click="{{ click }}"{% endif %}{% if disabled %} :disabled="{{ disabled }}"{% endif %}{% if focus %} x-init="$nextTick(() => $el.focus({preventScroll: true}))"{% endif %}>{{ label }}</button>{% endif %}
+  {%- if hint %}<span class="hint">{{ hint }}</span>{% endif %}
+</div>
+{%- endmacro %}
+
+{% macro cancel(click, label='Abbrechen') -%}
+<a href="#" class="ask-cancel" @click.prevent="{{ click }}">{{ label }}</a>
+{%- endmacro %}

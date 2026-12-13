@@ -1,5 +1,22 @@
 # Changelog
 
+## v0.37.4 – 2026-12-13
+
+- **Rückfragen auf dem Handy aufgeräumt** (Dubletten-Rückfrage im Formular und Platten-Scan, Umhängen-Frage, Buchformular, „Falsche Platte?“ und „Barcode zuordnen“ auf der Detailseite). Vorher standen zu viele Knöpfe in einer Reihe, brachen um oder ragten aus dem Bild.
+  - **Schmale Bildschirme (< 600 px):** Knöpfe untereinander, volle Breite, mindestens 44 px hoch, mit Abstand. Breit: nebeneinander mit Umbruch.
+  - **Reihenfolge nach Wichtigkeit**, Hauptaktion oben und farbig, „Abbrechen“ als Text-Link:
+    - Dublette über Barcode: „Das ist eine andere LP“ · „Andere Platte meiner Sammlung …“ · „Nochmal hinzufügen“ · „Vorhandenes öffnen“ · Abbrechen.
+    - Dublette über Discogs-/MusicBrainz-ID (oder Interpret/Album/Jahr): „Vorhandenes öffnen“ · „Nochmal hinzufügen“ · Abbrechen.
+    - Umhängen-Frage: „Ja, umhängen“ · „Nein, nur hier ohne Barcode“ · Abbrechen.
+    - Bücher: „Vorhandenes öffnen“ bleibt Hauptaktion (gleiche ISBN ist fast immer dasselbe Buch), danach „Nochmal hinzufügen“, „Das ist ein anderes Buch“, im Serienscan „Überspringen“.
+  - Kurze Beschriftungen, darunter je Knopf eine kleine graue Erklärzeile.
+- **Rückfragen fallen auf:** Erscheint eine, scrollt die Seite weich dorthin und hebt sie kurz hervor. Im Platten-Scan zusätzlich Vibration (falls das Gerät sie kann) und der Hinweis-Ton wie beim Scan.
+- **Platten-Scan:**
+  - Eine Dublette über den Barcode ist jetzt eine echte Rückfrage-Karte oben über der Liste (vorher nur ein Eintrag in der Liste). Gleiche Pressung (ID) bleibt ein Listeneintrag.
+  - Oben steht „⚠ 1 Rückfrage offen“ (bleibt beim Scrollen sichtbar); Antippen springt zur ersten offenen Rückfrage.
+  - In der Liste der gescannten Platten sind die Aktionen hinter einem „⋯“-Menü gebündelt, die Zeile läuft nicht mehr über.
+- Tests: `tests/test_v0374.py`.
+
 ## v0.37.3 – 2026-12-13
 
 - **Barcode an eine vorhandene Platte umhängen („Das ist Led Zeppelin II“).** Fall: Der Barcode hing fälschlich an „Bochum“, „Led Zeppelin II“ war schon in der Sammlung (per Foto angelegt, mit Discogs-ID, ohne Barcode). „Das ist eine andere LP“ fand online Led Zeppelin II, erkannte über die Discogs-ID die vorhandene Platte und bot nur „Vorhandenes öffnen“ an. Der Barcode blieb bei Bochum.

@@ -365,6 +365,23 @@ function recordVisionMixin(cfg) {
 }
 
 // ------------------------------------------------------------------ Tonträger
+// v0.37.4: Rückfrage sichtbar machen – weich dorthin scrollen und kurz hervorheben; loud (Platten-Scan): zusätzlich
+// Vibration und der Hinweis-Ton wie beim Scan.
+function askShow(el, loud) {
+  if (!el) return;
+  try { el.scrollIntoView({ behavior: "smooth", block: "center" }); } catch (_) { /* alter Browser */ }
+  if (el.classList) {
+    el.classList.remove("ask-flash");
+    void el.offsetWidth;  // Animation neu starten
+    el.classList.add("ask-flash");
+    setTimeout(() => el.classList.remove("ask-flash"), 1600);
+  }
+  if (loud) {
+    try { if (navigator.vibrate) navigator.vibrate(150); } catch (_) { /* egal */ }
+    if (typeof beep === "function") beep();
+  }
+}
+
 // Barcode aus der Dubletten-Begründung („gleicher Barcode 0 75678 16422 4“) – v0.37.3
 function dupCode(reason) { const m = /^gleicher Barcode (.+)$/.exec(reason || ""); return m ? m[1].replace(/\s/g, "") : ""; }
 
@@ -374,10 +391,13 @@ function dupCode(reason) { const m = /^gleicher Barcode (.+)$/.exec(reason || ""
 function barcodeMoveMixin() {
   return {
     pick: { open: false, code: "", fromId: null, q: "", results: [], busy: false, searched: false },
-    bc: null, bcBusy: false,
+    bc: null, bcBusy: false, askLoud: false,
     pickStart(code, fromId) {
       this.pick = { open: true, code: code || "", fromId: fromId || null, q: "", results: [], busy: false, searched: false };
-      this.$nextTick && this.$nextTick(() => this.$refs.pickQ && this.$refs.pickQ.focus());
+      this.$nextTick && this.$nextTick(() => {
+        if (this.$refs.pickQ) this.$refs.pickQ.focus({ preventScroll: true });
+        askShow(this.$refs.pickBox, false);
+      });
     },
     async pickSearch() {
       const q = String(this.pick.q || "").trim();
@@ -401,7 +421,11 @@ function barcodeMoveMixin() {
         lwGo(r.record.url);
         return r;
       } catch (e) {
-        if (e.status === 409 && e.data && e.data.status === "code_owner") { this.bc = { detail: e.data.detail, target, code }; return null; }
+        if (e.status === 409 && e.data && e.data.status === "code_owner") {
+          this.bc = { detail: e.data.detail, target, code };
+          if (this.$nextTick) this.$nextTick(() => askShow(this.$refs.bcBox, this.askLoud));
+          return null;
+        }
         toast("Fehler: " + e.message, 6000);
         return null;
       } finally { this.bcBusy = false; }
@@ -520,7 +544,7 @@ function recordForm(cfg) {
         lwGo(r.record.url);
       } catch (e) {
         this.saving = false;
-        if (isDupConflict(e)) { this.dup = e.data; this.$nextTick(() => this.$refs.dup && this.$refs.dup.scrollIntoView({ block: "center" })); return; }
+        if (isDupConflict(e)) { this.dup = e.data; this.$nextTick(() => askShow(this.$refs.dup, false)); return; }
         toast("Fehler: " + e.message, 5000);
       }
     },
@@ -591,8 +615,11 @@ function bookForm(cfg) {
         if (r.book) this.fill(r.book);
         else this.notes.unshift("Zu dieser ISBN nichts gefunden – bitte von Hand eintragen.");
         if (r.book && this.serial) {
-          if (this.existing) this.dup = { status: "duplicate", existing: this.existing, serial: true, by: "barcode",
-            reason: "gleiche ISBN " + (this.existing.isbn13 || isbn) };  // nicht still speichern
+          if (this.existing) {
+            this.dup = { status: "duplicate", existing: this.existing, serial: true, by: "barcode",
+              reason: "gleiche ISBN " + (this.existing.isbn13 || isbn) };  // nicht still speichern
+            this.$nextTick(() => askShow(this.$refs.dup, false));
+          }
           else await this.save();
         }
       } catch (e) { this.notes = [e.message]; }
@@ -656,7 +683,7 @@ function bookForm(cfg) {
         this.resume();
       } catch (e) {
         this.saving = false;
-        if (isDupConflict(e)) { this.dup = { ...e.data, serial: this.serial }; return; }
+        if (isDupConflict(e)) { this.dup = { ...e.data, serial: this.serial }; this.$nextTick(() => askShow(this.$refs.dup, false)); return; }
         toast("Fehler: " + e.message, 5000);
       }
     },
@@ -691,7 +718,14 @@ function recordScan(cfg) {
     ...cameraMixin(),
     ...barcodeMoveMixin(),
     set: { location: "", medium: "", media_condition: "", sleeve_condition: "", auto_save: true },
-    input: "", queue: [], working: false, pending: [], done: [], seq: 0,
+    input: "", queue: [], working: false, pending: [], done: [], seq: 0, askLoud: true,
+    // v0.37.4: offene Rückfragen (alles, was auf eine Entscheidung wartet) – Zähler oben, antippbar
+    get openAsks() { return this.pending.filter((p) => p.kind !== "error").length; },
+    showAsks() {
+      const first = this.pending.find((p) => p.kind !== "error");
+      askShow((first && document.getElementById("ask-" + first.key)) || document.getElementById("rueckfragen"), false);
+    },
+    askNew(key) { this.$nextTick(() => askShow(document.getElementById("ask-" + key), true)); },
     init() {
       try { Object.assign(this.set, JSON.parse(localStorage.getItem(RS_SETTINGS) || "{}")); } catch (_) { /* egal */ }
       if (cfg.location) this.set.location = cfg.location;
@@ -751,18 +785,27 @@ function recordScan(cfg) {
           toast("💿 Gespeichert: " + [r.record.artist, r.record.album].filter(Boolean).join(" – "));
           notes.forEach((n) => toast(n, 4000));
         } else if (r.status === "duplicate") {
-          this.done.unshift({ ...r.record, status: "dup", reason: r.reason || "", by: r.by || "", body: { ...body, scanned: barcode } });
+          this.done.unshift({ ...r.record, status: "dup", reason: r.reason || "", by: r.by || "", menu: false,
+            body: { ...body, scanned: barcode } });
+          if (r.by === "barcode") {  // v0.37.4: Barcode-Dublette ist eine echte Rückfrage – oben als Karte, nicht nur in der Liste
+            this.pending.unshift({ ...base, kind: "dup", entry: this.done[0], notes });
+            this.askNew(base.key);
+          }
           toast("⚠ Schon in der Sammlung: " + [r.record.artist, r.record.album].filter(Boolean).join(" – ")
             + (r.reason ? " (" + r.reason + ")" : ""), 5000);
         } else if (r.status === "move_existing") {  // v0.37.3: richtige Platte schon da – Barcode dorthin umhängen?
           this.pending.unshift({ ...base, kind: "move_existing", message: r.message, target: r.record, code: r.code, notes });
+          this.askNew(base.key);
         } else if (r.status === "move_code") {  // v0.37.2: Barcode hängt an einer anderen Platte – umhängen?
           this.pending.unshift({ ...base, kind: "move", message: r.message, retry: r.retry || {}, notes });
+          this.askNew(base.key);
         } else if (r.status === "choose") {
           this.pending.unshift({ ...base, kind: "choose", hits: r.hits, notes });
+          this.askNew(base.key);
         } else {
           this.pending.unshift({ ...base, kind: "none", notes, message: r.message || "", variants: (r.query && r.query.variants) || [],
             catno: "", artist: "", album: "" });
+          this.askNew(base.key);
         }
       } catch (e) {
         this.pending.unshift({ ...base, kind: "error", message: "Fehler: " + e.message, body });

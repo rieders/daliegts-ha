@@ -1,53 +1,71 @@
 {# Dubletten-Rückfrage (v0.35) – innerhalb von recordForm()/bookForm(): zeigt sich, wenn „dup“ gesetzt ist.
    v0.37.2: bei Dublette über Barcode/ISBN zusätzlich „Das ist eine andere LP/ein anderes Buch“; danach (status „code_owner“)
-   die Frage, ob der Barcode umgehängt werden soll. Bei gleicher Discogs-/MusicBrainz-ID bleibt es bei drei Knöpfen. #}
+   die Frage, ob der Barcode umgehängt werden soll. v0.37.3: „move_existing“ (richtige Platte schon da) und
+   „Gehört zu einer anderen Platte …“. v0.37.4: Knöpfe nach Wichtigkeit, Hauptaktion oben/farbig, Abbrechen als Link. #}
 {% from "partials/barcode_move.html" import pick_box, bc_box %}
+{% from "partials/ask.html" import act, cancel %}
 {% macro dup_box(records) %}
 {% set other_label = 'Das ist eine andere LP' if records else 'Das ist ein anderes Buch' %}
-<div class="card dup-ask" x-ref="dup" x-show="dup" x-cloak role="alertdialog" aria-labelledby="dup-title" style="border-color: var(--warn)">
+{% set code_word = 'Barcode' if records else 'ISBN' %}
+<div class="card dup-ask ask" x-ref="dup" x-show="dup" x-cloak role="alertdialog" aria-labelledby="dup-title" style="border-color: var(--warn)">
   <template x-if="dup && dup.status === 'move_existing'">
     <div>
       <b id="dup-title" x-text="dup.detail"></b>
-      <div class="row" style="margin-top: 8px">
-        <button type="button" class="btn primary" x-init="$nextTick(() => $el.focus())" :disabled="bcBusy" @click="bcAssign(dup.existing, dup.code, true)">Ja, umhängen</button>
-        <button type="button" class="btn ghost" @click="dup = null; saving = false">Abbrechen</button>
-      </div>
-    </div>
-  </template>
-  <template x-if="dup && dup.status !== 'code_owner' && dup.status !== 'move_existing'">
-    <div class="row top">
-      <a :href="dup.existing.url" class="thumb" style="flex: none; width: 72px; height: 72px">
-        <template x-if="dup.existing.covers && dup.existing.covers.front"><img :src="dup.existing.covers.front" alt="" referrerpolicy="no-referrer"></template>
-        <span x-show="!(dup.existing.covers && dup.existing.covers.front)">{{ '💿' if records else '📖' }}</span>
-      </a>
-      <div class="grow">
-        <b id="dup-title">Dieses Medium gibt es schon in der Sammlung:</b>
-        <a :href="dup.existing.url" x-text="dupLabel(dup.existing, {{ 'true' if records else 'false' }})"></a>
-        <span class="small muted" x-show="dup.existing.location" x-text="'· ' + dup.existing.location"></span>
-        <span class="small muted" x-show="dup.copies > 1" x-text="'· schon ' + dup.copies + ' Exemplare'"></span>
-        <div class="small dup-reason" x-show="dup.reason" x-text="'Grund: ' + dup.reason"></div>
-        <p class="mt0" style="margin-top: 4px">Nochmal hinzufügen? Das legt ein zweites, eigenständiges Exemplar an (eigener Artikel, eigener Lagerort).
-          <span x-show="dup.by === 'barcode'">Ist es ein ganz anderes Medium, das nur fälschlich denselben {{ 'Barcode' if records else 'ISBN-Code' }} trägt: „{{ other_label }}“.</span></p>
-        <div class="row">
-          <a class="btn" :href="dup.existing.url">Vorhandenes öffnen</a>
-          <button type="button" class="btn primary" :disabled="saving" @click="addAgain()">Nochmal hinzufügen (2. Exemplar)</button>
-          <button type="button" class="btn" x-show="dup.by === 'barcode'" :disabled="saving" @click="otherRecord()">{{ other_label }}</button>
-          {% if records %}<button type="button" class="btn" x-show="dup.by === 'barcode'" @click="pickStart(dupCode(dup.reason), dup.existing.id); dup = null; saving = false">Gehört zu einer anderen Platte in meiner Sammlung …</button>{% endif %}
-          {% if not records %}<button type="button" class="btn ghost" x-show="dup.serial" @click="skipDup()">Überspringen</button>{% endif %}
-          <button type="button" class="btn ghost" {% if not records %}x-show="!dup.serial" {% endif %}@click="cancelDup()">Abbrechen</button>
-        </div>
-        {% if not records %}<p class="small muted" x-show="held.length" x-text="'Serie angehalten – ' + held.length + ' Scan(s) warten.'"></p>{% endif %}
+      <div class="ask-actions">
+        {{ act('Ja, umhängen', 'Barcode zur vorhandenen Platte, dann die Platte öffnen', click='bcAssign(dup.existing, dup.code, true)', primary=true, disabled='bcBusy', focus=true) }}
+        {{ cancel('dup = null; saving = false') }}
       </div>
     </div>
   </template>
   <template x-if="dup && dup.status === 'code_owner'">
     <div>
       <b id="dup-title" x-text="dup.detail"></b>
-      <div class="row" style="margin-top: 8px">
-        <button type="button" class="btn primary" x-init="$nextTick(() => $el.focus())" :disabled="saving" @click="moveCode(true)">Ja, umhängen</button>
-        <button type="button" class="btn" :disabled="saving" @click="moveCode(false)">Nein, nur hier ohne {{ 'Barcode' if records else 'ISBN' }} speichern</button>
-        <button type="button" class="btn ghost" @click="dup = null; saving = false">Abbrechen</button>
+      <div class="ask-actions">
+        {{ act('Ja, umhängen', code_word ~ ' kommt hierher, beim anderen Medium wird er entfernt', click='moveCode(true)', primary=true, disabled='saving', focus=true) }}
+        {{ act('Nein, nur hier ohne ' ~ code_word, 'Hier ohne ' ~ code_word ~ ' speichern, das andere behält ihn', click='moveCode(false)', disabled='saving') }}
+        {{ cancel('dup = null; saving = false') }}
       </div>
+    </div>
+  </template>
+  <template x-if="dup && dup.status !== 'code_owner' && dup.status !== 'move_existing'">
+    <div>
+      <div class="row top" style="flex-wrap: nowrap">
+        <a :href="dup.existing.url" class="thumb" style="flex: none; width: 56px; height: 56px">
+          <template x-if="dup.existing.covers && dup.existing.covers.front"><img :src="dup.existing.covers.front" alt="" referrerpolicy="no-referrer"></template>
+          <span x-show="!(dup.existing.covers && dup.existing.covers.front)">{{ '💿' if records else '📖' }}</span>
+        </a>
+        <div class="grow" style="min-width: 0">
+          <b id="dup-title">Schon in der Sammlung:</b>
+          <a :href="dup.existing.url" x-text="dupLabel(dup.existing, {{ 'true' if records else 'false' }})"></a>
+          <span class="small muted" x-show="dup.existing.location" x-text="'· ' + dup.existing.location"></span>
+          <span class="small muted" x-show="dup.copies > 1" x-text="'· schon ' + dup.copies + ' Exemplare'"></span>
+          <div class="small dup-reason" x-show="dup.reason" x-text="'Grund: ' + dup.reason"></div>
+        </div>
+      </div>
+      {% if records %}
+      <div class="ask-actions ask-by-barcode" x-show="dup.by === 'barcode'">
+        {{ act(other_label, 'Online suchen und als neue Platte anlegen', click='otherRecord()', primary=true, disabled='saving', focus=true) }}
+        {{ act('Andere Platte meiner Sammlung …', 'Platte auswählen, der Barcode wird dorthin umgehängt', click='pickStart(dupCode(dup.reason), dup.existing.id); dup = null; saving = false') }}
+        {{ act('Nochmal hinzufügen', 'Zweites Exemplar derselben Platte anlegen', click='addAgain()', disabled='saving') }}
+        {{ act('Vorhandenes öffnen', 'Zur Platte, die den Barcode trägt', href='dup.existing.url') }}
+        {{ cancel('cancelDup()') }}
+      </div>
+      <div class="ask-actions ask-by-id" x-show="dup.by !== 'barcode'">
+        {{ act('Vorhandenes öffnen', 'Zur Platte in der Sammlung', href='dup.existing.url', primary=true) }}
+        {{ act('Nochmal hinzufügen', 'Zweites Exemplar derselben Platte anlegen', click='addAgain()', disabled='saving') }}
+        {{ cancel('cancelDup()') }}
+      </div>
+      {% else %}
+      {# Bücher: eine gleiche ISBN ist fast immer dasselbe Buch – „Vorhandenes öffnen“ bleibt Hauptaktion. #}
+      <div class="ask-actions ask-book">
+        {{ act('Vorhandenes öffnen', 'Zum Buch in der Sammlung', href='dup.existing.url', primary=true) }}
+        {{ act('Nochmal hinzufügen', 'Zweites Exemplar desselben Buchs anlegen', click='addAgain()', disabled='saving') }}
+        {{ act(other_label, 'Neues Buch anlegen, die ISBN wandert auf Wunsch mit', click='otherRecord()', show="dup.by === 'barcode'", disabled='saving') }}
+        {{ act('Überspringen', 'Serie fortsetzen, nichts speichern', click='skipDup()', show='dup.serial') }}
+        <span x-show="!dup.serial">{{ cancel('cancelDup()') }}</span>
+      </div>
+      <p class="small muted" x-show="held.length" x-text="'Serie angehalten – ' + held.length + ' Scan(s) warten.'"></p>
+      {% endif %}
     </div>
   </template>
 </div>
