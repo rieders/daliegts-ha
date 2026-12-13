@@ -794,14 +794,45 @@ class MediaRecord(Base, TimestampMixin):
     market_for_sale: Mapped[int | None] = mapped_column(Integer, nullable=True)
     market_checked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     market_error: Mapped[str] = mapped_column(String(300), default="", server_default="")  # letzte Meldung beim Abruf
+    # v0.37.5: Verkaufsstatistik von der Discogs-Release-Seite (letzte 30 Verkäufe), von Hand eingefügt – Reserve, wenn der
+    # automatische Weg (Preisvorschlag/Angebot) nichts liefert. Der Nachtlauf fasst sie nie an.
+    sales_low: Mapped[float | None] = mapped_column(Float, nullable=True)
+    sales_median: Mapped[float | None] = mapped_column(Float, nullable=True)
+    sales_high: Mapped[float | None] = mapped_column(Float, nullable=True)
+    sales_currency: Mapped[str] = mapped_column(String(3), default="EUR", server_default="EUR")
+    sales_last_sold: Mapped[date | None] = mapped_column(Date, nullable=True)
+    sales_updated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     item: Mapped[Item] = relationship(lazy="joined")
     tracks: Mapped[list["MediaTrack"]] = relationship(back_populates="record", cascade="all, delete-orphan",
                                                       order_by="MediaTrack.side, MediaTrack.position, MediaTrack.id")
 
     @property
-    def market_value(self) -> float | None:
-        """Sammlerwert: Preisvorschlag zum Zustand, sonst niedrigstes Angebot."""
+    def auto_value(self) -> float | None:
+        """Automatischer Marktwert (unverändert seit v0.29): Preisvorschlag zum Zustand, sonst niedrigstes Angebot."""
         return self.market_suggested if self.market_suggested is not None else self.market_lowest
+
+    @property
+    def market_source(self) -> str:
+        """Woher der Marktwert kommt (v0.37.5): „suggested“, „lowest“ (automatisch, hat Vorrang), sonst aus der
+        eingefügten Verkaufsstatistik – Zustand eingetragen: Durchschnitt, sonst Niedrig; ohne Zustand: Niedrig, sonst
+        Durchschnitt, sonst Hoch. „“ = kein Wert."""
+        if self.market_suggested is not None:
+            return "suggested"
+        if self.market_lowest is not None:
+            return "lowest"
+        order = ("sales_median", "sales_low") if self.media_condition else ("sales_low", "sales_median", "sales_high")
+        return next((k for k in order if getattr(self, k) is not None), "")
+
+    @property
+    def market_value(self) -> float | None:
+        """Sammlerwert nach der Regel oben (auch „Wert der Sammlung“)."""
+        return {"suggested": self.market_suggested, "lowest": self.market_lowest, "sales_median": self.sales_median,
+                "sales_low": self.sales_low, "sales_high": self.sales_high}.get(self.market_source)
+
+    @property
+    def value_currency(self) -> str:
+        """Währung des Marktwerts (die Statistik kann eine andere haben als der Abruf)."""
+        return (self.sales_currency or "EUR") if self.market_source.startswith("sales_") else (self.market_currency or "EUR")
 
 
 class MediaTrack(Base):

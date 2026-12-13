@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.37.5 – 2026-12-13
+
+- **Discogs-Verkaufsstatistik als Reserve für den Marktwert.** Discogs zeigt auf der Release-Seite die Statistik der letzten Verkäufe (Niedrig/Durchschnitt/Hoch, „Zuletzt verkauft“). Die API gibt sie nicht heraus, automatisches Auslesen der Seite verbieten die Nutzungsbedingungen. Deshalb übernimmt man sie per Kopieren und Einfügen.
+  - **Detailseite, Kasten „Marktwert“:** Link „Verkaufsstatistik bei Discogs ansehen“ (nur mit Discogs-ID). „Discogs-Statistik einfügen“ öffnet ein Textfeld für den kopierten Block. Erkannt werden deutsch und englisch (Niedrig/Low, Durchschnitt/Median, Hoch/High, Zuletzt verkauft/Last Sold), Komma oder Punkt, Tausenderpunkte, €/EUR/$/USD/£/GBP/CHF … und gängige Datumsformate. Die erkannten Werte erscheinen zur Prüfung in drei Feldern (Niedrig, Durchschnitt, Hoch) mit Währung und Datum; dort lässt sich auch von Hand tippen. Erst „Übernehmen“ speichert. Nicht erkannt oder unplausibel (z. B. Niedrig > Hoch): verständliche Meldung, nichts gespeichert. „Statistik löschen“ mit Rückfrage.
+  - Der Knopf ist nur farbig hervorgehoben, wenn Discogs gerade keinen Preis liefert, sonst klein unter „Weitere Angaben“.
+  - **Gespeichert** am Tonträger (Migration 0020): `sales_low`, `sales_median`, `sales_high`, `sales_currency`, `sales_last_sold`, `sales_updated_at`. Im Verlauf vermerkt, in Export/Backup enthalten.
+- **Marktwert-Regel:** Das Automatische bleibt wie bisher und hat Vorrang.
+  - a) Preisvorschlag zum Zustand, sonst niedrigstes aktuelles Angebot.
+  - b) Nur wenn a) nichts liefert: eingefügte Statistik. Mit eingetragenem Zustand gilt „Durchschnitt“ (fehlt er: „Niedrig“). Ohne Zustand gilt „Niedrig“, fehlt er: „Durchschnitt“, fehlt auch der: „Hoch“.
+  - c) Sonst kein Marktwert („Derzeit kein Angebot“).
+  - Die Anzeige nennt immer die Quelle, z. B. „20,45 € · aus Discogs-Verkäufen (Niedrig), da derzeit kein Angebot“ oder „18,90 € · niedrigstes Angebot bei Discogs“, die drei Statistikwerte und „Stand …“ klein darunter.
+  - Kommt später wieder ein automatischer Preis, gilt wieder a); die Statistik bleibt gespeichert und springt ein, sobald a) wieder leer ist. Der Nachtlauf löscht oder überschreibt sie nie.
+  - Sammlungsliste und „Wert der Sammlung“ nutzen den so bestimmten Wert (in seiner Währung).
+- **API:** `POST /records/{id}/sales/parse`, `POST /records/{id}/sales`, `DELETE /records/{id}/sales`. `POST /records` nimmt optional `sales_low`, `sales_median`, `sales_high`, `sales_currency`, `sales_last_sold`. Im JSON neu `sales` sowie `market.source` und `market.value_currency`. Doku mit Kurzanleitung: `docs/SAMMLUNG-API.md`.
+- Tests: `tests/test_v0375.py`; der Migrationstest prüft jetzt 0020.
+
 ## v0.37.4 – 2026-12-13
 
 - **Rückfragen auf dem Handy aufgeräumt** (Dubletten-Rückfrage im Formular und Platten-Scan, Umhängen-Frage, Buchformular, „Falsche Platte?“ und „Barcode zuordnen“ auf der Detailseite). Vorher standen zu viele Knöpfe in einer Reihe, brachen um oder ragten aus dem Bild.

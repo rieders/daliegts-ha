@@ -479,6 +479,45 @@ def apply_market(rec: MediaRecord, lowest: float | None, suggested: float | None
     rec.item.collector_value = rec.market_value
 
 
+SOURCE_TEXT = {  # v0.37.5: Herkunft des Marktwerts für die Anzeige
+    "suggested": "Preisvorschlag für Zustand {cond} (Discogs)",
+    "lowest": "niedrigstes Angebot bei Discogs",
+    "sales_median": "aus Discogs-Verkäufen (Durchschnitt), da derzeit kein Angebot",
+    "sales_low": "aus Discogs-Verkäufen (Niedrig), da derzeit kein Angebot",
+    "sales_high": "aus Discogs-Verkäufen (Hoch), da derzeit kein Angebot",
+}
+
+
+def market_source_text(rec: MediaRecord) -> str:
+    t = SOURCE_TEXT.get(rec.market_source, "")
+    return t.format(cond=rec.media_condition or "?")
+
+
+def set_sales(db: Session, rec: MediaRecord, values: dict | None, user_id: int | None) -> None:
+    """Verkaufsstatistik (sales_stats.parse/clean_input) speichern oder mit None löschen; im Verlauf vermerkt. Der
+    Marktwert (collector_value) folgt der Regel in MediaRecord.market_source."""
+    from .sales_stats import stamp
+
+    before = audit.snapshot(rec)
+    v = values or {}
+    rec.sales_low, rec.sales_median, rec.sales_high = v.get("low"), v.get("median"), v.get("high")
+    rec.sales_currency = (v.get("currency") or "EUR")[:3]
+    rec.sales_last_sold = v.get("last_sold")
+    rec.sales_updated_at = stamp() if values else None
+    rec.item.collector_value = rec.market_value
+    db.flush()
+    text = "Discogs-Verkaufsstatistik " + ("eingetragen" if values else "gelöscht") + f" ({record_name(rec)})"
+    audit.log(db, user_id, "update", "media_record", rec.id, text, audit.diff(before, audit.snapshot(rec)))
+
+
+def sales_json(rec: MediaRecord) -> dict | None:
+    if rec.sales_updated_at is None and rec.sales_low is None and rec.sales_median is None and rec.sales_high is None:
+        return None
+    return {"low": rec.sales_low, "median": rec.sales_median, "high": rec.sales_high, "currency": rec.sales_currency,
+            "last_sold": rec.sales_last_sold.isoformat() if rec.sales_last_sold else None,
+            "updated_at": rec.sales_updated_at.isoformat() if rec.sales_updated_at else None}
+
+
 def inherited_barcodes(db: Session, rec: MediaRecord) -> tuple[list[str], MediaRecord | None]:
     """Weiteres Exemplar ohne eigene Barcodes: die Barcodes des ältesten Exemplars, das welche hat (v0.35)."""
     if rec.item.codes:
@@ -502,7 +541,9 @@ def record_json(db: Session, rec: MediaRecord, tc=None) -> dict:
         "barcodes": [c.code for c in rec.item.codes] + inherited,
         "market": {"lowest": rec.market_lowest, "suggested": rec.market_suggested, "currency": rec.market_currency,
                    "for_sale": rec.market_for_sale, "checked_at": rec.market_checked_at.isoformat() if rec.market_checked_at else None,
-                   "value": rec.market_value, "error": rec.market_error or None},
+                   "value": rec.market_value, "error": rec.market_error or None,
+                   "value_currency": rec.value_currency, "source": rec.market_source or None},
+        "sales": sales_json(rec),
         "tracks": [{"side": t.side, "position": t.position, "title": t.title, "artist": t.artist, "length_seconds": t.length_seconds}
                    for t in rec.tracks],
         "covers": covers_of(db, rec.item_id),
@@ -724,7 +765,7 @@ def group_books(rows: list[BookRecord]) -> list[tuple[str, list[tuple[str, list[
 def totals(db: Session) -> dict:
     recs = list(db.scalars(select(MediaRecord)).unique())
     books = list(db.scalars(select(BookRecord)).unique())
-    rcur = {r.market_currency for r in recs if r.market_value is not None} or {"EUR"}
+    rcur = {r.value_currency for r in recs if r.market_value is not None} or {"EUR"}
     return {
         "records": {"count": len(recs), "value": round(sum(r.market_value or 0 for r in recs), 2),
                     "currency": rcur.pop() if len(rcur) == 1 else "gemischt", "with_value": sum(1 for r in recs if r.market_value is not None)},

@@ -110,7 +110,7 @@
       <a class="coll-row" href="/sammlung/tontraeger/{{ r.id }}">{{ pick(r.id) }}
         <div class="thumb">{{ cover(r.item) }}</div><span class="yr">{{ r.year or '' }}</span>
         <span class="grow"><b>{{ r.album or '–' }}</b>{{ xn(r.id) }}<br><span class="small muted">{{ r.medium }}{% if r.label %} · {{ r.label }}{% endif %}{% if r.digitized %} · 💾 digitalisiert{% endif %}</span></span>
-        <span class="val small">{% if r.market_value is not none %}{{ r.market_value|euro if r.market_currency == 'EUR' else r.market_value ~ ' ' ~ r.market_currency }}{% endif %}</span>
+        <span class="val small">{% if r.market_value is not none %}{{ r.market_value|euro if r.value_currency == 'EUR' else r.market_value ~ ' ' ~ r.value_currency }}{% endif %}</span>
       </a>
       {% endfor %}
     {% else %}
@@ -156,7 +156,7 @@
       <td class="small">{{ r.label }}{% if r.catalog_no %}<br><span class="muted">{{ r.catalog_no }}</span>{% endif %}</td>
       <td class="small">{{ r.media_condition or '–' }} / {{ r.sleeve_condition or '–' }}</td>
       <td class="small">{{ tc.path(loc.id) if loc else '' }}</td>
-      <td style="text-align:right; white-space:nowrap">{% if r.market_value is not none %}{{ r.market_value|euro if r.market_currency == 'EUR' else r.market_value ~ ' ' ~ r.market_currency }}{% endif %}</td></tr>
+      <td style="text-align:right; white-space:nowrap">{% if r.market_value is not none %}{{ r.market_value|euro if r.value_currency == 'EUR' else r.market_value ~ ' ' ~ r.value_currency }}{% endif %}</td></tr>
     {% endfor %}
   {% else %}
     <tr><th></th><th>Autor</th><th>Titel</th><th>Reihe</th><th>Jahr</th><th>Verlag</th><th>ISBN</th><th>Lagerort</th><th>gelesen</th><th style="text-align:right">Wert</th></tr>

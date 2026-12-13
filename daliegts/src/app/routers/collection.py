@@ -140,6 +140,7 @@ def record_detail(record_id: int, request: Request, db: Session = Depends(get_db
     other_lp_code = next((c.code for c in rec.item.codes if gtin.is_valid(c.code)), "")  # v0.37.2 „Falsche Platte?“
     return render(request, "record_detail.html", {"rec": rec, "item": rec.item, "sides": sides, "covers": col.covers_of(db, rec.item_id),
                                                   "other_lp_code": other_lp_code,
+                                                  "market_text": col.market_source_text(rec), "sales": col.sales_json(rec),
                                                   "copies": _copies(db, rec, tc), "inherited_codes": inherited, "original": original,
                                                   "loc": loc, "loc_path": tc.path(loc.id) if loc else "", "GRADES": GRADES, "COVER_ROLES": COVER_ROLES,
                                                   "has_lights": bool(loc and resolve_targets(db, loc)),
@@ -167,6 +168,16 @@ async def record_market(record_id: int, request: Request, db: Session = Depends(
     flash(request, res["message"], "ok" if res["ok"] else "warn")
     for n in res.get("notes") or []:
         flash(request, n, "warn")
+    return redirect(f"/sammlung/tontraeger/{rec.id}#markt")
+
+
+@router.post("/sammlung/tontraeger/{record_id}/verkaufsstatistik/loeschen")
+def record_sales_delete(record_id: int, request: Request, db: Session = Depends(get_db), ctx=Depends(require("items", 2))):
+    """v0.37.5: eingefügte Discogs-Verkaufsstatistik löschen (Knopf mit Bestätigung)."""
+    rec = _record(db, record_id)
+    col.set_sales(db, rec, None, ctx.user_id)
+    db.commit()
+    flash(request, "Verkaufsstatistik gelöscht.")
     return redirect(f"/sammlung/tontraeger/{rec.id}#markt")
 
 

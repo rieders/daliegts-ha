@@ -20,6 +20,7 @@ from ..security import check, require
 from ..services import collection as col
 from ..services import collection_market as market
 from ..services import cover_warp, gtin
+from ..services import sales_stats as sstats
 from ..services import record_scan as rscan
 from ..services.codes import CodeConflict, resolve
 from ..services.locations import TreeCache
@@ -384,13 +385,23 @@ async def record_save(
     cover_inlay: UploadFile | None = File(None), cover_label: UploadFile | None = File(None),
     cover_foto: UploadFile | None = File(None),
     cover_front_url: str | None = Form(None), cover_back_url: str | None = Form(None), duplicate: str | None = Form(None),
-    strict: str | None = Form(None), move_code: str | None = Form(None), db: Session = Depends(get_db), ctx=Depends(require("items", 2)),
+    strict: str | None = Form(None), move_code: str | None = Form(None),
+    sales_low: str | None = Form(None), sales_median: str | None = Form(None), sales_high: str | None = Form(None),
+    sales_currency: str | None = Form(None), sales_last_sold: str | None = Form(None),
+    db: Session = Depends(get_db), ctx=Depends(require("items", 2)),
 ):
     """Tonträger anlegen oder – bei Dublette (oder id) – aktualisieren. Dublette: gleiche MusicBrainz-ID, Discogs-ID oder
     Barcode (12/13 Stellen); Interpret + Album + Jahr nur, wenn die vorhandene Platte keine dieser IDs hat.
     duplicate (v0.35, nur ohne id): fehlt/„update“ = älteste Dublette aktualisieren (wie bisher), „new“ = weiteres
-    Exemplar anlegen, „ask“ = bei Dublette 409 {"status": "duplicate", "existing": {...}} und nichts speichern."""
+    Exemplar anlegen, „ask“ = bei Dublette 409 {"status": "duplicate", "existing": {...}} und nichts speichern.
+    sales_* (v0.37.5, optional): Discogs-Verkaufsstatistik setzen; fehlen alle, bleibt eine gespeicherte unverändert."""
     mode = _dup_mode(duplicate)
+    sales = None
+    if any(v not in (None, "") for v in (sales_low, sales_median, sales_high)):
+        try:
+            sales = sstats.clean_input(sales_low, sales_median, sales_high, sales_currency, sales_last_sold)
+        except sstats.SalesParseError as e:
+            raise HTTPException(400, f"Verkaufsstatistik: {e}") from e
     data = {k: v for k, v in dict(artist=artist, album=album, year=year, genre=genre, label=label, catalog_no=catalog_no, medium=medium,
                                    country=country, musicbrainz_id=musicbrainz_id, discogs_id=discogs_id, media_condition=media_condition,
                                    sleeve_condition=sleeve_condition, digitized=digitized, digitized_path=digitized_path, barcode=barcode,
@@ -445,6 +456,8 @@ async def record_save(
                                          duplicate="new" if mode in ("new", "other") else "update")
         if mode == "other":
             _finish_other(db, rec, holder, held, move_code or "", ctx.user_id)
+        if sales is not None:
+            col.set_sales(db, rec, sales, ctx.user_id)
     except LookupError as e:
         raise HTTPException(404, str(e)) from e
     except CodeConflict as e:  # v0.37.1: Barcode eines anderen Mediums wird nicht still umgehängt
@@ -454,6 +467,60 @@ async def record_save(
     col.cleanup_replaced(db)
     out = {"ok": True, "created": created, "record": col.record_json(db, rec, TreeCache(db))}
     return {**out, "warnings": warnings} if warnings else out  # ohne Warnung: Antwort genau wie bisher (Vinyl2MP3)
+
+
+class SalesIn(BaseModel):
+    text: str = ""  # eingefügter Block von der Discogs-Release-Seite – oder die Felder:
+    low: str | float | None = None
+    median: str | float | None = None
+    high: str | float | None = None
+    currency: str = ""
+    last_sold: str = ""
+
+
+@router.post("/records/{record_id}/sales/parse")
+def record_sales_parse(record_id: int, body: SalesIn, db: Session = Depends(get_db), ctx=Depends(require("items", 2))):
+    """v0.37.5: eingefügten Text der Discogs-Verkaufsstatistik lesen – Vorschau, speichert nichts. 400 mit Meldung, wenn
+    nichts erkannt wird. Fehlt die Währung im Text, wird die des letzten Abrufs (sonst EUR) vorgeschlagen."""
+    rec = db.get(MediaRecord, record_id)
+    if rec is None:
+        raise HTTPException(404, "Tonträger nicht gefunden.")
+    try:
+        v = sstats.parse(body.text)
+    except sstats.SalesParseError as e:
+        raise HTTPException(400, str(e)) from e
+    v["currency"] = v["currency"] or rec.market_currency or "EUR"
+    return {"ok": True, "sales": sstats.as_json(v)}
+
+
+@router.post("/records/{record_id}/sales")
+def record_sales_save(record_id: int, body: SalesIn, db: Session = Depends(get_db), ctx=Depends(require("items", 2))):
+    """v0.37.5: Verkaufsstatistik speichern – aus text (wie /sales/parse) oder den Feldern low/median/high/currency/
+    last_sold. Nichts erkannt/unplausibel: 400, nichts gespeichert. Antwort mit dem Tonträger (Marktwert nach Regel)."""
+    rec = db.get(MediaRecord, record_id)
+    if rec is None:
+        raise HTTPException(404, "Tonträger nicht gefunden.")
+    try:
+        if body.text.strip():
+            v = sstats.parse(body.text)
+            v["currency"] = v["currency"] or body.currency.strip().upper() or rec.market_currency or "EUR"
+        else:
+            v = sstats.clean_input(body.low, body.median, body.high, body.currency, body.last_sold)
+    except sstats.SalesParseError as e:
+        raise HTTPException(400, str(e)) from e
+    col.set_sales(db, rec, v, ctx.user_id)
+    db.commit()
+    return {"ok": True, "record": col.record_json(db, rec, TreeCache(db))}
+
+
+@router.delete("/records/{record_id}/sales")
+def record_sales_delete(record_id: int, db: Session = Depends(get_db), ctx=Depends(require("items", 2))):
+    rec = db.get(MediaRecord, record_id)
+    if rec is None:
+        raise HTTPException(404, "Tonträger nicht gefunden.")
+    col.set_sales(db, rec, None, ctx.user_id)
+    db.commit()
+    return {"ok": True, "record": col.record_json(db, rec, TreeCache(db))}
 
 
 class BarcodeIn(BaseModel):

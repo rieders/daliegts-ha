@@ -1,10 +1,11 @@
 {% extends "base.html" %}
 {% block title %}{{ rec.artist }} – {{ rec.album }}{% endblock %}
-{% block head %}{% if me.can('items', 3) %}<script src="/static/js/scan.js?v={{ APP_VERSION }}" defer></script><script src="/static/js/collection.js?v={{ APP_VERSION }}" defer></script>{% endif %}{% endblock %}
+{% block head %}{% if me.can('items', 2) %}<script src="/static/js/scan.js?v={{ APP_VERSION }}" defer></script><script src="/static/js/collection.js?v={{ APP_VERSION }}" defer></script>{% endif %}{% endblock %}
 {% block content %}
 {% from "partials/barcode_move.html" import pick_box, bc_box %}
 {% from "partials/ask.html" import act, cancel %}
 {% macro mins(s) %}{% if s %}{{ s // 60 }}:{{ '%02d'|format(s % 60) }}{% endif %}{% endmacro %}
+{% macro money_c(v, cur) %}{{ v|euro if cur == 'EUR' else ('%.2f'|format(v)).replace('.', ',') ~ ' ' ~ cur }}{% endmacro %}
 {% macro money(v) %}{{ v|euro if rec.market_currency == 'EUR' else ('%.2f'|format(v)).replace('.', ',') ~ ' ' ~ rec.market_currency }}{% endmacro %}
 <div class="breadcrumb"><a href="/sammlung?art=tontraeger">Sammlung</a> › <a href="/sammlung?art=tontraeger&q={{ rec.artist|urlencode }}">{{ rec.artist }}</a></div>
 <div class="coll-head">
@@ -73,17 +74,67 @@
 
     <div class="card" id="markt">
       <h2 class="mt0">Marktwert</h2>
-      {% if rec.market_checked_at %}
-        {% if rec.market_suggested is not none %}<div class="stat"><b>{{ money(rec.market_suggested) }}</b><span class="small muted">Preisvorschlag für Zustand {{ rec.media_condition }} (Discogs)</span></div>{% endif %}
-        {% if rec.market_lowest is not none %}<div class="{{ 'small' if rec.market_suggested is not none else 'stat' }}" style="margin-top:6px">{% if rec.market_suggested is none %}<b>{{ money(rec.market_lowest) }}</b><span class="small muted">niedrigstes Angebot bei Discogs</span>{% else %}niedrigstes Angebot: <b>{{ money(rec.market_lowest) }}</b>{% endif %}</div>{% endif %}
-        {% if rec.market_lowest is none and rec.market_suggested is none %}<p class="muted">Derzeit kein Angebot bei Discogs.</p>{% endif %}
-        <p class="small muted">{% if rec.market_for_sale is not none %}{{ rec.market_for_sale }} Angebot(e) · {% endif %}Stand {{ rec.market_checked_at|dt }}</p>
+      {% set src = rec.market_source %}
+      {% if src %}
+        <div class="stat"><b>{{ money_c(rec.market_value, rec.value_currency) }}</b><span class="small muted market-source">{{ market_text }}</span></div>
+        {% if src == 'suggested' and rec.market_lowest is not none %}<div class="small" style="margin-top:6px">niedrigstes Angebot: <b>{{ money(rec.market_lowest) }}</b></div>{% endif %}
+      {% elif rec.market_checked_at %}<p class="muted">Derzeit kein Angebot bei Discogs.</p>
       {% else %}<p class="muted">Noch nicht abgefragt.</p>{% endif %}
+      {% if rec.market_checked_at %}<p class="small muted">{% if rec.market_for_sale is not none %}{{ rec.market_for_sale }} Angebot(e) · {% endif %}Stand {{ rec.market_checked_at|dt }}</p>{% endif %}
+      {% if sales %}<p class="small muted sales-line">Discogs-Verkäufe (von Hand eingefügt):
+        {% if rec.sales_low is not none %}Niedrig {{ money_c(rec.sales_low, rec.sales_currency) }}{% endif %}
+        {% if rec.sales_median is not none %} · Durchschnitt {{ money_c(rec.sales_median, rec.sales_currency) }}{% endif %}
+        {% if rec.sales_high is not none %} · Hoch {{ money_c(rec.sales_high, rec.sales_currency) }}{% endif %}
+        {% if rec.sales_last_sold %} · zuletzt verkauft {{ rec.sales_last_sold.strftime('%d.%m.%Y') }}{% endif %}
+        {% if rec.sales_updated_at %} · Stand {{ rec.sales_updated_at|dt }}{% endif %}</p>{% endif %}
       {% if rec.market_error %}<p class="small" style="color: var(--warn)">{{ rec.market_error }}</p>{% endif %}
       {% if me.can('items', 2) %}
         {% if rec.discogs_id %}<form method="post" action="/sammlung/tontraeger/{{ rec.id }}/marktwert"><button class="btn sm primary">Marktwert jetzt aktualisieren</button></form>
         {% else %}<p class="small muted">Für den Marktwert braucht der Tonträger eine Discogs-ID – <a href="/sammlung/tontraeger/{{ rec.id }}/bearbeiten">bearbeiten</a> und über die Suche verknüpfen.</p>{% endif %}
         {% if not has_token %}<p class="small muted">Ohne Discogs-Token gibt es nur das niedrigste Angebot; den Preisvorschlag zum Zustand liefert Discogs nur mit Token (<a href="/admin/sammlung">Verwaltung › Sammlung</a>).</p>{% endif %}
+
+        {# v0.37.5: Discogs-Verkaufsstatistik als Reserve – nur von Hand eingefügt (die API gibt sie nicht heraus). #}
+        <div x-data='salesStats({{ {"id": rec.id, "currency": rec.sales_currency if sales else (rec.market_currency or "EUR"),
+              "low": rec.sales_low, "median": rec.sales_median, "high": rec.sales_high,
+              "last_sold": rec.sales_last_sold.isoformat() if rec.sales_last_sold else ""}|tojson }})' class="sales-box">
+          {% set need = rec.auto_value is none %}
+          {% if need %}
+          <div class="ask-actions sales-need">
+            <div class="ask-act"><button type="button" class="btn primary" @click="start()">Discogs-Statistik einfügen</button>
+              <span class="hint">Derzeit kein automatischer Preis – die Verkäufe der letzten Zeit springen ein</span></div>
+          </div>
+          {% if rec.discogs_id %}<p class="small"><a href="https://www.discogs.com/release/{{ rec.discogs_id }}" target="_blank" rel="noopener noreferrer">Verkaufsstatistik bei Discogs ansehen ↗</a></p>{% endif %}
+          {% else %}
+          <details class="more-info" :open="open">
+            <summary class="small">Weitere Angaben</summary>
+            {% if rec.discogs_id %}<p class="small"><a href="https://www.discogs.com/release/{{ rec.discogs_id }}" target="_blank" rel="noopener noreferrer">Verkaufsstatistik bei Discogs ansehen ↗</a></p>{% endif %}
+            <button type="button" class="btn sm" @click="start()">Discogs-Statistik einfügen</button>
+            <p class="small muted">Wird nur genutzt, wenn Discogs gerade keinen Preisvorschlag und kein Angebot liefert.</p>
+          </details>
+          {% endif %}
+          <div class="sales-panel" x-show="open" x-cloak x-ref="panel">
+            <label for="sales-text">Block „Zuletzt verkauft … Niedrig … Durchschnitt … Hoch …“ von der Discogs-Seite einfügen</label>
+            <textarea id="sales-text" x-ref="text" x-model="text" rows="3" placeholder="Zuletzt verkauft: Oct 25, 2025 Niedrig: 20,45 € Durchschnitt: 22,39 € Hoch: 24,31 €" @paste="$nextTick(() => recognize())"></textarea>
+            <div class="row"><button type="button" class="btn" :disabled="busy || !text.trim()" @click="recognize()">Erkennen</button>
+              <span class="small" x-show="err" x-text="err" style="color: var(--err)"></span>
+              <span class="small" x-show="recognized && !err" style="color: var(--ok, inherit)">Erkannt – bitte prüfen.</span></div>
+            <p class="small muted" style="margin-bottom: 4px">… oder von Hand eintragen:</p>
+            <div class="fields sales-fields">
+              <div><label>Niedrig</label><input x-model="f.low" inputmode="decimal" autocomplete="off"></div>
+              <div><label>Durchschnitt</label><input x-model="f.median" inputmode="decimal" autocomplete="off"></div>
+              <div><label>Hoch</label><input x-model="f.high" inputmode="decimal" autocomplete="off"></div>
+              <div><label>Währung</label><input x-model="f.currency" list="sales-cur" maxlength="3" autocomplete="off" style="text-transform: uppercase">
+                <datalist id="sales-cur"><option>EUR</option><option>USD</option><option>GBP</option><option>CHF</option></datalist></div>
+              <div><label>Zuletzt verkauft</label><input type="date" x-model="f.last_sold"></div>
+            </div>
+            <div class="ask-actions">
+              <div class="ask-act"><button type="button" class="btn primary" :disabled="busy" @click="save()">Übernehmen</button><span class="hint">Speichern; gilt nur, wenn kein automatischer Preis da ist</span></div>
+              <a href="#" class="ask-cancel" @click.prevent="open = false; err = ''">Abbrechen</a>
+            </div>
+          </div>
+          {% if sales %}<form method="post" action="/sammlung/tontraeger/{{ rec.id }}/verkaufsstatistik/loeschen" style="margin-top: 6px">
+            <button class="btn sm ghost" data-confirm="Die eingefügte Discogs-Verkaufsstatistik wirklich löschen?">Statistik löschen</button></form>{% endif %}
+        </div>
       {% endif %}
     </div>
 

@@ -434,6 +434,40 @@ function barcodeMoveMixin() {
   };
 }
 
+// v0.37.5: Discogs-Verkaufsstatistik einfügen (Detailseite, Kasten „Marktwert“). Der Text wird auf dem Server gelesen
+// (Vorschau in den Feldern), gespeichert wird, was in den Feldern steht – so lässt sich jede Erkennung korrigieren.
+function salesStats(cfg) {
+  const val = (x) => (x === null || x === undefined ? "" : String(x).replace(".", ","));
+  return {
+    open: false, busy: false, err: "", text: "", recognized: false,
+    f: { low: val(cfg.low), median: val(cfg.median), high: val(cfg.high), currency: cfg.currency || "EUR", last_sold: cfg.last_sold || "" },
+    start() {
+      this.open = true;
+      this.$nextTick(() => { if (this.$refs.text) this.$refs.text.focus({ preventScroll: true }); askShow(this.$refs.panel, false); });
+    },
+    async recognize() {
+      if (!this.text.trim()) return;
+      this.busy = true; this.err = ""; this.recognized = false;
+      try {
+        const r = await api("/api/v1/collection/records/" + cfg.id + "/sales/parse", { text: this.text });
+        const s = r.sales;
+        this.f = { low: val(s.low), median: val(s.median), high: val(s.high), currency: s.currency || this.f.currency, last_sold: s.last_sold || "" };
+        this.recognized = true;
+      } catch (e) { this.err = e.message; } finally { this.busy = false; }
+    },
+    async save() {
+      this.busy = true; this.err = "";
+      try {
+        await api("/api/v1/collection/records/" + cfg.id + "/sales", { low: this.f.low, median: this.f.median, high: this.f.high,
+          currency: this.f.currency, last_sold: this.f.last_sold });
+        toast("Verkaufsstatistik gespeichert.");
+        window.location.hash = "markt";
+        window.location.reload();
+      } catch (e) { this.err = e.message; this.busy = false; }
+    },
+  };
+}
+
 function recordDetail(cfg) {  // Detailseite eines Tonträgers (v0.37.3): „Falsche Platte?“ und „Barcode zuordnen“
   return {
     ...cameraMixin(),
