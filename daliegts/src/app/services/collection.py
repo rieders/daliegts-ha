@@ -19,7 +19,8 @@ from ..models import (BOOK_BINDINGS, COVER_ROLES, GRADES, MEDIA_MEDIUMS, Attachm
                       MediaTrack, StockLot)
 from . import audit
 from . import stock as stocksvc
-from .codes import add_item_code, normalize
+from . import gtin
+from .codes import CodeConflict, add_item_code, normalize
 from .items import create_item, ensure_category_path, image_url, reindex, store_upload
 
 ARTICLES = ("the ", "die ", "der ", "das ")
@@ -250,24 +251,43 @@ def _barcode_list(v) -> list[str]:
     return [str(b) for b in (v if isinstance(v, (list, tuple)) else [v]) if b]
 
 
-def find_record_by_ids(db: Session, barcodes: list[str] | tuple = (), mbid: str = "", discogs_id: str = "") -> MediaRecord | None:
-    """Gleiche Platte über MusicBrainz-ID, Discogs-ID oder Barcode (alle Schreibweisen)."""
+def valid_barcodes(v) -> list[str]:
+    """Gültige Barcodes (EAN-8/UPC-A/EAN-13 mit Prüfziffer, v0.37.1) aus einem Wert oder einer Liste – als Ziffern,
+    wie angegeben. Ungültiges – Label-Code, Matrix, kurze Ziffernfolgen, falsche Prüfziffer – fällt weg."""
+    return list(dict.fromkeys(c for c in (gtin.clean(str(b)) for b in _barcode_list(v)) if c))
+
+
+def invalid_barcodes(v) -> list[str]:
+    """Angaben, die kein gültiger Barcode sind (für die Fehlermeldung im Formular/in der API)."""
+    return [str(b).strip() for b in _barcode_list(v) if str(b).strip() and not valid_barcodes(b)]
+
+
+def match_record_ids(db: Session, barcodes: list[str] | tuple = (), mbid: str = "", discogs_id: str = "") -> tuple[MediaRecord | None, str]:
+    """Gleiche Platte über MusicBrainz-ID, Discogs-ID oder Barcode – mit dem Grund für die Rückfrage.
+
+    Barcodes zählen nur, wenn sie gültig sind (v0.37.1): zwei Platten mit demselben Pseudo-Code (Label-Code, Matrix)
+    sind keine Dublette – weder auf der Eingabe- noch auf der gespeicherten Seite."""
     if mbid:
         r = db.scalar(select(MediaRecord).where(MediaRecord.musicbrainz_id == mbid).order_by(MediaRecord.id).limit(1))
         if r:
-            return r
+            return r, f"gleiche MusicBrainz-ID {mbid}"
     if discogs_id:
         r = db.scalar(select(MediaRecord).where(MediaRecord.discogs_id == str(discogs_id)).order_by(MediaRecord.id).limit(1))
         if r:
-            return r
-    codes = {normalize(v) for b in barcodes for v in barcode_variants(b)}
+            return r, f"gleiche Discogs-ID {discogs_id}"
+    codes = {normalize(v) for c in valid_barcodes(list(barcodes)) for v in barcode_variants(c) if gtin.is_valid(v)}
     if codes:
-        r = db.scalar(select(MediaRecord).join(ItemCode, ItemCode.item_id == MediaRecord.item_id)
-                      .join(Item, Item.id == MediaRecord.item_id)
-                      .where(ItemCode.code.in_(codes), Item.kind == "tontraeger").order_by(MediaRecord.id).limit(1))
-        if r:
-            return r
-    return None
+        row = db.execute(select(MediaRecord, ItemCode.code).join(ItemCode, ItemCode.item_id == MediaRecord.item_id)
+                         .join(Item, Item.id == MediaRecord.item_id)
+                         .where(ItemCode.code.in_(codes), Item.kind == "tontraeger").order_by(MediaRecord.id).limit(1)).first()
+        if row:
+            return row[0], f"gleicher Barcode {gtin.pretty(row[1])}"
+    return None, ""
+
+
+def find_record_by_ids(db: Session, barcodes: list[str] | tuple = (), mbid: str = "", discogs_id: str = "") -> MediaRecord | None:
+    """Gleiche Platte über MusicBrainz-ID, Discogs-ID oder gültigen Barcode (alle Schreibweisen)."""
+    return match_record_ids(db, barcodes, mbid, discogs_id)[0]
 
 
 def find_handmade_twin(db: Session, data: dict) -> MediaRecord | None:
@@ -299,8 +319,21 @@ def find_record_duplicate(db: Session, data: dict) -> MediaRecord | None:
     """Dubletten-Regel für alle Wege (Formular, REST-API, Platten-Scan, Vinyl2MP3):
     gleiche MusicBrainz-ID, Discogs-ID oder Barcode = dieselbe Platte; Interpret + Album + Jahr nur, wenn die
     vorhandene Platte weder MusicBrainz- noch Discogs-ID hat. Andere Pressung = neue Platte."""
-    return (find_record_by_ids(db, _barcode_list(data.get("barcode")), _str(data.get("musicbrainz_id"), 36), _str(data.get("discogs_id"), 20))
-            or find_handmade_twin(db, data))
+    return match_record_duplicate(db, data)[0]
+
+
+TWIN_REASON = "gleicher Interpret/Album/Jahr"
+
+
+def match_record_duplicate(db: Session, data: dict) -> tuple[MediaRecord | None, str]:
+    """Wie find_record_duplicate, dazu der Grund für die Rückfrage („gleicher Barcode …“, „gleiche Discogs-ID …“,
+    „gleicher Interpret/Album/Jahr“)."""
+    rec, why = match_record_ids(db, _barcode_list(data.get("barcode")), _str(data.get("musicbrainz_id"), 36),
+                                _str(data.get("discogs_id"), 20))
+    if rec is not None:
+        return rec, why
+    twin = find_handmade_twin(db, data)
+    return (twin, TWIN_REASON) if twin is not None else (None, "")
 
 
 def detail_url(db: Session, item: Item | None) -> str | None:
@@ -323,9 +356,11 @@ def _check_mode(duplicate: str) -> str:
     return duplicate
 
 
-def _add_codes(db: Session, item: Item, codes: list[str], kind: str, source: str, only_free: bool) -> None:
+def _add_codes(db: Session, item: Item, codes: list[str], kind: str, source: str, only_free: bool, strict: bool = False) -> None:
     """Codes am Artikel anlegen. only_free (zweites Exemplar, v0.35): Codes, die schon einem anderen Artikel
-    gehören, bleiben dort – sonst würde add_item_code sie still umhängen und das Original verlöre seinen Barcode."""
+    gehören, bleiben dort – sonst würde add_item_code sie still umhängen und das Original verlöre seinen Barcode.
+    Code eines anderen Tonträgers/Buchs (v0.37.1): bleibt dort; strict (Bearbeiten einer bestimmten Platte) meldet
+    das als CodeConflict, sonst wird der Code übergangen (gleicher EAN auf mehreren Pressungen)."""
     for raw in codes:
         if not raw:
             continue
@@ -333,7 +368,11 @@ def _add_codes(db: Session, item: Item, codes: list[str], kind: str, source: str
             owner = db.scalar(select(ItemCode.item_id).where(ItemCode.code == normalize(str(raw))))
             if owner is not None and owner != item.id:
                 continue
-        add_item_code(db, item.id, str(raw), kind, source)
+        try:
+            add_item_code(db, item.id, str(raw), kind, source)
+        except CodeConflict:
+            if strict:
+                raise
 
 
 def record_name(rec: MediaRecord) -> str:
@@ -350,6 +389,9 @@ def upsert_record(db: Session, data: dict, user_id: int | None, location_id: int
     weiteres, eigenständiges Exemplar anlegen (eigener Artikel, eigener Lagerort; Barcodes bleiben beim Original).
     """
     _check_mode(duplicate)
+    bad = invalid_barcodes(data.get("barcode"))
+    if bad:
+        raise ValueError(f"„{bad[0]}“ ist kein gültiger Barcode (EAN-8, UPC-A oder EAN-13 mit richtiger Prüfziffer).")
     if record_id:
         rec = db.get(MediaRecord, record_id)
     else:
@@ -396,7 +438,8 @@ def upsert_record(db: Session, data: dict, user_id: int | None, location_id: int
     item.name = record_name(rec)[:255]
     item.description = " · ".join(str(p) for p in (rec.medium, rec.year, rec.label, rec.catalog_no) if p)
     item.tags = ", ".join(p for p in ("Sammlung", "Tonträger", rec.genre) if p)
-    _add_codes(db, item, _barcode_list(data.get("barcode")), "barcode", "sammlung", only_free=duplicate == "new")
+    _add_codes(db, item, valid_barcodes(data.get("barcode")), "barcode", "sammlung", only_free=duplicate == "new",
+               strict=bool(record_id))
     for role, path in (covers or {}).items():
         set_cover(db, item, role, path)
     db.flush()
@@ -856,3 +899,51 @@ def remove_files(paths: list[str]) -> int:
             except OSError:
                 pass
     return n
+
+
+# ------------------------------------------------------------------ Barcodes prüfen (v0.37.1)
+def media_code_valid(code: str, item_kind: str) -> bool:
+    """Gültiger Code an einem Medium: EAN-8/UPC-A/EAN-13 mit Prüfziffer; an Büchern zusätzlich ISBN-10/ISBN-13 mit
+    gültiger ISBN-Prüfziffer (auch mit Bindestrichen, „X“ als Prüfziffer) – die werden nie als ungültig gezeigt/entfernt."""
+    if gtin.is_valid(code):
+        return True
+    return item_kind == "buch" and bool(re.fullmatch(r"(ISBN[ :-]?)?[0-9X][0-9X \-]*", code or "")) and normalize_isbn(code)[0] is not None
+
+
+def invalid_media_codes(db: Session) -> list[dict]:
+    """Codes an Tonträgern/Büchern, die keine gültigen Barcodes sind (EAN-8/UPC-A/EAN-13 mit Prüfziffer) – z. B.
+    Label-Codes oder Matrix-Nummern, die frühere Versionen aus der Discogs-Suche übernommen haben. Nur lesen."""
+    rows = db.execute(select(ItemCode.id, ItemCode.code, ItemCode.kind, ItemCode.source, Item.id, Item.kind, Item.name)
+                      .join(Item, Item.id == ItemCode.item_id).where(Item.kind.in_(("tontraeger", "buch")))
+                      .order_by(Item.name, ItemCode.code)).all()
+    bad = [r for r in rows if not media_code_valid(r[1], r[5])]
+    if not bad:
+        return []
+    item_ids = {r[4] for r in bad}
+    recs = {r.item_id: r.id for r in db.scalars(select(MediaRecord).where(MediaRecord.item_id.in_(item_ids)))}
+    books = {b.item_id: b.id for b in db.scalars(select(BookRecord).where(BookRecord.item_id.in_(item_ids)))}
+    out = []
+    for cid, code, kind, source, item_id, item_kind, name in bad:
+        url = (f"/sammlung/tontraeger/{recs[item_id]}" if item_id in recs else
+               f"/sammlung/buecher/{books[item_id]}" if item_id in books else f"/artikel/{item_id}")
+        out.append({"id": cid, "code": code, "kind": kind, "source": source, "item_id": item_id, "medium": item_kind,
+                    "name": name, "url": url})
+    return out
+
+
+def remove_invalid_media_codes(db: Session, code_ids: list[int], user_id: int | None) -> int:
+    """Nur die ausgewählten Codes entfernen – und nur, wenn sie (noch) ungültige Codes an einem Medium sind."""
+    allowed = {c["id"]: c for c in invalid_media_codes(db)}
+    chosen = [allowed[i] for i in dict.fromkeys(code_ids) if i in allowed]
+    if not chosen:
+        return 0
+    db.execute(ItemCode.__table__.delete().where(ItemCode.id.in_([c["id"] for c in chosen])))
+    db.flush()
+    for item_id in {c["item_id"] for c in chosen}:
+        item = db.get(Item, item_id)
+        if item is not None:
+            db.expire(item, ["codes"])
+            reindex(db, item)
+    audit.log(db, user_id, "delete", "item_code", None, f"Barcodes prüfen: {len(chosen)} ungültige Codes entfernt",
+              {"codes": [[c["code"], c["name"]] for c in chosen]})
+    return len(chosen)

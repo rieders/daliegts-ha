@@ -1,5 +1,24 @@
 # Changelog
 
+## v0.37.1 – 2026-12-13
+
+- **Fehler behoben: falsche Dubletten-Meldung in der Sammlung.** Ein Scan (z. B. „Led Zeppelin – Led Zeppelin II“) wurde richtig erkannt, die Rückfrage meldete aber eine ganz andere Platte („Herbert Grönemeyer – Bochum“) als schon vorhanden. Ursache:
+  - Die **Discogs-Suche** nahm als Barcode einfach den ersten Eintrag ihrer Kennungsliste. Dort stehen aber alle Kennungen der Pressung: Barcode, Matrix-/Runout-Nummern, Label-Code („LC 0192“), „GEMA“ … Daraus wurden kurze Ziffernfolgen als „Barcode“ gespeichert.
+  - Weder beim Übernehmen noch im **Dublettenvergleich** wurden Länge und Prüfziffer geprüft. Zwei Platten mit derselben Pseudo-Ziffernfolge galten als dieselbe Platte.
+  - Codes sind eindeutig. Beim Speichern hängte `add_item_code` einen schon vorhandenen Code **still auf die neue Platte um**. So wanderte ein Pseudo-Code von Platte zu Platte und löste bei jeder weiteren LP mit derselben Kennung die falsche Meldung aus.
+- **Als Barcode gilt nur noch EAN-8, UPC-A oder EAN-13 mit richtiger Prüfziffer** (neues Modul `app/services/gtin.py`). Nur solche werden übernommen, gespeichert und verglichen, und zwar überall:
+  - Discogs-Suche (der **erste gültige** Eintrag der Liste, nicht der erste Eintrag), Discogs-Release (Kennungen vom Typ „Barcode“, erster gültiger) und MusicBrainz.
+  - Foto-Erkennung: Ein Barcode mit falscher Prüfziffer wird mit Hinweis verworfen.
+  - Platten-Scan: Gescannter Code und Barcode aus den Release-Daten werden gleich geprüft (`_scan_save`).
+  - Web-Formular: Etwas anderes als ein gültiger Barcode ergibt eine Fehlermeldung zum Korrigieren. Beim Bearbeiten wird nur ein gültiger eigener Barcode vorbelegt, alte Pseudo-Codes blockieren das Speichern also nicht.
+  - REST-API (`POST /records`, `POST /books`): Ein ungültiger Barcode bzw. eine ungültige ISBN wird **verworfen, der Datensatz trotzdem gespeichert**. Die Antwort enthält dann `"warnings": ["Barcode „…“ ungültig (Prüfziffer/Länge) – nicht übernommen"]` (bei Büchern „ISBN „…“ …“). Ohne ungültigen Code bleibt die Antwort genau wie bisher (Vinyl2MP3). Nur das Web-Formular schickt `strict=1` und wird abgelehnt. Ein Buch ganz ohne Titel und nur mit ungültiger ISBN ergibt weiterhin `400`.
+  - Gespeichert werden der eigentliche Code und das UPC-A/EAN-13-Paar. Die GTIN-14-Schreibweise und der Code mit 2-/5-stelligem Zusatz werden nicht mehr gespeichert. Der normale Scanner findet die Platte trotzdem auch mit Zusatzcode oder GTIN-14.
+- **Dublettenvergleich nur mit gültigen Codes.** `find_record_by_ids` ignoriert ungültige Codes auf beiden Seiten. Zwei Platten mit demselben Label-Code sind keine Dublette, ein gleicher gültiger EAN weiterhin schon.
+- **Codes wandern nicht mehr still von Medium zu Medium.** `add_item_code` hängt einen Code, der schon an einem anderen Tonträger/Buch hängt, nicht mehr um (`CodeConflict`). Beim Speichern eines Scans bleibt er beim bisherigen Medium (gleicher EAN auf mehreren Pressungen). Beim Bearbeiten einer bestimmten Platte gibt es eine Meldung (`409`). Unverändert: Wird ein Exemplar gelöscht, wandern seine Codes auf das nächste Exemplar.
+- **Rückfrage nennt den Grund:** „gleicher Barcode 4 006381 333931“, „gleiche Discogs-ID …“, „gleiche MusicBrainz-ID …“, „gleicher Interpret/Album/Jahr“ bzw. „gleiche ISBN …“. Er erscheint im Dialog im Formular, in der Liste und Meldung beim Platten-Scan und als `reason` in der 409-Antwort der API.
+- **Neu: Verwaltung › Sammlung › „Barcodes prüfen“.** Die Seite zeigt alle Codes an Tonträgern und Büchern, die keine gültigen Barcodes sind, mit Medium, Art und Herkunft. **An Büchern gelten ISBN-10 und ISBN-13 mit gültiger ISBN-Prüfziffer immer als gültig** (auch mit Bindestrichen oder „X“) und werden nie entfernt. Sie ändert nichts, bis man „Ungültige Codes entfernen“ drückt und bestätigt. Vorher steht der Hinweis „Backup machen“, zusätzlich legt DaLiegt’s automatisch eine Sicherung der Datenbank an (`vor-barcodes-pruefen`). Entfernt werden nur die angehakten Einträge, und nur wenn sie wirklich ungültig sind. Das wird im Änderungsprotokoll festgehalten.
+- Tests: `tests/test_v0371.py`. Testdaten in `test_v0342.py` mit falscher Prüfziffer korrigiert.
+
 ## v0.37.0 – 2026-12-12
 
 - **Bilderkennung wahlweise mit Google Gemini (kostenlose Stufe).** Unter Verwaltung › Info-Provider › Bilderkennung gibt es die Auswahl **Anthropic Claude** oder **Google Gemini**. Gilt für „Per Foto erkennen“ (Tonträger) und die Bauteil-Erkennung. Gemini nutzt einen API-Schlüssel aus Google AI Studio (aistudio.google.com › Get API key) – derselbe, den die Gemini-Integration in Home Assistant verwendet. Hinweis auf der Seite: In der kostenlosen Stufe darf Google die gesendeten Daten zur Verbesserung seiner Modelle verwenden.

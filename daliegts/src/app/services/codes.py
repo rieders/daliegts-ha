@@ -143,6 +143,13 @@ def resolve(db: Session, raw: str) -> Resolved:
     ic = db.scalar(select(ItemCode).where(ItemCode.code == key))
     if ic:
         return Resolved("item", ic.item_id, key, raw)
+    if key.isdigit() and len(key) in (11, 12, 13, 14, 15, 17, 18):  # v0.37.1: Platten speichern nur EAN/UPC ohne Zusatzcode
+        from .gtin import storage_forms
+
+        forms = [f for f in storage_forms(key) if f != key]
+        ic = db.scalar(select(ItemCode).where(ItemCode.code.in_(forms)).order_by(ItemCode.id)) if forms else None
+        if ic:
+            return Resolved("item", ic.item_id, ic.code, raw)
     digits = re.sub(r"[^0-9Xx]", "", raw)
     if len(digits) == 10:  # ISBN-10 gescannt/getippt -> als ISBN-13 gespeichertes Buch finden
         from .collection import normalize_isbn
@@ -210,12 +217,24 @@ def add_item_code(db: Session, item_id: int, raw: str, kind: str = "barcode", so
     key = normalize(raw)
     existing = db.scalar(select(ItemCode).where(ItemCode.code == key))
     if existing:
+        if existing.item_id != item_id and _is_medium(db, existing.item_id) and _is_medium(db, item_id):
+            # v0.37.1: nie still von Tonträger/Buch zu Tonträger/Buch umhängen (früher wanderten Pseudo-Codes wie
+            # Label-Codes von Platte zu Platte). Beim Löschen eines Exemplars hängt _hand_over_codes direkt um.
+            raise CodeConflict(f"Der Code {key} gehört schon zu {describe_owner(db, Resolved('item', existing.item_id, key, raw))}"
+                               " und wird nicht umgehängt.")
         existing.item_id = item_id
         return existing
     c = ItemCode(item_id=item_id, code=key, kind=kind, source=source)
     db.add(c)
     db.flush()
     return c
+
+
+MEDIA_KINDS = ("tontraeger", "buch")
+
+
+def _is_medium(db: Session, item_id: int | None) -> bool:
+    return bool(item_id) and db.scalar(select(Item.kind).where(Item.id == item_id)) in MEDIA_KINDS
 
 
 class CodeConflict(ValueError):

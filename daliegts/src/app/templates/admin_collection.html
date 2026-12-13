@@ -61,4 +61,9 @@
   {% if can_edit %}<div class="row"><button class="btn primary">Speichern</button><button class="btn" formaction="/admin/sammlung/test">Verbindung testen</button></div>
   {% else %}<p class="small muted">Zum Ändern den Admin-Modus einschalten.</p>{% endif %}
 </form>
+<div class="card">
+  <h2 class="mt0">🔎 Barcodes prüfen</h2>
+  <p class="small muted mt0">Zeigt Codes an Tonträgern und Büchern, die keine gültigen Barcodes sind (z. B. Label-Codes oder Matrix-Nummern aus früheren Discogs-Suchen) – sie können falsche Dubletten-Meldungen auslösen.</p>
+  <a class="btn" href="/admin/sammlung/barcodes">Barcodes prüfen</a>
+</div>
 {% endblock %}

@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Barcodes prüfen{% endblock %}
+{% block content %}
+<div class="breadcrumb"><a href="/admin">Verwaltung</a> / <a href="/admin/sammlung">Sammlung</a></div>
+<h1>Barcodes prüfen</h1>
+<p class="muted">Als Barcode gelten nur <b>EAN-8, UPC-A und EAN-13 mit richtiger Prüfziffer</b>. Die folgenden Codes an Tonträgern und Büchern sind keine gültigen Barcodes – meist Label-Codes („LC 0192“), Matrix-Nummern oder kurze Ziffernfolgen, die frühere Versionen aus der Discogs-Suche übernommen haben. Seit v0.37.1 werden sie für die Dublettenprüfung nicht mehr benutzt; entfernen räumt sie auch aus der Artikelansicht und dem Scanner.</p>
+<p class="small muted">Diese Seite ändert nichts, bis du unten auf „Ungültige Codes entfernen“ drückst und bestätigst.</p>
+{% if bad %}
+<form method="post" action="/admin/sammlung/barcodes" x-data="{all: true}">
+  <p class="note">⚠ <b>Vorher ein Backup machen</b> (<a href="/admin/backup">Verwaltung › Backup</a>, bei der Home-Assistant-App zusätzlich ein HA-Backup). {{ APP_NAME }} legt vor dem Entfernen außerdem selbst eine Sicherung der Datenbank an.</p>
+  <div class="table-wrap"><table>
+    <tr><th><input type="checkbox" x-model="all" @change="$root.querySelectorAll('input[name=code_id]').forEach((c) => c.checked = all)" title="alle / keine"></th>
+      <th>Code</th><th>Medium</th><th>Art</th><th>Herkunft</th></tr>
+    {% for c in bad %}<tr>
+      <td><input type="checkbox" name="code_id" value="{{ c.id }}" checked></td>
+      <td><code>{{ c.code }}</code></td>
+      <td>{{ '💿' if c.medium == 'tontraeger' else '📖' }} <a href="{{ c.url }}">{{ c.name }}</a></td>
+      <td class="small">{{ c.kind }}</td><td class="small">{{ c.source }}</td>
+    </tr>{% endfor %}
+  </table></div>
+  <p class="small muted">{{ bad|length }} ungültige Code{{ '' if bad|length == 1 else 's' }} an {{ bad|map(attribute='item_id')|unique|list|length }} Medien.</p>
+  {% if me.can('items', 4) %}
+  <button class="btn warn" data-confirm="Die ausgewählten ungültigen Codes endgültig entfernen? Hast du ein Backup gemacht? (Eine Sicherung der Datenbank wird vorher zusätzlich angelegt.)">Ungültige Codes entfernen</button>
+  {% else %}<p class="note">Zum Entfernen den Admin-Modus einschalten (Recht „Artikel: löschen“).</p>{% endif %}
+</form>
+{% else %}
+<p class="muted">Keine ungültigen Codes gefunden. 🎉</p>
+{% endif %}
+{% endblock %}

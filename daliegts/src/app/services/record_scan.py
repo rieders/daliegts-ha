@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 
 from ..models import GRADES, MEDIA_MEDIUMS, MediaRecord
 from . import collection as col
+from . import gtin
 from .items import image_url
 from .providers import ProviderError
 from .providers.music import CAA_BASE, Discogs, MusicBrainz
@@ -64,19 +65,16 @@ def search_variants(raw: str | None) -> list[str]:
 
 
 def storage_codes(raw: str | None) -> list[str]:
-    """Codes, die am Artikel gespeichert werden: wie gescannt plus UPC-A/EAN-13-Paar des eigentlichen Codes
-    (ohne Zusatzcode, ohne GTIN-14-Füllnullen) – der normale Scanner findet die Platte dann mit jeder Schreibweise."""
+    """Codes, die am Artikel gespeichert und für die Dublettenprüfung verglichen werden (v0.37.1): nur gültige
+    EAN-8/UPC-A/EAN-13 mit Prüfziffer, UPC-A und EAN-13 als Paar (Zusatzcode und GTIN-14-Füllnullen ab) – der normale
+    Scanner findet die Platte mit jeder Schreibweise. Label-Codes, Matrix-Nummern oder verstümmelte Codes -> []."""
     d = clean_code(raw)
-    if not d.isdigit():
-        return []
-    core = d[:ADDON_CORE[len(d)]] if len(d) in ADDON_CORE else d
-    out = [d]
-    if 11 <= len(core) <= 14:
-        g = core.zfill(14)
-        out += col.barcode_variants(g[1:]) if g[0] == "0" else [core]
-    else:
-        out += col.barcode_variants(core)
-    return list(dict.fromkeys(out))
+    return gtin.storage_forms(d) if d.isdigit() else []
+
+
+def valid_barcode(raw: str | None) -> bool:
+    """Gescannter/gelesener Code ergibt mindestens einen gültigen Barcode (Prüfziffer stimmt)."""
+    return bool(storage_codes(raw))
 
 
 barcode_variants = col.barcode_variants

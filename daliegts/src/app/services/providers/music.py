@@ -19,6 +19,7 @@ from email.utils import parsedate_to_datetime
 
 import httpx
 
+from .. import gtin
 from . import ProviderError
 
 _sleep = asyncio.sleep  # Tests ersetzen das, um nicht wirklich zu warten
@@ -214,7 +215,7 @@ class MusicBrainz(_Client):
         return RecordHit("musicbrainz", rel.get("id", ""), artist=credit_name(rel.get("artist-credit")), album=rel.get("title") or "",
                          year=_year(rel.get("date")), country=rel.get("country") or "", label=((li0 or {}).get("label") or {}).get("name") or "",
                          catalog_no=(li0 or {}).get("catalog-number") or "", format=fmt, medium=medium_from_format(fmt, tracks),
-                         barcode=rel.get("barcode") or "", musicbrainz_id=rel.get("id", ""),
+                         barcode=gtin.clean(rel.get("barcode")), musicbrainz_id=rel.get("id", ""),
                          url=f"https://musicbrainz.org/release/{rel.get('id', '')}")
 
     @staticmethod
@@ -358,7 +359,8 @@ class Discogs(_Client):
             fmts = r.get("format") or []
             out.append(RecordHit("discogs", str(r.get("id") or ""), artist=clean_artist(a), album=t.strip() or title, year=_year(r.get("year")),
                                  country=r.get("country") or "", label=(r.get("label") or [""])[0], catalog_no=r.get("catno") or "",
-                                 format=", ".join(fmts), medium=medium_from_format(" ".join(fmts)), barcode=(r.get("barcode") or [""])[0],
+                                 format=", ".join(fmts), medium=medium_from_format(" ".join(fmts)),
+                                 barcode=gtin.first_valid(r.get("barcode") or []),  # Liste = alle Kennungen (Matrix, LC …)
                                  genre=", ".join((r.get("style") or r.get("genre") or [])[:2]), discogs_id=str(r.get("id") or ""),
                                  thumb=r.get("thumb") or "", cover_front=r.get("cover_image") or "",
                                  url=f"https://www.discogs.com/release/{r.get('id')}"))
@@ -390,10 +392,10 @@ class Discogs(_Client):
         primary = next((i for i in imgs if i.get("type") == "primary"), imgs[0] if imgs else {})
         secondary = next((i for i in imgs if i is not primary), {})
         labels = r.get("labels") or [{}]
-        barcode = next((i.get("value") for i in r.get("identifiers") or [] if (i.get("type") or "").lower() == "barcode"), "")
+        barcode = gtin.first_valid([i.get("value") for i in r.get("identifiers") or [] if (i.get("type") or "").lower() == "barcode"])
         return RecordHit("discogs", str(r.get("id")), artist=artist, album=r.get("title") or "", year=_year(r.get("year") or r.get("released")),
                          country=r.get("country") or "", label=clean_artist(labels[0].get("name") or ""), catalog_no=labels[0].get("catno") or "",
-                         format=fmt, medium=medium_from_format(fmt, len(tracks)), barcode=re.sub(r"[^0-9]", "", barcode or ""),
+                         format=fmt, medium=medium_from_format(fmt, len(tracks)), barcode=barcode,
                          genre=", ".join((r.get("styles") or r.get("genres") or [])[:2]), discogs_id=str(r.get("id")),
                          thumb=primary.get("uri150") or "", cover_front=primary.get("uri") or "", cover_back=secondary.get("uri") or "",
                          tracks=tracks, url=r.get("uri") or f"https://www.discogs.com/release/{r.get('id')}")

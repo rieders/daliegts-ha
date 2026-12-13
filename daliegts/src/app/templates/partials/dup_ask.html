@@ -12,6 +12,7 @@
         <a :href="dup.existing.url" x-text="dupLabel(dup.existing, {{ 'true' if records else 'false' }})"></a>
         <span class="small muted" x-show="dup.existing.location" x-text="'· ' + dup.existing.location"></span>
         <span class="small muted" x-show="dup.copies > 1" x-text="'· schon ' + dup.copies + ' Exemplare'"></span>
+        <div class="small dup-reason" x-show="dup.reason" x-text="'Grund: ' + dup.reason"></div>
         <p class="mt0" style="margin-top: 4px">Nochmal hinzufügen? Das legt ein zweites, eigenständiges Exemplar an (eigener Artikel, eigener Lagerort).</p>
         <div class="row">
           <button type="button" class="btn primary" :disabled="saving" @click="addAgain()">Nochmal hinzufügen</button>

@@ -138,8 +138,8 @@ def normalize_read(d: dict) -> dict:
     fields["year"] = year if year and 1890 <= year <= 2100 else None
     bc = rscan.clean_code(_s(d.get("barcode"), 40))
     notes = []
-    if bc and not rscan.is_barcode(bc):
-        notes.append(f"Barcode „{bc}“ unvollständig gelesen – nicht verwendet.")
+    if bc and not rscan.valid_barcode(bc):  # v0.37.1: Länge und Prüfziffer müssen stimmen
+        notes.append(f"Barcode „{bc}“ unvollständig gelesen oder Prüfziffer falsch – nicht verwendet.")
         bc = ""
     fields["barcode"] = bc
     fields["medium"] = map_medium(d.get("medium"))
@@ -237,7 +237,7 @@ async def _mb(conf: dict, client, notes: list[str], **q) -> list[dict]:
 async def find_hits(conf: dict, client, f: dict, notes: list[str]) -> tuple[str, list[dict]]:
     """Reihenfolge a→b→c; Rückgabe (verwendeter Schritt, Treffer). Schritt „none“, wenn nichts gefunden wurde."""
     bc = f.get("barcode") or ""
-    if bc and rscan.is_barcode(bc):  # a) wie Platten scannen: alle Schreibweisen, Discogs zuerst
+    if bc and rscan.valid_barcode(bc):  # a) wie Platten scannen: alle Schreibweisen, Discogs zuerst
         hits, n = await rscan.search(conf, client, barcode=bc)
         notes += n
         if hits:

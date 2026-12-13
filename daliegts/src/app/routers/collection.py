@@ -4,6 +4,8 @@ Gespeichert wird über die API (/api/v1/collection/…), damit Handy-Seite, Form
 """
 from __future__ import annotations
 
+import re
+
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -11,7 +13,7 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..models import BOOK_BINDINGS, COVER_ROLES, GRADES, MEDIA_MEDIUMS, BookRecord, MediaRecord, StockLot
 from ..security import get_setting, require, set_setting
-from ..services import audit
+from ..services import audit, gtin
 from ..services import collection as col
 from ..services import collection_market as market
 from ..services.locations import TreeCache
@@ -102,6 +104,8 @@ def record_new(request: Request, barcode: str = "", ort: str = "", foto: str = "
     from ..services import vision
 
     conf = cfg.load(db)
+    forms = gtin.storage_forms(barcode) if re.fullmatch(r"[0-9 \-]+", barcode.strip()) else []
+    barcode = forms[0] if forms else barcode  # v0.37.1: Code mit Zusatz/GTIN-14 -> eigentlicher EAN/UPC
     return render(request, "record_form.html", {"rec": None, "data": {"barcode": barcode, "medium": "LP", "tracks": []}, "preset_location": ort,
                                                 "MEDIA_MEDIUMS": MEDIA_MEDIUMS, "GRADES": GRADES, "COVER_ROLES": COVER_ROLES,
                                                 "has_discogs_token": bool(conf.get("discogs_token")), "covers": {},
@@ -138,7 +142,8 @@ def record_detail(record_id: int, request: Request, db: Session = Depends(get_db
 def record_edit(record_id: int, request: Request, db: Session = Depends(get_db), ctx=Depends(require("items", 2))):
     rec = _record(db, record_id)
     data = col.record_json(db, rec, TreeCache(db))
-    data["barcode"] = (rec.item.codes[0].code if rec.item.codes else "")  # nur eigene, nicht die vom Original
+    # nur eigene, nicht die vom Original; nur gültige (v0.37.1) – alte Pseudo-Codes räumt „Barcodes prüfen“ auf
+    data["barcode"] = next((c.code for c in rec.item.codes if gtin.is_valid(c.code)), "")
     loc = col.location_of(rec.item)
     return render(request, "record_form.html", {"rec": rec, "data": data, "preset_location": loc.code if loc else "",
                                                 "MEDIA_MEDIUMS": MEDIA_MEDIUMS, "GRADES": GRADES, "COVER_ROLES": COVER_ROLES,
@@ -308,6 +313,29 @@ async def settings_save(request: Request, db: Session = Depends(get_db), ctx=Dep
     db.commit()
     flash(request, "Gespeichert.")
     return redirect("/admin/sammlung")
+
+
+@router.get("/admin/sammlung/barcodes")
+def barcodes_page(request: Request, db: Session = Depends(get_db), ctx=Depends(require("system", 1))):
+    """Barcodes prüfen (v0.37.1): Vorschau der ungültigen Codes an Tonträgern/Büchern – ändert nichts."""
+    return render(request, "admin_collection_barcodes.html", {"bad": col.invalid_media_codes(db)})
+
+
+@router.post("/admin/sammlung/barcodes")
+async def barcodes_remove(request: Request, db: Session = Depends(get_db), ctx=Depends(require("items", 4))):
+    """Ausgewählte ungültige Codes entfernen – erst nach Bestätigung im Browser; vorher wird die Datenbank gesichert."""
+    from ..services.backup import backup_database
+
+    f = await request.form()
+    ids = [int(v) for v in f.getlist("code_id") if str(v).isdigit()]
+    if not ids:
+        flash(request, "Nichts ausgewählt.", "err")
+        return redirect("/admin/sammlung/barcodes")
+    backup = backup_database(label="vor-barcodes-pruefen")
+    n = col.remove_invalid_media_codes(db, ids, ctx.user_id)
+    db.commit()
+    flash(request, f"{n} ungültige Codes entfernt. Sicherung vorher: {backup.name}")
+    return redirect("/admin/sammlung/barcodes")
 
 
 @router.post("/admin/sammlung/test")

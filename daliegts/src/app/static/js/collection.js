@@ -439,6 +439,7 @@ function recordForm(cfg) {
       const fd = new FormData(this.$refs.form);
       if (this.id) fd.set("id", this.id);
       else fd.set("duplicate", duplicate || "ask");  // Bearbeiten (mit id): keine Rückfrage
+      fd.set("strict", "1");  // v0.37.1: ungültiger Barcode -> Fehlermeldung zum Korrigieren (die API verwirft ihn nur)
       fd.set("digitized", this.d.digitized ? "1" : "0");
       if (!this.d.digitized) fd.set("digitized_path", "");
       fd.set("tracks", JSON.stringify(this.d.tracks.filter((t) => (t.title || "").trim())));
@@ -520,7 +521,8 @@ function bookForm(cfg) {
         if (r.book) this.fill(r.book);
         else this.notes.unshift("Zu dieser ISBN nichts gefunden – bitte von Hand eintragen.");
         if (r.book && this.serial) {
-          if (this.existing) this.dup = { status: "duplicate", existing: this.existing, serial: true };  // nicht still speichern
+          if (this.existing) this.dup = { status: "duplicate", existing: this.existing, serial: true,
+            reason: "gleiche ISBN " + (this.existing.isbn13 || isbn) };  // nicht still speichern
           else await this.save();
         }
       } catch (e) { this.notes = [e.message]; }
@@ -562,6 +564,7 @@ function bookForm(cfg) {
       const fd = new FormData(this.$refs.form);
       if (this.id) fd.set("id", this.id);
       else fd.set("duplicate", duplicate || "ask");
+      fd.set("strict", "1");  // v0.37.1: ungültige ISBN -> Fehlermeldung (die API verwirft sie nur)
       fd.set("signed", this.d.signed ? "1" : "0");
       fd.set("read", this.d.read ? "1" : "0");
       for (const role of ["front", "back"]) if (this.urls[role] && !this.files[role]) fd.set("cover_" + role + "_url", this.urls[role]);
@@ -670,8 +673,9 @@ function recordScan(cfg) {
           toast("💿 Gespeichert: " + [r.record.artist, r.record.album].filter(Boolean).join(" – "));
           notes.forEach((n) => toast(n, 4000));
         } else if (r.status === "duplicate") {
-          this.done.unshift({ ...r.record, status: "dup", body: { ...body, scanned: barcode } });
-          toast("⚠ Schon in der Sammlung: " + [r.record.artist, r.record.album].filter(Boolean).join(" – "), 4000);
+          this.done.unshift({ ...r.record, status: "dup", reason: r.reason || "", body: { ...body, scanned: barcode } });
+          toast("⚠ Schon in der Sammlung: " + [r.record.artist, r.record.album].filter(Boolean).join(" – ")
+            + (r.reason ? " (" + r.reason + ")" : ""), 5000);
         } else if (r.status === "choose") {
           this.pending.unshift({ ...base, kind: "choose", hits: r.hits, notes });
         } else {
