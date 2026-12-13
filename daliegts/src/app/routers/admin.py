@@ -135,12 +135,13 @@ def settings_page(request: Request, db: Session = Depends(get_db), ctx=Depends(r
         "regex": json.dumps(get_setting(db, "scan_regex_mappings", []), ensure_ascii=False, indent=1),
         "web": json.dumps(get_setting(db, "web_search_urls", []), ensure_ascii=False, indent=1),
         "base_url": settings.base_url, "data_dir": settings.data_dir,
+        "cam_autostart": get_setting(db, "scan_camera_autostart", True),
     })
 
 
 @router.post("/admin/einstellungen")
 def settings_save(request: Request, guest: bool = Form(False), pin: bool = Form(False), regex: str = Form("[]"), web: str = Form("[]"),
-                  db: Session = Depends(get_db), ctx=Depends(require("system", 2))):
+                  cam_autostart: bool = Form(False), db: Session = Depends(get_db), ctx=Depends(require("system", 2))):
     try:
         set_setting(db, "scan_regex_mappings", json.loads(regex or "[]"))
         set_setting(db, "web_search_urls", json.loads(web or "[]"))
@@ -149,6 +150,7 @@ def settings_save(request: Request, guest: bool = Form(False), pin: bool = Form(
         return redirect("/admin/einstellungen")
     set_setting(db, "guest_enabled", guest)
     set_setting(db, "pin_login_enabled", pin)
+    set_setting(db, "scan_camera_autostart", cam_autostart)  # v0.37.2
     audit.log(db, ctx.user_id, "update", "settings", None, "Einstellungen geändert")
     db.commit()
     flash(request, "Einstellungen gespeichert.")

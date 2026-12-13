@@ -26,7 +26,8 @@ function looksLikeIsbn(code) {
 
 // ------------------------------------------------------------------ Dubletten-Rückfrage (v0.35)
 // Neues Medium wird mit duplicate=ask gesendet; gibt es es schon, antwortet der Server 409 {status: "duplicate", existing}.
-function isDupConflict(e) { return e && e.status === 409 && e.data && e.data.status === "duplicate"; }
+// v0.37.2: auch „code_owner“ – Barcode/ISBN hängt an einem anderen Medium („Das ist eine andere LP“ -> umhängen?)
+function isDupConflict(e) { return e && e.status === 409 && e.data && ["duplicate", "code_owner"].includes(e.data.status); }
 function dupLabel(x, records) {
   if (!x) return "";
   if (records) {
@@ -388,8 +389,10 @@ function recordForm(cfg) {
     init() {
       if (!this.id && this.s.barcode) this.search();
       this.draftWatch();  // v0.36.2/v0.36.3: Fotos/Eingaben von eben (App neu geladen?) anbieten und laufend sichern
-      // Kamera nie im Hintergrund weiterlaufen lassen (Seitenwechsel, App verlassen, Bildschirm aus)
-      const off = () => { this.pcStop(); if (this.stopCamera) this.stopCamera(); };
+      // Kamera nie im Hintergrund weiterlaufen lassen (Seitenwechsel, App verlassen, Bildschirm aus). Die Barcode-Kamera
+      // startet beim Zurückkommen wieder, wenn sie lief (camWatch, v0.37.2); die Foto-Kamera erst auf Tippen.
+      if (this.camWatch) this.camWatch();
+      const off = () => this.pcStop();
       window.addEventListener("pagehide", off);
       document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") off(); });
     },
@@ -434,11 +437,12 @@ function recordForm(cfg) {
       const last = this.d.tracks[this.d.tracks.length - 1];
       this.d.tracks.push({ side: last ? last.side : "A", position: last ? (last.position || 0) + 1 : 1, title: "", artist: "", length_seconds: null });
     },
-    async save(duplicate) {
+    async save(duplicate, move) {
       this.saving = true;
       const fd = new FormData(this.$refs.form);
       if (this.id) fd.set("id", this.id);
       else fd.set("duplicate", duplicate || "ask");  // Bearbeiten (mit id): keine Rückfrage
+      if (move) fd.set("move_code", move);  // v0.37.2: Antwort auf „Barcode hängt an …“
       fd.set("strict", "1");  // v0.37.1: ungültiger Barcode -> Fehlermeldung zum Korrigieren (die API verwirft ihn nur)
       fd.set("digitized", this.d.digitized ? "1" : "0");
       if (!this.d.digitized) fd.set("digitized_path", "");
@@ -459,6 +463,8 @@ function recordForm(cfg) {
       }
     },
     addAgain() { return this.save("new"); },  // „Nochmal hinzufügen“: gleiche Eingaben, weiteres Exemplar
+    otherRecord() { return this.save("other"); },  // v0.37.2 „Das ist eine andere LP“: als neue Platte, Barcode-Frage folgt
+    moveCode(yes) { return this.save("other", yes ? "yes" : "no"); },
     async cancelDup() { await this.draftClear(); lwGo("/sammlung?art=tontraeger"); },
   };
 }
@@ -491,6 +497,8 @@ function bookForm(cfg) {
       this.$watch("autoSave", (v) => { try { localStorage.setItem("lw-book-autosave", v ? "1" : "0"); } catch (_) { /* egal */ } });
       if (!this.id && d.isbn13) this.lookup(d.isbn13);
       this.draftWatch();
+      this.camWatch();
+      if (!this.id && this.mode === "scan") this.camAutostart(cfg.camAutostart);  // ISBN-Serienscan (v0.37.2)
     },
     handle(code) {
       if (!looksLikeIsbn(code)) { toast("Kein ISBN-Barcode: " + code); return; }
@@ -521,7 +529,7 @@ function bookForm(cfg) {
         if (r.book) this.fill(r.book);
         else this.notes.unshift("Zu dieser ISBN nichts gefunden – bitte von Hand eintragen.");
         if (r.book && this.serial) {
-          if (this.existing) this.dup = { status: "duplicate", existing: this.existing, serial: true,
+          if (this.existing) this.dup = { status: "duplicate", existing: this.existing, serial: true, by: "barcode",
             reason: "gleiche ISBN " + (this.existing.isbn13 || isbn) };  // nicht still speichern
           else await this.save();
         }
@@ -558,12 +566,13 @@ function bookForm(cfg) {
       if (f) this.preview[role] = URL.createObjectURL(f);
     },
     imgBroken(role) { if (this.urls[role] && !this.files[role]) { delete this.preview[role]; delete this.urls[role]; } },
-    async save(duplicate) {
+    async save(duplicate, move) {
       if (!String(this.d.title || "").trim() && !this.d.isbn13) { toast("Titel oder ISBN fehlt."); return; }
       this.saving = true;
       const fd = new FormData(this.$refs.form);
       if (this.id) fd.set("id", this.id);
       else fd.set("duplicate", duplicate || "ask");
+      if (move) fd.set("move_code", move);  // v0.37.2
       fd.set("strict", "1");  // v0.37.1: ungültige ISBN -> Fehlermeldung (die API verwirft sie nur)
       fd.set("signed", this.d.signed ? "1" : "0");
       fd.set("read", this.d.read ? "1" : "0");
@@ -575,6 +584,7 @@ function bookForm(cfg) {
         const r = await api("/api/v1/collection/books", fd);
         await this.draftClear();
         if (this.id) { lwGo(r.book.url); return; } // Bearbeiten: zurück zur Detailseite; Neu: auf der Seite bleiben (Serien-Scan)
+        this.dup = null;
         this.saved.unshift({ title: r.book.title, url: r.book.url, created: r.created, location: r.book.location,
           copy: duplicate === "new" });
         toast((r.created ? "📖 Gespeichert: " : "📖 Aktualisiert: ") + r.book.title);
@@ -589,6 +599,8 @@ function bookForm(cfg) {
       }
     },
     addAgain() { this.dup = null; return this.save("new"); },
+    otherRecord() { return this.save("other"); },  // v0.37.2 „Das ist ein anderes Buch“
+    moveCode(yes) { return this.save("other", yes ? "yes" : "no"); },
     skipDup() { this.dup = null; this.resetBook(); this.mode = "scan"; toast("Übersprungen."); this.resume(); },
     async cancelDup() { await this.draftClear(); lwGo("/sammlung?art=buecher"); },
     resume() {  // Serie fortsetzen: angehaltene Scans abarbeiten
@@ -623,6 +635,9 @@ function recordScan(cfg) {
       try { this.done = JSON.parse(sessionStorage.getItem(RS_DONE) || "[]"); } catch (_) { this.done = []; }
       this.$watch("set", (v) => { try { localStorage.setItem(RS_SETTINGS, JSON.stringify(v)); } catch (_) { /* egal */ } });
       this.$watch("done", (v) => { try { sessionStorage.setItem(RS_DONE, JSON.stringify(v.slice(0, 300))); } catch (_) { /* egal */ } });
+      this.camWatch();
+      this.camAutostart(cfg.camAutostart);  // v0.37.2
+      if (cfg.code) this.enqueue({ code: cfg.code, other: !!cfg.other });  // „Falsche Platte?“ von der Detailseite (v0.37.2)
       this.focusScan();
     },
     focusScan() {
@@ -660,7 +675,7 @@ function recordScan(cfg) {
     },
     async run(body) {
       const barcode = body.scanned || (rsIsBarcode(body.code) ? rsClean(body.code) : "");
-      const base = { key: ++this.seq, label: this.label(body), barcode, notes: [], duplicate: body.duplicate || "" };
+      const base = { key: ++this.seq, label: this.label(body), barcode, notes: [], duplicate: body.duplicate || "", other: !!body.other };
       try {
         const r = await api("/api/v1/collection/records/scan", { ...this.set, ...body, scanned: barcode });
         const notes = r.notes || [];
@@ -673,9 +688,11 @@ function recordScan(cfg) {
           toast("💿 Gespeichert: " + [r.record.artist, r.record.album].filter(Boolean).join(" – "));
           notes.forEach((n) => toast(n, 4000));
         } else if (r.status === "duplicate") {
-          this.done.unshift({ ...r.record, status: "dup", reason: r.reason || "", body: { ...body, scanned: barcode } });
+          this.done.unshift({ ...r.record, status: "dup", reason: r.reason || "", by: r.by || "", body: { ...body, scanned: barcode } });
           toast("⚠ Schon in der Sammlung: " + [r.record.artist, r.record.album].filter(Boolean).join(" – ")
             + (r.reason ? " (" + r.reason + ")" : ""), 5000);
+        } else if (r.status === "move_code") {  // v0.37.2: Barcode hängt an einer anderen Platte – umhängen?
+          this.pending.unshift({ ...base, kind: "move", message: r.message, retry: r.retry || {}, notes });
         } else if (r.status === "choose") {
           this.pending.unshift({ ...base, kind: "choose", hits: r.hits, notes });
         } else {
@@ -690,13 +707,14 @@ function recordScan(cfg) {
     drop(p) { this.pending = this.pending.filter((x) => x !== p); this.focusScan(); },
     pick(p, h) {
       this.drop(p);
-      this.enqueue({ mbid: h.musicbrainz_id || "", discogs_id: h.discogs_id || "", scanned: p.barcode, duplicate: p.duplicate || "" });
+      this.enqueue({ mbid: h.musicbrainz_id || "", discogs_id: h.discogs_id || "", scanned: p.barcode, duplicate: p.duplicate || "",
+        other: !!p.other });
       if (this.$refs.scan) this.$refs.scan.focus();
     },
     retry(p) {
       if (!String(p.catno || p.artist || p.album || "").trim()) { toast("Katalognummer oder Interpret/Album eingeben."); return; }
       this.drop(p);
-      this.enqueue({ catno: p.catno, artist: p.artist, album: p.album, scanned: p.barcode, duplicate: p.duplicate || "" });
+      this.enqueue({ catno: p.catno, artist: p.artist, album: p.album, scanned: p.barcode, duplicate: p.duplicate || "", other: !!p.other });
       if (this.$refs.scan) this.$refs.scan.focus();
     },
     again(p) { this.drop(p); this.enqueue(p.body); },
@@ -707,6 +725,18 @@ function recordScan(cfg) {
         ? { mbid: r.musicbrainz_id || "", discogs_id: r.discogs_id || "", scanned: (r.body && r.body.scanned) || "" }
         : { ...(r.body || {}) };
       this.enqueue({ ...body, duplicate: "new" });
+    },
+    // „Das ist eine andere LP“ (v0.37.2): die vorhandene Platte trägt den Barcode fälschlich – Scan weiterführen, als gäbe
+    // es keine Dublette (Online-Suche, Trefferauswahl); beim Speichern kommt die Frage, ob der Barcode umgehängt wird.
+    otherLp(r) {
+      r.status = "dup-other";
+      const b = r.body || {};
+      this.enqueue({ code: b.code || "", scanned: b.scanned || "", catno: b.catno || "", artist: b.artist || "", album: b.album || "",
+        mbid: "", discogs_id: "", other: true });
+    },
+    moveAnswer(p, yes) {
+      this.drop(p);
+      this.enqueue({ ...p.retry, other: true, move_code: yes ? "yes" : "no" });
     },
     clearDone() { this.done = []; },
   };

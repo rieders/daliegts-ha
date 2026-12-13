@@ -39,13 +39,39 @@ function beep() {
 function cameraMixin() {
   return {
     camOn: false, camError: "", engine: "", stream: null, detector: null, torchAvailable: false, torch: false,
-    lastCode: "", lastTime: 0, busy: false,
+    lastCode: "", lastTime: 0, busy: false, camResume: false, camStarting: false,
     async toggleCamera() { this.camOn ? this.stopCamera() : this.startCamera(); },
+    // Autostart (v0.37.2): die reinen Scan-Seiten (Scanner, Buchen, Platten-Scan, ISBN-Serienscan) öffnen die Kamera
+    // gleich beim Laden – abschaltbar unter Verwaltung › Einstellungen. Scheitert es (Berechtigung, kein HTTPS),
+    // bleibt der Knopf „📷 Kamera starten“ mit Hinweis.
+    async camAutostart(enabled) {
+      if (enabled === false || this.camOn) return false;
+      const ok = await this.startCamera();
+      if (!ok && this.camError) this.camError += " – zum erneuten Versuch „📷 Kamera starten“ antippen.";
+      return ok;
+    },
+    // Hintergrund (v0.36.3) schaltet die Kamera ab; zurück in der App startet sie wieder, wenn sie vorher lief (v0.37.2).
+    // Seite verlassen: aus, ohne Neustart.
+    camWatch() {
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "hidden") {
+          if (this.camOn || this.camStarting) { this.camResume = true; this.stopCamera(); }
+        } else if (this.camResume) {
+          this.camResume = false;
+          this.startCamera();
+        }
+      });
+      window.addEventListener("pagehide", () => { this.camResume = false; this.stopCamera(); });
+    },
     async startCamera() {
       this.camError = "";
+      this.camStarting = true;
       try {
         this.stream = await lwOpenCamera({ width: { ideal: 1280 }, height: { ideal: 720 } });
-      } catch (e) { this.camError = e.message; return; }
+      } catch (e) { this.camError = e.message; return false; } finally { this.camStarting = false; }
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") {  // während des Startens weggewechselt
+        lwStopStream(this.stream); this.stream = null; this.camResume = true; return false;
+      }
       this.camOn = true;
       await this.$nextTick();
       const v = this.$refs.video;
@@ -62,6 +88,7 @@ function cameraMixin() {
       }
       if (!this.detector) { await loadZxing(); this.engine = "zxing"; }
       this.loop();
+      return true;
     },
     stopCamera() {
       this.camOn = false; this.torch = false;
@@ -131,7 +158,8 @@ function scanApp(cfg) {
       if (cfg.furniture) { this.mode = "zuordnen"; api(`/api/v1/locations/${cfg.furniture}`, undefined, "GET").then((l) => this.loadFurniture(l)); }
       // Hardware-Scanner (Tastatur-Emulation) landen im Eingabefeld
       this.$nextTick(() => this.$refs.manualInput && this.$refs.manualInput.focus());
-      window.addEventListener("pagehide", () => this.stopCamera());
+      this.camWatch();
+      this.camAutostart(cfg.camAutostart);  // v0.37.2
       // Handscanner, während der Cursor nicht im Eingabefeld steht
       window.addEventListener("lw:scan", (e) => { e.preventDefault(); beep(); this.handle(e.detail.code, true); });
     },

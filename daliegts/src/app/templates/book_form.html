@@ -9,7 +9,7 @@
 <div class="breadcrumb"><a href="/sammlung?art=buecher">Sammlung</a>{% if book %} › <a href="/sammlung/buecher/{{ book.id }}">{{ book.title }}</a>{% endif %}</div>
 <h1>{{ 'Buch bearbeiten' if book else 'Bücher erfassen' }}</h1>
 
-<div x-data='bookForm({{ {"data": data, "id": book.id if book else none, "covers": covers}|tojson }})' x-init="init()">
+<div x-data='bookForm({{ {"data": data, "id": book.id if book else none, "covers": covers, "camAutostart": cam_autostart|default(false)}|tojson }})' x-init="init()">
   {{ draft_banner() }}
   {% if not book %}
   <div class="pill-group" style="margin-bottom: var(--gap)">

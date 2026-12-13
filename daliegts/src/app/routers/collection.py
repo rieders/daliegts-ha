@@ -114,10 +114,16 @@ def record_new(request: Request, barcode: str = "", ort: str = "", foto: str = "
 
 
 @router.get("/sammlung/tontraeger/scannen")
-def records_scan_page(request: Request, ort: str = "", db: Session = Depends(get_db), ctx=Depends(require("items", 3))):
-    """Platten scannen: Barcodes nacheinander (Handykamera oder USB-Handscanner), Lagerort/Medium/Zustand für die Serie."""
+def records_scan_page(request: Request, ort: str = "", code: str = "", andere: bool = False, db: Session = Depends(get_db),
+                      ctx=Depends(require("items", 3))):
+    """Platten scannen: Barcodes nacheinander (Handykamera oder USB-Handscanner), Lagerort/Medium/Zustand für die Serie.
+    code + andere=1 (v0.37.2, „Falsche Platte?“ auf der Detailseite): diesen Barcode gleich als „andere LP“ nachschlagen."""
+    from .scan import cam_autostart
+
     return render(request, "record_scan.html", {"preset_location": ort, "MEDIA_MEDIUMS": MEDIA_MEDIUMS, "GRADES": GRADES,
-                                                "has_discogs_token": bool(cfg.load(db).get("discogs_token"))})
+                                                "has_discogs_token": bool(cfg.load(db).get("discogs_token")),
+                                                "cam_autostart": cam_autostart(db),
+                                                "start_code": code.strip()[:40], "start_other": bool(andere and code.strip())})
 
 
 @router.get("/sammlung/tontraeger/{record_id}")
@@ -131,7 +137,9 @@ def record_detail(record_id: int, request: Request, db: Session = Depends(get_db
     from ..services.wled import resolve_targets
 
     inherited, original = col.inherited_barcodes(db, rec)
+    other_lp_code = next((c.code for c in rec.item.codes if gtin.is_valid(c.code)), "")  # v0.37.2 „Falsche Platte?“
     return render(request, "record_detail.html", {"rec": rec, "item": rec.item, "sides": sides, "covers": col.covers_of(db, rec.item_id),
+                                                  "other_lp_code": other_lp_code,
                                                   "copies": _copies(db, rec, tc), "inherited_codes": inherited, "original": original,
                                                   "loc": loc, "loc_path": tc.path(loc.id) if loc else "", "GRADES": GRADES, "COVER_ROLES": COVER_ROLES,
                                                   "has_lights": bool(loc and resolve_targets(db, loc)),
@@ -217,8 +225,11 @@ def _book(db: Session, book_id: int) -> BookRecord:
 
 @router.get("/sammlung/buecher/neu")
 def book_new(request: Request, isbn: str = "", ort: str = "", db: Session = Depends(get_db), ctx=Depends(require("items", 3))):
+    from .scan import cam_autostart
+
     return render(request, "book_form.html", {"book": None, "data": {"isbn13": col.normalize_isbn(isbn)[0] or "", "authors": []},
-                                              "preset_location": ort, "BOOK_BINDINGS": BOOK_BINDINGS, "covers": {}})
+                                              "preset_location": ort, "BOOK_BINDINGS": BOOK_BINDINGS, "covers": {},
+                                              "cam_autostart": cam_autostart(db)})
 
 
 @router.get("/sammlung/buecher/{book_id}")
@@ -318,7 +329,25 @@ async def settings_save(request: Request, db: Session = Depends(get_db), ctx=Dep
 @router.get("/admin/sammlung/barcodes")
 def barcodes_page(request: Request, db: Session = Depends(get_db), ctx=Depends(require("system", 1))):
     """Barcodes prüfen (v0.37.1): Vorschau der ungültigen Codes an Tonträgern/Büchern – ändert nichts."""
-    return render(request, "admin_collection_barcodes.html", {"bad": col.invalid_media_codes(db)})
+    from ..services import pressing_check as pc
+
+    return render(request, "admin_collection_barcodes.html", {
+        "bad": col.invalid_media_codes(db), "press": pc.evaluate(db), "to_fetch": len(pc.to_fetch(db)),
+        "running": pc.running_job()})
+
+
+@router.post("/admin/sammlung/barcodes/pressung/{code_id}/entfernen")
+def barcodes_remove_mismatch(code_id: int, request: Request, db: Session = Depends(get_db), ctx=Depends(require("items", 4))):
+    """Einen Barcode entfernen, der nicht zur Pressung passt (v0.37.2) – einzeln, nach Bestätigung im Browser."""
+    from ..services import pressing_check as pc
+
+    hit = pc.remove_code(db, code_id, ctx.user_id)
+    if hit is None:
+        flash(request, "Dieser Barcode steht nicht (mehr) in der Liste – nichts geändert.", "warn")
+    else:
+        db.commit()
+        flash(request, f"Barcode {hit['pretty']} von „{hit['name']}“ entfernt.")
+    return redirect("/admin/sammlung/barcodes#pressung")
 
 
 @router.post("/admin/sammlung/barcodes")

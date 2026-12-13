@@ -26,4 +26,68 @@
 {% else %}
 <p class="muted">Keine ungültigen Codes gefunden. 🎉</p>
 {% endif %}
+
+<div class="card" id="pressung" x-data='pressCheck({{ {"job": running, "todo": to_fetch}|tojson|forceescape }})' x-init="init()">
+  <h2 class="mt0">Barcode passt nicht zur Pressung</h2>
+  <p class="small muted mt0">Auch ein gültiger Barcode kann an der falschen Platte hängen – etwa durch einen Fehl-Scan oder das stille Umhängen früherer Versionen. Für Tonträger mit Discogs- oder MusicBrainz-ID vergleicht {{ APP_NAME }} die gespeicherten Barcodes mit denen der Pressung laut Discogs bzw. MusicBrainz. Geprüft wird nur dieser Online-Abgleich; die Ergebnisse bleiben 30 Tage gespeichert. Es wird nichts automatisch geändert.</p>
+  <div class="row">
+    <button type="button" class="btn" x-show="!job" @click="start(false)" :disabled="busy" x-text="todo ? 'Online abgleichen (' + todo + ' Pressungen)' : 'Online abgleichen'"></button>
+    <button type="button" class="btn ghost" x-show="!job" @click="start(true)" :disabled="busy" title="Auch schon abgeglichene Pressungen neu abrufen">Alles neu abrufen</button>
+    <template x-if="job && st">
+      <span class="grow"><progress :max="st.total || 1" :value="st.done" style="width: 220px; vertical-align: middle"></progress>
+        <span class="small" x-text="st.done + ' / ' + st.total + ' Pressungen' + (st.errors ? ' · ' + st.errors + ' Fehler' : '')"></span>
+        <button type="button" class="btn sm ghost" @click="cancel()" :disabled="st.cancel">Abbrechen</button></span>
+    </template>
+  </div>
+  <p class="small muted">Anfragelimits wie beim Platten-Scan: MusicBrainz höchstens 1 Anfrage pro Sekunde, Discogs mit Pausen (ohne Token langsamer).</p>
+  <p class="small muted">{{ press.checked }} Tonträger abgeglichen{% if press.pending %} · {{ press.pending }} noch nicht abgerufen{% endif %}{% if press.no_ids %} · {{ press.no_ids }} ohne Discogs-/MusicBrainz-ID (nicht prüfbar){% endif %}.</p>
+  {% if press.errors %}<details class="small"><summary>{{ press.errors|length }} Abruf{{ '' if press.errors|length == 1 else 'e' }} fehlgeschlagen (wird beim nächsten Abgleich neu versucht)</summary>
+    <ul>{% for e in press.errors[:30] %}<li>{{ e }}</li>{% endfor %}</ul></details>{% endif %}
+  {% set nob = press.findings|selectattr('kind', 'equalto', 'no_barcode')|list %}
+  {% set mis = press.findings|selectattr('kind', 'equalto', 'mismatch')|list %}
+  {% for title, rows, hint in [("Barcode nicht unter denen der Pressung", mis, "Der gespeicherte Barcode steht bei Discogs/MusicBrainz nicht an dieser Pressung."),
+                              ("Pressung hat laut Datenbank keinen Barcode", nob, "Discogs/MusicBrainz kennen für diese Pressung keinen Barcode (z. B. ältere oder Lizenz-Pressungen wie Amiga) – trotzdem hängt einer daran.")] %}
+  {% if rows %}
+  <h3>{{ title }} ({{ rows|length }})</h3>
+  <p class="small muted mt0">{{ hint }}</p>
+  <div class="table-wrap"><table>
+    <tr><th>Platte</th><th>Barcode</th><th>Barcodes der Pressung</th><th></th></tr>
+    {% for f in rows %}<tr>
+      <td>💿 <a href="{{ f.url }}">{{ f.name }}</a>{% if f.year %} <span class="small muted">({{ f.year }})</span>{% endif %}</td>
+      <td><code>{{ f.pretty }}</code></td>
+      <td class="small">{% for p in f.pressing %}{{ p.source }}: {{ p.barcodes|join(', ') if p.barcodes else 'keiner' }}{% if not loop.last %}<br>{% endif %}{% endfor %}</td>
+      <td>{% if me.can('items', 4) %}<form method="post" action="/admin/sammlung/barcodes/pressung/{{ f.code_id }}/entfernen">
+        <button class="btn sm warn" data-confirm="Barcode {{ f.pretty }} von „{{ f.name }}“ entfernen?">Barcode entfernen</button></form>{% endif %}</td>
+    </tr>{% endfor %}
+  </table></div>
+  {% endif %}
+  {% endfor %}
+  {% if press.checked and not press.findings %}<p class="muted">Alle abgeglichenen Barcodes passen zu ihrer Pressung. 🎉</p>{% endif %}
+  {% if press.findings and not me.can('items', 4) %}<p class="note">Zum Entfernen den Admin-Modus einschalten (Recht „Artikel: löschen“).</p>{% endif %}
+</div>
+<script>
+function pressCheck(cfg) {
+  return {
+    job: cfg.job, todo: cfg.todo, st: null, busy: false,
+    init() { if (this.job) this.poll(); },
+    async start(all) {
+      this.busy = true;
+      try {
+        const r = await api("/api/v1/collection/barcodes/abgleich" + (all ? "?alle=true" : ""), {});
+        if (!r.job) { toast(r.message || "Nichts abzurufen."); return; }
+        this.job = r.job; this.poll();
+      } catch (e) { toast("Fehler: " + e.message, 5000); } finally { this.busy = false; }
+    },
+    async poll() {
+      try { this.st = await api("/api/v1/collection/barcodes/abgleich/" + this.job, undefined, "GET"); } catch (e) { this.job = null; return; }
+      if (!this.st.finished) { setTimeout(() => this.poll(), 1500); return; }
+      toast(this.st.cancelled ? "Abgleich abgebrochen – bisher Abgerufenes ist gespeichert." : "Abgleich fertig.");
+      setTimeout(() => lwGo("/admin/sammlung/barcodes#pressung"), 800);
+    },
+    async cancel() {
+      try { await api("/api/v1/collection/barcodes/abgleich/" + this.job + "/abbrechen", {}); this.st.cancel = true; } catch (e) { toast("Fehler: " + e.message); }
+    },
+  };
+}
+</script>
 {% endblock %}

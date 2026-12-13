@@ -2,7 +2,7 @@
 {% block title %}Buchen{% endblock %}
 {% block head %}<script src="/static/js/scan.js?v={{ APP_VERSION }}" defer></script><script src="/static/js/book.js?v={{ APP_VERSION }}" defer></script>{% endblock %}
 {% block content %}
-<div x-data='bookApp({{ {"mode": modus, "canLed": me.can("wled_show")}|tojson }})' class="book">
+<div x-data='bookApp({{ {"mode": modus, "canLed": me.can("wled_show"), "camAutostart": cam_autostart}|tojson }})' class="book">
   <div class="row spread"><h1 class="mb0">Buchen</h1>
     <span class="small muted">Handscanner: einfach scannen · Handy: 📷 Kamera</span></div>
 

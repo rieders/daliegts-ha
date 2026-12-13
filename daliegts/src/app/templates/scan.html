@@ -2,7 +2,7 @@
 {% block title %}Scannen{% endblock %}
 {% block head %}<script src="/static/js/scan.js?v={{ APP_VERSION }}" defer></script>{% endblock %}
 {% block content %}
-<div x-data='scanApp({{ {'mode': modus, 'unknown': unbekannt, 'furniture': moebel, 'canStock': me.can('stock', 2), 'canInv': me.can('inventory', 2), 'canCreate': me.can('items', 3), 'canAlias': me.can('locations', 2), 'canLed': me.can('wled_show'), 'canShop': me.can('purchasing', 3)}|tojson }})'>
+<div x-data='scanApp({{ {'mode': modus, 'unknown': unbekannt, 'furniture': moebel, 'canStock': me.can('stock', 2), 'canInv': me.can('inventory', 2), 'canCreate': me.can('items', 3), 'canAlias': me.can('locations', 2), 'canLed': me.can('wled_show'), 'canShop': me.can('purchasing', 3), 'camAutostart': cam_autostart}|tojson }})'>
 
   <div class="modes">
     <template x-for="m in modes" :key="m.id">

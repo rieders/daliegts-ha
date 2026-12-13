@@ -243,6 +243,14 @@ class MusicBrainz(_Client):
         data = await self._get("/release", {"query": " AND ".join(parts), "limit": limit})
         return [self._hit(r) for r in data.get("releases") or []]
 
+    async def pressing_barcodes(self, mbid: str) -> list[str]:
+        """Gültige Barcodes der Pressung (v0.37.2, „Barcodes prüfen“). MusicBrainz hat höchstens einen; leer =
+        keiner eingetragen bzw. „kein Barcode“."""
+        if not re.fullmatch(r"[0-9a-f-]{36}", mbid or ""):
+            raise ProviderError("Ungültige MusicBrainz-ID.")
+        rel = await self._get(f"/release/{mbid}", {})
+        return [b for b in [gtin.clean(rel.get("barcode"))] if b]
+
     async def release(self, mbid: str) -> RecordHit:
         if not re.fullmatch(r"[0-9a-f-]{36}", mbid or ""):
             raise ProviderError("Ungültige MusicBrainz-ID.")
@@ -365,6 +373,16 @@ class Discogs(_Client):
                                  thumb=r.get("thumb") or "", cover_front=r.get("cover_image") or "",
                                  url=f"https://www.discogs.com/release/{r.get('id')}"))
         return out
+
+    async def pressing_barcodes(self, rid: str) -> list[str]:
+        """Alle gültigen Barcodes der Pressung (Kennungen vom Typ „Barcode“, v0.37.2, „Barcodes prüfen“). Kein Token nötig."""
+        if not str(rid).isdigit():
+            raise ProviderError("Ungültige Discogs-ID.")
+        r = await self._get(f"/releases/{rid}")
+        if not r:
+            raise ProviderError(f"Discogs: Release {rid} nicht gefunden.")
+        vals = [gtin.clean(i.get("value")) for i in r.get("identifiers") or [] if (i.get("type") or "").lower() == "barcode"]
+        return list(dict.fromkeys(v for v in vals if v))
 
     async def release(self, rid: str) -> RecordHit:
         if not str(rid).isdigit():

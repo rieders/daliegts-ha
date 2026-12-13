@@ -1,5 +1,26 @@
 # Changelog
 
+## v0.37.2 – 2026-12-13
+
+- **Neu: „Das ist eine andere LP“.** Fall aus der Praxis: Grönemeyer „Bochum“ (Amiga, ohne Barcode) trug fälschlich den EAN von „Led Zeppelin II“. Ein Scan von Led Zeppelin II meldete dann „Bochum ist schon vorhanden“.
+  - Bei einer **Dublette über den Barcode** hat die Rückfrage jetzt vier Knöpfe: „Vorhandenes öffnen“, „Nochmal hinzufügen (2. Exemplar)“, „Das ist eine andere LP“, „Abbrechen“. Gilt im Platten-Scan, im Tonträger-Formular und analog bei Büchern („Das ist ein anderes Buch“, auch im ISBN-Serienscan). Bei gleicher Discogs- oder MusicBrainz-ID bleibt es bei den bisherigen Knöpfen, dort ist es wirklich dieselbe Pressung.
+  - „Das ist eine andere LP“ führt den Scan weiter, als gäbe es keine Dublette: Online-Suche mit dem Barcode, Trefferauswahl wie gewohnt.
+  - Vor dem Speichern kommt die Frage „Barcode 0 75678 16422 4 hängt an »Bochum«. … zuordnen und bei »Bochum« entfernen?“ mit **„Ja, umhängen“** (vorausgewählt) und „Nein, nur hier ohne Barcode speichern“.
+  - „Ja“ hängt den Barcode um. Das ist der einzige Weg, auf dem das noch geht. Im Verlauf beider Platten steht „Barcode … umgehängt von … nach …“.
+  - DaLiegt’s merkt sich das Paar (in den Einstellungen, ohne Schema-Änderung). Dieser Barcode führt beim alten Medium nicht mehr zur Rückfrage.
+  - **Detailseite einer Platte:** Link „Falsche Platte? Barcode gehört zu einer anderen LP“. Er öffnet den Platten-Scan mit diesem Barcode gleich auf dem Weg „andere LP“, z. B. wenn der allgemeine Scanner zur falschen Platte gesprungen ist.
+  - API: `duplicate=other` und `move_code=yes|no` für `POST /records` und `POST /books`, `other`/`move_code` für `POST /records/scan`, Feld `by` in Dubletten-Antworten (siehe `docs/SAMMLUNG-API.md`).
+- **Neu in „Barcodes prüfen“: „Barcode passt nicht zur Pressung“.** Gültige, aber falsch zugeordnete Barcodes erkennt nur der Online-Abgleich:
+  - Für Platten mit Discogs- oder MusicBrainz-ID holt DaLiegt’s die Barcodes der Pressung (zwischengespeichert für 30 Tage, Anfragelimits wie im Platten-Scan, Fortschrittsanzeige, abbrechbar; „Alles neu abrufen“ holt auch Zwischengespeichertes neu).
+  - Markiert wird, wenn ein gespeicherter Barcode nicht unter den Barcodes der Pressung ist, und gesondert, wenn die Pressung laut Datenbank gar keinen Barcode hat. Ohne Online-Abgleich wird nichts behauptet (kein Raten über Hersteller-Präfixe).
+  - Je Treffer: Platte, Barcode, Barcodes laut Discogs/MusicBrainz und ein Knopf „Barcode entfernen“ mit Bestätigung. Nichts geschieht automatisch.
+- **Kamera startet auf den Scan-Seiten von selbst.** Neues Verhalten: Allgemeiner Scanner, Buchen, Platten-Scan und ISBN-Serienscan starten die Barcode-Kamera beim Öffnen. Im Tonträger-Formular und beim Bearbeiten bleibt sie auf Knopfdruck, ebenso alle „📷 Fotografieren“-Knöpfe.
+  - Schalter unter Verwaltung › Einstellungen: „Kamera auf Scan-Seiten automatisch starten“ (Standard: an).
+  - Scheitert der Start (Berechtigung verweigert, kein HTTPS), bleibt der Knopf „📷 Kamera starten“ mit Hinweis.
+  - Nach einem Treffer läuft die Kamera in den Serien-Scans weiter.
+  - Geht die App in den Hintergrund, schaltet sich die Kamera wie seit v0.36.3 ab. **Beim Zurückkehren startet sie wieder**, wenn sie vorher lief, überall, auch im Tonträger-Formular. Beim Verlassen der Seite bleibt sie aus.
+- Tests: `tests/test_v0372_andere_lp.py`, `tests/test_v0372_pressung.py`, `tests/test_v0372_kamera.py`.
+
 ## v0.37.1 – 2026-12-13
 
 - **Fehler behoben: falsche Dubletten-Meldung in der Sammlung.** Ein Scan (z. B. „Led Zeppelin – Led Zeppelin II“) wurde richtig erkannt, die Rückfrage meldete aber eine ganz andere Platte („Herbert Grönemeyer – Bochum“) als schon vorhanden. Ursache:

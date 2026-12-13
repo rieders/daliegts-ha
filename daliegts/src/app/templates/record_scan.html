@@ -5,7 +5,7 @@
 <div class="breadcrumb"><a href="/sammlung?art=tontraeger">Sammlung</a></div>
 <h1>Platten scannen</h1>
 
-<div x-data='recordScan({{ {"location": preset_location}|tojson }})'>
+<div x-data='recordScan({{ {"location": preset_location, "camAutostart": cam_autostart, "code": start_code, "other": start_other}|tojson }})'>
   <div class="card">
     <h2 class="mt0">Für diese Serie</h2>
     <div class="fields">
@@ -74,6 +74,16 @@
         </div>
       </template>
 
+      <template x-if="p.kind === 'move'">
+        <div>
+          <p style="margin: 4px 0" x-text="p.message"></p>
+          <div class="row">
+            <button type="button" class="btn primary" x-init="$nextTick(() => $el.focus())" @click="moveAnswer(p, true)">Ja, umhängen</button>
+            <button type="button" class="btn" @click="moveAnswer(p, false)">Nein, nur hier ohne Barcode speichern</button>
+          </div>
+        </div>
+      </template>
+
       <template x-if="p.kind === 'error'">
         <div class="row"><span class="small" style="color: var(--err)" x-text="p.message"></span><button type="button" class="btn sm" @click="again(p)">Nochmal</button></div>
       </template>
@@ -93,8 +103,9 @@
           <span class="grow"><b x-text="r.album || '–'"></b> <span class="muted" x-text="r.artist"></span><br>
             <span class="small muted" x-text="[r.medium, r.label, r.catalog_no, r.location].filter(Boolean).join(' · ')"></span>
             <template x-if="r.reason && r.status === 'dup'"><span><br><span class="small" x-text="'Grund: ' + r.reason"></span></span></template></span>
-          <span class="badge" :style="r.status === 'dup' && 'background: var(--warn); color: #000'" x-text="{dup: 'schon vorhanden', 'dup-added': 'schon vorhanden', copy: 'weiteres Exemplar'}[r.status] || 'neu'"></span>
+          <span class="badge" :style="r.status === 'dup' && 'background: var(--warn); color: #000'" x-text="{dup: 'schon vorhanden', 'dup-added': 'schon vorhanden', 'dup-other': 'andere LP', copy: 'weiteres Exemplar'}[r.status] || 'neu'"></span>
           <button type="button" class="btn sm" x-show="r.status === 'dup'" @click.prevent.stop="addAgain(r)" title="Diese Platte als weiteres, eigenständiges Exemplar anlegen (Lagerort/Zustand der Serie)">Nochmal hinzufügen</button>
+          <button type="button" class="btn sm" x-show="r.status === 'dup' && r.by === 'barcode'" @click.prevent.stop="otherLp(r)" title="Die vorhandene Platte trägt den Barcode fälschlich: online nachschlagen und die richtige Platte anlegen">Das ist eine andere LP</button>
         </a>
       </template>
     </div>

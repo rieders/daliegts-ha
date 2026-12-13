@@ -19,7 +19,7 @@ from ..models import BookRecord, Location, MediaRecord
 from ..security import check, require
 from ..services import collection as col
 from ..services import collection_market as market
-from ..services import cover_warp
+from ..services import cover_warp, gtin
 from ..services import record_scan as rscan
 from ..services.codes import CodeConflict, resolve
 from ..services.locations import TreeCache
@@ -36,16 +36,17 @@ def _dup_mode(value: str | None) -> str:
     """duplicate (v0.35): fehlt/„update“ = wie bisher (Dublette aktualisieren), „new“ = weiteres Exemplar,
     „ask“ = bei Dublette nichts speichern, sondern 409 mit dem vorhandenen Medium."""
     v = (value or "update").strip().lower()
-    if v not in ("update", "new", "ask"):
-        raise HTTPException(400, "duplicate muss „update“, „new“ oder „ask“ sein.")
+    if v not in ("update", "new", "ask", "other"):
+        raise HTTPException(400, "duplicate muss „update“, „new“, „ask“ oder „other“ sein.")
     return v
 
 
 def _dup_conflict(existing: dict, copies: int, name: str, reason: str = "") -> JSONResponse:
-    """reason (v0.37.1): warum es als Dublette gilt – „gleicher Barcode …“, „gleiche Discogs-ID …“ usw."""
+    """reason (v0.37.1): warum es als Dublette gilt – „gleicher Barcode …“, „gleiche Discogs-ID …“ usw.
+    by (v0.37.2): „barcode“ -> Rückfrage bietet „Das ist eine andere LP“ an; „id“ = wirklich dieselbe Pressung."""
     why = f" ({reason})" if reason else ""
     return JSONResponse(status_code=409, content={
-        "status": "duplicate", "existing": existing, "copies": copies, "reason": reason,
+        "status": "duplicate", "existing": existing, "copies": copies, "reason": reason, "by": col.dup_kind(reason),
         "detail": f"Dieses Medium gibt es schon in der Sammlung: {name}{why}. Nochmal hinzufügen?"})
 
 
@@ -155,11 +156,28 @@ class RecordScanIn(BaseModel):
     sleeve_condition: str = ""
     auto_save: bool = True
     duplicate: str = ""  # „new“ (v0.35): „Nochmal hinzufügen“ – Dublettenprüfung überspringen, weiteres Exemplar anlegen
+    other: bool = False  # v0.37.2 „Das ist eine andere LP“: Barcode-Dublette übergehen (gleiche Discogs-/MB-ID zählt weiter)
+    move_code: str = ""  # v0.37.2 Antwort auf „Barcode hängt an …“: „yes“ = umhängen, „no“ = hier ohne Barcode speichern
 
 
 def _scan_dup(db: Session, rec: MediaRecord, tc: TreeCache, reason: str) -> dict:
     msg = "Diese Platte ist schon in der Sammlung" + (f" ({reason})." if reason else ".")
-    return {"status": "duplicate", "record": rscan.record_summary(db, rec, tc), "message": msg, "reason": reason, "hits": [], "notes": []}
+    return {"status": "duplicate", "record": rscan.record_summary(db, rec, tc), "message": msg, "reason": reason,
+            "by": col.dup_kind(reason), "hits": [], "notes": []}
+
+
+def _move_question(holder: MediaRecord, codes, title: str) -> str:
+    shown = ", ".join(dict.fromkeys(gtin.pretty(c.code) for c in codes))
+    return f"Barcode {shown} hängt an »{col.record_name(holder)}«. {title} zuordnen und bei »{col.record_name(holder)}« entfernen?"
+
+
+def _finish_other(db: Session, rec: MediaRecord, holder: MediaRecord | None, codes, move: str, user_id) -> list[str]:
+    """Nach dem Speichern einer „anderen LP“: Barcode umhängen (yes) oder beim alten lassen (no); Paar merken."""
+    if holder is None or holder.id == rec.id:
+        return []
+    moved = col.move_record_codes(db, codes, holder, rec, user_id) if move == "yes" else []
+    col.remember_not_duplicate(db, "record", holder.id, rec.id, codes[0].code if codes else "")
+    return moved
 
 
 async def _scan_save(db: Session, ctx, body: RecordScanIn, client, tc: TreeCache) -> dict:
@@ -172,16 +190,28 @@ async def _scan_save(db: Session, ctx, body: RecordScanIn, client, tc: TreeCache
     except ProviderError as e:
         raise HTTPException(502, str(e)) from e
     again = body.duplicate == "new"
+    codes = [v for b in [*scanned, details.get("barcode") or ""] for v in rscan.storage_codes(b)]
     if not again:
-        dup, why = col.match_record_duplicate(db, {**details, "barcode": [v for b in [*scanned, details.get("barcode") or ""]
-                                                                         for v in rscan.storage_codes(b)]})
-        if dup is not None:
+        dup, why = col.match_record_duplicate(db, {**details, "barcode": codes})
+        if dup is not None and (not body.other or col.dup_kind(why) == "id"):  # andere LP: nur gleiche Pressung zählt
             return {**_scan_dup(db, dup, tc, why), "notes": notes}
+    holder, held = col.code_holder(db, codes) if body.other and not again else (None, [])
+    if holder is not None and body.move_code not in ("yes", "no"):  # erst fragen, nichts speichern
+        title = " – ".join(p for p in (details.get("artist"), details.get("album")) if p) or "Dieser Platte"
+        return {"status": "move_code", "holder": rscan.record_summary(db, holder, tc), "codes": [gtin.pretty(c.code) for c in held],
+                "message": _move_question(holder, held, f"»{title}«" if title != "Dieser Platte" else title),
+                "retry": {"mbid": body.mbid, "discogs_id": body.discogs_id or details.get("discogs_id") or "", "scanned": body.scanned,
+                          "code": body.code}, "hits": [], "notes": notes}
     loc_id = _location_id(db, body.location)
     data = rscan.record_data(details, rscan.series_settings(body.model_dump()), scanned)
+    if holder is not None and body.move_code == "no":
+        data["barcode"] = []  # „Nein, nur hier ohne Barcode speichern“
     covers = await _covers({}, {"front": details.get("cover_front"), "back": details.get("cover_back")})
-    rec, created = col.upsert_record(db, data, ctx.user_id, loc_id, covers, duplicate="new" if again else "update")
+    rec, created = col.upsert_record(db, data, ctx.user_id, loc_id, covers, duplicate="new" if (again or body.other) else "update")
+    moved = _finish_other(db, rec, holder, held, body.move_code, ctx.user_id) if body.other else []
     db.commit()
+    if moved:
+        notes = [*notes, f"Barcode {', '.join(gtin.pretty(m) for m in moved)} von »{col.record_name(holder)}« hierher umgehängt."]
     return {"status": "saved", "created": created, "record": rscan.record_summary(db, rec, tc), "hits": [], "notes": notes}
 
 
@@ -204,7 +234,7 @@ async def records_scan(body: RecordScanIn, db: Session = Depends(get_db), ctx=De
                 return {"status": "location", "location": loc.code, "path": tc.path(loc.id), "hits": [], "notes": []}
         if not (barcode or catno or body.artist.strip() or body.album.strip()):
             raise HTTPException(400, "Barcode, Katalognummer oder Interpret/Album angeben.")
-        if (barcode or scanned) and body.duplicate != "new":
+        if (barcode or scanned) and body.duplicate != "new" and not body.other:
             dup, why = col.match_record_ids(db, [v for b in (barcode, scanned) for v in rscan.storage_codes(b)])
             if dup is not None:
                 return _scan_dup(db, dup, tc, why)
@@ -289,6 +319,44 @@ def records_market_job(job_id: str, ctx=Depends(require("items", 1))):
     return st
 
 
+# ------------------------------------------------------------------ Barcodes prüfen: Abgleich mit der Pressung (v0.37.2)
+@router.post("/barcodes/abgleich")
+def barcodes_check_start(alle: bool = False, db: Session = Depends(get_db), ctx=Depends(require("system", 1))):
+    """Barcodes der Pressungen (Discogs/MusicBrainz) im Hintergrund abrufen – nur, was nicht frisch im Cache ist
+    (alle=true: alles neu). Ändert keine Platte; das Ergebnis zeigt Verwaltung › Sammlung › Barcodes prüfen."""
+    from ..services import pressing_check as pc
+
+    running = pc.running_job()
+    if running:
+        return {"ok": True, "job": running, **pc.JOBS[running]}
+    pairs = pc.to_fetch(db, everything=alle)
+    if not pairs:
+        return {"ok": True, "job": None, "total": 0, "message": "Alle Pressungen sind schon abgeglichen."}
+    job = pc.start_job(pairs, cfg.load(db))
+    return {"ok": True, "job": job, "total": len(pairs)}
+
+
+@router.get("/barcodes/abgleich/{job_id}")
+def barcodes_check_status(job_id: str, ctx=Depends(require("system", 1))):
+    from ..services import pressing_check as pc
+
+    st = pc.JOBS.get(job_id)
+    if st is None:
+        raise HTTPException(404, "Auftrag nicht gefunden")
+    return {k: v for k, v in st.items() if k != "cancel"}
+
+
+@router.post("/barcodes/abgleich/{job_id}/abbrechen")
+def barcodes_check_cancel(job_id: str, ctx=Depends(require("system", 1))):
+    from ..services import pressing_check as pc
+
+    st = pc.JOBS.get(job_id)
+    if st is None:
+        raise HTTPException(404, "Auftrag nicht gefunden")
+    st["cancel"] = True
+    return {"ok": True}
+
+
 @router.get("/records/{record_id}")
 def record(record_id: int, db: Session = Depends(get_db), ctx=Depends(require("items", 1))):
     rec = db.get(MediaRecord, record_id)
@@ -309,7 +377,7 @@ async def record_save(
     cover_inlay: UploadFile | None = File(None), cover_label: UploadFile | None = File(None),
     cover_foto: UploadFile | None = File(None),
     cover_front_url: str | None = Form(None), cover_back_url: str | None = Form(None), duplicate: str | None = Form(None),
-    strict: str | None = Form(None), db: Session = Depends(get_db), ctx=Depends(require("items", 2)),
+    strict: str | None = Form(None), move_code: str | None = Form(None), db: Session = Depends(get_db), ctx=Depends(require("items", 2)),
 ):
     """Tonträger anlegen oder – bei Dublette (oder id) – aktualisieren. Dublette: gleiche MusicBrainz-ID, Discogs-ID oder
     Barcode (12/13 Stellen); Interpret + Album + Jahr nur, wenn die vorhandene Platte keine dieser IDs hat.
@@ -333,19 +401,34 @@ async def record_save(
         data["barcode"] = col.valid_barcodes(data.get("barcode"))
         if not data["barcode"]:
             data.pop("barcode")
+    holder, held = None, []
     if id is None:
         dup, why = (None, "") if mode == "new" else col.match_record_duplicate(db, data)
+        if dup is not None and mode == "other" and col.dup_kind(why) != "id":  # v0.37.2: „Das ist eine andere LP“
+            dup = None
         if dup is None:
             check(ctx, "items", 3)
-        elif mode == "ask":
+        elif mode in ("ask", "other"):
             check(ctx, "items", 3)
             return _dup_conflict(col.record_json(db, dup, TreeCache(db)), len(col.copies_of(db, dup)) + 1, dup_label_record(dup), why)
+        if mode == "other":
+            holder, held = col.code_holder(db, col.valid_barcodes(data.get("barcode")))
+            if holder is not None and move_code == "no":
+                data["barcode"] = []  # „Nein, nur hier ohne Barcode speichern“
+            if holder is not None and (move_code or "") not in ("yes", "no"):
+                title = " – ".join(p for p in (artist, album) if p)
+                return JSONResponse(status_code=409, content={
+                    "status": "code_owner", "existing": col.record_json(db, holder, TreeCache(db)),
+                    "codes": [gtin.pretty(c.code) for c in held],
+                    "detail": _move_question(holder, held, f"»{title}«" if title else "Dieser Platte")})
     loc_id = _location_id(db, location)
     covers = await _covers({"front": cover_front, "back": cover_back, "inlay": cover_inlay, "label": cover_label, "foto": cover_foto},
                            {"front": cover_front_url, "back": cover_back_url})
     try:
         rec, created = col.upsert_record(db, data, ctx.user_id, loc_id, covers, record_id=id, category_id=category_id,
-                                         duplicate="new" if mode == "new" else "update")
+                                         duplicate="new" if mode in ("new", "other") else "update")
+        if mode == "other":
+            _finish_other(db, rec, holder, held, move_code or "", ctx.user_id)
     except LookupError as e:
         raise HTTPException(404, str(e)) from e
     except CodeConflict as e:  # v0.37.1: Barcode eines anderen Mediums wird nicht still umgehängt
@@ -440,7 +523,7 @@ async def book_save(
     market_value: str | None = Form(None), market_currency: str | None = Form(None), location: str | None = Form(None),
     category_id: int | None = Form(None), cover_front: UploadFile | None = File(None), cover_back: UploadFile | None = File(None),
     cover_front_url: str | None = Form(None), cover_back_url: str | None = Form(None), duplicate: str | None = Form(None),
-    strict: str | None = Form(None), db: Session = Depends(get_db), ctx=Depends(require("items", 2)),
+    strict: str | None = Form(None), move_code: str | None = Form(None), db: Session = Depends(get_db), ctx=Depends(require("items", 2)),
 ):
     """Buch anlegen oder – bei gleicher ISBN-13 (oder id) – aktualisieren. duplicate wie bei POST /records:
     fehlt/„update“ = ältestes Exemplar aktualisieren, „new“ = weiteres Exemplar, „ask“ = bei Dublette 409."""
@@ -457,11 +540,23 @@ async def book_save(
         warnings.append(_bad_code_warning("ISBN", isbn13 or isbn or isbn10))  # API (v0.37.1): verwerfen, trotzdem speichern
         for k in ("isbn13", "isbn", "isbn10"):
             data.pop(k, None)
+    holder = None
     if id is None:
         dup = None if mode == "new" else col.find_book_duplicate(db, i13)
+        if dup is not None and mode == "other":  # v0.37.2 „Das ist ein anderes Buch“: die ISBN hängt am falschen Buch
+            holder, dup = dup, None
+            if (move_code or "") not in ("yes", "no"):
+                check(ctx, "items", 3)
+                name = dup_label_book(holder)
+                return JSONResponse(status_code=409, content={
+                    "status": "code_owner", "existing": col.book_json(db, holder, TreeCache(db)), "codes": [i13],
+                    "detail": f"ISBN {i13} hängt an »{name}«. Diesem Buch zuordnen und bei »{name}« entfernen?"})
+            if move_code == "no":  # nur hier, ohne ISBN
+                for k in ("isbn13", "isbn", "isbn10"):
+                    data.pop(k, None)
         if dup is None:
             check(ctx, "items", 3)
-        elif mode == "ask":
+        elif mode in ("ask", "other"):
             check(ctx, "items", 3)
             return _dup_conflict(col.book_json(db, dup, TreeCache(db)), len(col.copies_of(db, dup)) + 1, dup_label_book(dup),
                                  f"gleiche ISBN {i13}")
@@ -469,7 +564,11 @@ async def book_save(
     covers = await _covers({"front": cover_front, "back": cover_back}, {"front": cover_front_url, "back": cover_back_url})
     try:
         b, created = col.upsert_book(db, data, ctx.user_id, loc_id, covers, book_id=id, category_id=category_id,
-                                     duplicate="new" if mode == "new" else "update")
+                                     duplicate="new" if mode in ("new", "other") else "update")
+        if holder is not None and holder.id != b.id:
+            if move_code == "yes":
+                col.move_book_isbn(db, holder, b, ctx.user_id)
+            col.remember_not_duplicate(db, "book", holder.id, b.id, i13 or "")
     except LookupError as e:
         raise HTTPException(404, str(e)) from e
     db.commit()

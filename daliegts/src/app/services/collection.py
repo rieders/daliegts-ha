@@ -277,12 +277,24 @@ def match_record_ids(db: Session, barcodes: list[str] | tuple = (), mbid: str = 
             return r, f"gleiche Discogs-ID {discogs_id}"
     codes = {normalize(v) for c in valid_barcodes(list(barcodes)) for v in barcode_variants(c) if gtin.is_valid(v)}
     if codes:
-        row = db.execute(select(MediaRecord, ItemCode.code).join(ItemCode, ItemCode.item_id == MediaRecord.item_id)
-                         .join(Item, Item.id == MediaRecord.item_id)
-                         .where(ItemCode.code.in_(codes), Item.kind == "tontraeger").order_by(MediaRecord.id).limit(1)).first()
+        q = (select(MediaRecord, ItemCode.code).join(ItemCode, ItemCode.item_id == MediaRecord.item_id)
+             .join(Item, Item.id == MediaRecord.item_id).where(ItemCode.code.in_(codes), Item.kind == "tontraeger"))
+        ignore = disputed_holders(db, "record", codes)  # v0.37.2: „Das ist eine andere LP“ – nicht erneut fragen
+        if ignore:
+            q = q.where(MediaRecord.id.not_in(ignore))
+        row = db.execute(q.order_by(MediaRecord.id).limit(1)).first()
         if row:
             return row[0], f"gleicher Barcode {gtin.pretty(row[1])}"
     return None, ""
+
+
+def dup_kind(reason: str) -> str:
+    """Art der Dublette aus dem Grund: „barcode“ (auch ISBN), „id“ (MusicBrainz/Discogs: wirklich dieselbe Pressung), „twin“."""
+    if reason.startswith(("gleicher Barcode", "gleiche ISBN")):
+        return "barcode"
+    if reason.startswith(("gleiche MusicBrainz-ID", "gleiche Discogs-ID")):
+        return "id"
+    return "twin" if reason else ""
 
 
 def find_record_by_ids(db: Session, barcodes: list[str] | tuple = (), mbid: str = "", discogs_id: str = "") -> MediaRecord | None:
@@ -506,7 +518,13 @@ BOOK_FIELDS = ("title", "subtitle", "authors", "publisher", "year", "edition", "
 
 
 def find_book_duplicate(db: Session, isbn13: str | None) -> BookRecord | None:
-    return db.scalar(select(BookRecord).where(BookRecord.isbn13 == isbn13).order_by(BookRecord.id).limit(1)) if isbn13 else None
+    if not isbn13:
+        return None
+    q = select(BookRecord).where(BookRecord.isbn13 == isbn13)
+    ignore = disputed_holders(db, "book", {isbn13})  # v0.37.2: „Das ist ein anderes Buch“ – nicht erneut fragen
+    if ignore:
+        q = q.where(BookRecord.id.not_in(ignore))
+    return db.scalar(q.order_by(BookRecord.id).limit(1))
 
 
 def upsert_book(db: Session, data: dict, user_id: int | None, location_id: int | None = None, covers: dict | None = None,
@@ -858,6 +876,7 @@ def delete_entry(db: Session, item: Item, user_id: int | None) -> list[str]:
     audit.log(db, user_id, "delete", entity, oid, f"{label} gelöscht",
               {"snapshot": [audit.snapshot(rec or book) if (rec or book) else None, None]})
     _hand_over_codes(db, item, rec or book)
+    forget_not_duplicates(db, "record" if rec is not None else "book", oid)
     remove_from_index(db, item.id)
     for v in item.variants:
         v.variant_of_id = None
@@ -947,3 +966,113 @@ def remove_invalid_media_codes(db: Session, code_ids: list[int], user_id: int | 
     audit.log(db, user_id, "delete", "item_code", None, f"Barcodes prüfen: {len(chosen)} ungültige Codes entfernt",
               {"codes": [[c["code"], c["name"]] for c in chosen]})
     return len(chosen)
+
+
+# ------------------------------------------------------------------ „Das ist eine andere LP“ (v0.37.2)
+NOT_DUP_KEY = "collection.not_duplicates"
+
+
+def _not_dups(db: Session) -> list[dict]:
+    from ..security import get_setting
+
+    return list(get_setting(db, NOT_DUP_KEY, []) or [])
+
+
+def remember_not_duplicate(db: Session, kind: str, holder_id: int, other_id: int, code: str) -> None:
+    """Merken: holder (trägt/trug den Code) und other sind verschiedene Medien. Danach führt dieser Code bei holder
+    nicht mehr zur Dubletten-Rückfrage. kind: „record“ oder „book“."""
+    from ..security import set_setting
+
+    pairs = [p for p in _not_dups(db) if not (p.get("kind") == kind and {p.get("a"), p.get("b")} == {holder_id, other_id})]
+    pairs.append({"kind": kind, "a": holder_id, "b": other_id, "code": code, "at": datetime.now().isoformat(timespec="seconds")})
+    set_setting(db, NOT_DUP_KEY, pairs)
+
+
+def disputed_holders(db: Session, kind: str, codes: set[str]) -> set[int]:
+    """Medien, die einen dieser Codes tragen, für den „andere LP/anderes Buch“ gemerkt ist (Rückfrage nicht erneut)."""
+    if not codes:
+        return set()
+    variants = {v for c in codes for v in ([c, *barcode_variants(c)] if str(c).isdigit() else [c])}
+    out = set()
+    for p in _not_dups(db):
+        if p.get("kind") != kind:
+            continue
+        pv = {p.get("code") or "", *barcode_variants(p.get("code") or "")}
+        if pv & variants:
+            out.add(p.get("a"))
+    return out
+
+
+def forget_not_duplicates(db: Session, kind: str, entry_id: int | None) -> None:
+    """Beim Löschen: gemerkte Paare dieses Mediums vergessen (eine später wiederverwendete ID erbt sie nicht)."""
+    from ..security import set_setting
+
+    pairs = _not_dups(db)
+    keep = [p for p in pairs if not (p.get("kind") == kind and entry_id in (p.get("a"), p.get("b")))]
+    if entry_id is not None and len(keep) != len(pairs):
+        set_setting(db, NOT_DUP_KEY, keep)
+
+
+def not_duplicate_pairs(db: Session, kind: str, entry_id: int) -> list[int]:
+    """IDs der Medien, die als „verschieden“ von diesem gemerkt sind."""
+    return [p["b"] if p.get("a") == entry_id else p["a"] for p in _not_dups(db)
+            if p.get("kind") == kind and entry_id in (p.get("a"), p.get("b"))]
+
+
+def code_holder(db: Session, codes: list[str], item_id: int | None = None) -> tuple[MediaRecord | None, list[ItemCode]]:
+    """Anderer Tonträger, an dem einer dieser Barcodes (alle Schreibweisen) hängt, mit den betroffenen Codes."""
+    keys = {normalize(v) for c in valid_barcodes(codes) for v in barcode_variants(c) if gtin.is_valid(v)}
+    if not keys:
+        return None, []
+    q = (select(ItemCode).join(Item, Item.id == ItemCode.item_id).where(ItemCode.code.in_(keys), Item.kind == "tontraeger")
+         .order_by(ItemCode.id))
+    if item_id:
+        q = q.where(ItemCode.item_id != item_id)
+    found = list(db.scalars(q))
+    if not found:
+        return None, []
+    holder = record_of_item(db, found[0].item_id)
+    return holder, [c for c in found if c.item_id == found[0].item_id]
+
+
+def move_record_codes(db: Session, codes: list[ItemCode], source: MediaRecord, target: MediaRecord, user_id: int | None) -> list[str]:
+    """Barcodes bewusst von source nach target umhängen – der einzige Weg, auf dem das noch erlaubt ist (v0.37.2).
+    Im Verlauf beider Platten vermerkt."""
+    moved = []
+    for c in codes:
+        if c.item_id == source.item_id:
+            c.item_id = target.item_id
+            moved.append(c.code)
+    if not moved:
+        return []
+    db.flush()
+    for it in (source.item, target.item):
+        db.expire(it, ["codes"])
+        reindex(db, it)
+    shown = ", ".join(gtin.pretty(m) for m in moved)
+    text = f"Barcode {shown} umgehängt von „{record_name(source)}“ nach „{record_name(target)}“ (andere LP)"
+    for rec in (source, target):
+        audit.log(db, user_id, "update", "media_record", rec.id, text, {"barcode": [record_name(source), record_name(target)],
+                                                                         "codes": moved})
+    return moved
+
+
+def move_book_isbn(db: Session, source: BookRecord, target: BookRecord, user_id: int | None) -> str | None:
+    """ISBN bewusst vom vorhandenen Buch auf das neue übertragen (Code und ISBN-Felder), im Verlauf beider Bücher."""
+    isbn13, isbn10 = source.isbn13, source.isbn10
+    if not isbn13:
+        return None
+    code = db.scalar(select(ItemCode).where(ItemCode.code == isbn13, ItemCode.item_id == source.item_id))
+    source.isbn13 = source.isbn10 = None
+    db.flush()
+    target.isbn13, target.isbn10 = isbn13, isbn10
+    if code is not None:
+        code.item_id = target.item_id
+    db.flush()
+    for it in (source.item, target.item):
+        db.expire(it, ["codes"])
+        reindex(db, it)
+    text = f"ISBN {isbn13} umgehängt von „{source.title or source.item.name}“ nach „{target.title or target.item.name}“ (anderes Buch)"
+    for b in (source, target):
+        audit.log(db, user_id, "update", "book_record", b.id, text, {"isbn13": [source.id, target.id]})
+    return isbn13

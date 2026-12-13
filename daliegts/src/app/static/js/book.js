@@ -15,7 +15,8 @@ function bookApp(cfg) {
 
     init() {
       window.addEventListener("lw:scan", (e) => { e.preventDefault(); beep(); this.handle(e.detail.code); });
-      window.addEventListener("pagehide", () => this.stopCamera());
+      this.camWatch();
+      this.camAutostart(cfg.camAutostart);  // v0.37.2
       this.focusScan();
     },
     led(payload) { if (this.caps.canLed) api("/api/v1/locate", payload).catch(() => {}); },  // leise: kein Hinweis, wenn keine LEDs

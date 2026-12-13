@@ -4,7 +4,8 @@
 <h1>Einstellungen</h1>
 <form method="post" action="/admin/einstellungen" class="card">
   <label class="inline"><input type="checkbox" name="guest" value="true" {{ 'checked' if guest }}> Gastzugang ohne Anmeldung (Rechte der Gruppe „Gast“)</label><br>
-  <label class="inline"><input type="checkbox" name="pin" value="true" {{ 'checked' if pin }}> Schnellanmeldung per PIN auf freigegebenen Geräten</label>
+  <label class="inline"><input type="checkbox" name="pin" value="true" {{ 'checked' if pin }}> Schnellanmeldung per PIN auf freigegebenen Geräten</label><br>
+  <label class="inline"><input type="checkbox" name="cam_autostart" value="true" {{ 'checked' if cam_autostart }}> Kamera auf Scan-Seiten automatisch starten <span class="small muted">(Scanner, Buchen, Platten scannen, ISBN-Serienscan; in Formularen bleibt sie auf Knopfdruck)</span></label>
   <label>Scan-Regeln (JSON) – erkennt Fremd-Etiketten per regulärem Ausdruck</label>
   <textarea name="regex" rows="5" class="mono">{{ regex }}</textarea>
   <p class="small muted">Beispiel: <code>[{"pattern": "pid=(\\d+)", "prefix": "partdb:part:"}]</code> – Gruppe 1 wird mit Präfix als Code gesucht.</p>
