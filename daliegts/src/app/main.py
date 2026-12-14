@@ -138,6 +138,32 @@ async def _idle_loop() -> None:
             log.exception("Steckdosen-Prüfung fehlgeschlagen")
 
 
+async def _clock_loop() -> None:
+    """v0.38.0: Binäruhr – Takt jede Sekunde (kurz nach dem Sekundenwechsel); sendet nur bei Änderung."""
+    import time as _time
+
+    from .services.wled import controller_infos, load_clocks
+
+    infos: dict = {}
+    loaded = 0.0
+    while True:
+        await asyncio.sleep(1.02 - (_time.time() % 1.0))
+        try:
+            if _time.monotonic() - loaded > 30:  # Einstellungen/Controller alle 30 s neu lesen (Speichern lädt sofort)
+                db = dbmod.SessionLocal()
+                try:
+                    load_clocks(db)
+                    infos = controller_infos(db)
+                finally:
+                    db.close()
+                loaded = _time.monotonic()
+            if manager.clocks:
+                await manager.clock_tick(infos)
+        except Exception:  # noqa: BLE001
+            log.exception("Binäruhr fehlgeschlagen")
+            await asyncio.sleep(5)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     startup_checks()
@@ -172,7 +198,7 @@ async def lifespan(app: FastAPI):
         log.exception("Ruhemodus-Einstellung konnte nicht gelesen werden")
     from .services import printer3d
 
-    tasks = ([asyncio.create_task(_daily_backup_loop()), asyncio.create_task(_idle_loop()), asyncio.create_task(_provider_loop()),
+    tasks = ([asyncio.create_task(_daily_backup_loop()), asyncio.create_task(_idle_loop()), asyncio.create_task(_provider_loop()), asyncio.create_task(_clock_loop()),
               asyncio.create_task(printer3d.supervise())]
              if app.state.background_jobs else [])
     yield

@@ -24,9 +24,26 @@ from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..models import Location, LocationLight, WledController
+from . import wled_clock as clk
 from .power import power
 
 log = logging.getLogger("lagerwerk.wled")
+
+# v0.38.0: Leuchtfarbe je Anlass (gilt für alle Controller; Einstellung „wled.colors“)
+PURPOSES = {"ein": ("Einlagern", "00FF40"), "aus": ("Auslagern", "FF5000"), "um": ("Umbuchen", "0060FF"),
+            "suche": ("Suchen / Anzeigen / 💡", "FFFFFF"), "inventur": ("Inventur", "FFD000")}
+
+
+def purpose_colors(db: Session) -> dict[str, str]:
+    from ..security import get_setting
+
+    saved = get_setting(db, "wled.colors", {}) or {}
+    return {k: clean_color(saved.get(k), d) for k, (_label, d) in PURPOSES.items()}
+
+
+def purpose_color(db: Session, purpose: str | None) -> str | None:
+    """Farbe für einen Anlass; None (unbekannt/kein Anlass) = wie bisher die Farbe des Fachs bzw. Controllers."""
+    return purpose_colors(db).get(purpose) if purpose in PURPOSES else None
 
 BLINK_ON = 0.25
 BLINK_SLOT = 0.5
@@ -262,6 +279,14 @@ class CtrlState:
     saved_seg: dict | None = None  # Effekt/Farbe des Segments vor der ersten Anzeige (v0.37.10)
     warning: str = ""  # z. B. Segment fehlt oder deckt nicht alle LEDs ab
     last_cmd: str = ""  # zuletzt gesendeter Befehl (Diagnose auf der WLED-Seite)
+    # Binäruhr (v0.38.0)
+    clock_last: tuple | None = None  # zuletzt gesendete Uhr-Farben
+    clock_dirty: bool = True  # jemand anderes hat den Streifen geändert -> nächste Uhr-Anzeige vollständig
+    clock_shown: bool = False
+    clock_pause_until: float = 0.0  # „Alle LEDs aus“: Uhr pausiert bis zur nächsten Minute (time.time())
+    clock_fail: int = 0
+    clock_retry: float = 0.0  # Backoff nach Fehlern (time.time())
+    clock_warning: str = ""
 
 
 class WledManager:
@@ -273,6 +298,8 @@ class WledManager:
         self.lowstock_provider = None  # Callable[[int], list[LightTarget]] für Ruhemodus "Bestandsampel"
         self.paused_idle = False
         self.presence: bool | None = None
+        self.clocks: dict[int, dict] = {}  # Controller-ID -> Uhr-Einstellung (wled_clock.load)
+        self.clock_tz = clk.DEFAULT_TZ
 
     @property
     def client(self) -> httpx.AsyncClient:
@@ -289,8 +316,10 @@ class WledManager:
             self._client = None
 
     # ---------------------------------------------------------- HTTP
-    async def post_state(self, info: CtrlInfo, data: dict) -> bool:
+    async def post_state(self, info: CtrlInfo, data: dict, clock: bool = False) -> bool:
         st = self.states.setdefault(info.id, CtrlState(info))
+        if not clock:
+            st.clock_dirty = True  # Fach-Anzeige, Ruhemodus, Aus …: die Uhr zeichnet danach vollständig neu
         st.last_cmd = json.dumps(data, separators=(",", ":"))[:600]
         log.debug("WLED %s <- %s", info.name, st.last_cmd)
         try:
@@ -496,6 +525,8 @@ class WledManager:
             st.idle_active = False
             st.saved_state = None
             st.last_activity = time.monotonic()
+            st.clock_pause_until = (int(time.time() // 60) + 1) * 60  # Binäruhr erst ab der nächsten Minute
+            st.clock_shown = False
             await self.post_state(info, {"on": False, "seg": self._seg_back(st)})
             st.saved_seg = None
 
@@ -507,13 +538,70 @@ class WledManager:
         ranges = [(i, i + 1, "FFFFFF" if i % step == 0 else "202020") for i in range(0, info.led_count)]
         await self.post_state(info, payload(info, ranges))
 
+    # ---------------------------------------------------------- Binäruhr (v0.38.0)
+    async def clock_tick(self, infos: dict[int, CtrlInfo], utc: datetime | None = None, now: float | None = None) -> int:
+        """Ein Takt der Binäruhr für alle Controller mit Uhr. Sendet nur, wenn sich die Anzeige ändert
+        (oder jemand anderes den Streifen verändert hat). Rückgabe: Zahl der gesendeten Befehle."""
+        now = time.time() if now is None else now
+        sent = 0
+        for cid, cfg in self.clocks.items():
+            info = infos.get(cid)
+            if info is None:
+                continue
+            st = self.states.setdefault(cid, CtrlState(info))
+            st.info = info
+            if st.highlights or st.capturing:  # Fach-Anzeige hat Vorrang – danach vollständig neu
+                st.clock_dirty = True
+                continue
+            if st.idle_active or now < st.clock_pause_until or now < st.clock_retry:
+                continue
+            if power.enabled and power.is_on is False:  # Steckdose aus: nicht wecken, nicht als Fehler zählen
+                continue
+            local = clk.local_now(self.clock_tz, utc)
+            if not cfg.get("enabled") or not clk.in_window(cfg, local.strftime("%H:%M")):
+                # Uhr war an: einmal ausschalten
+                if st.clock_shown and await self.post_state(info, {"on": False, "seg": {"id": info.segment_id, "frz": False}}, clock=True):
+                    st.clock_shown, st.clock_last = False, None
+                    sent += 1
+                continue
+            colors = clk.frame(cfg, local.hour, local.minute, local.second if cfg["seconds"] else 0)
+            if not st.clock_dirty and st.clock_shown and tuple(colors) == st.clock_last:
+                continue
+            cmd = clk.command(cfg, info.segment_id, colors, full=st.clock_dirty or not st.clock_shown)
+            if await self.post_state(info, cmd, clock=True):
+                st.clock_last, st.clock_dirty, st.clock_shown = tuple(colors), False, True
+                st.clock_fail, st.clock_retry, st.clock_warning = 0, 0.0, ""
+                sent += 1
+            else:  # WLED nicht überfluten: Pause mit wachsendem Abstand (5 s … 5 min)
+                st.clock_fail += 1
+                delay = min(300, 5 * 2 ** (st.clock_fail - 1))
+                st.clock_retry = now + delay
+                st.clock_dirty = True
+                st.clock_warning = (f"Binäruhr: {st.clock_fail}× nicht erreichbar ({st.last_error}) – "
+                                    f"nächster Versuch in {delay} s.")
+        return sent
+
     def status(self) -> dict[int, dict]:
         return {cid: {"error": st.last_error, "last_ok": st.last_ok, "active": len(st.highlights), "idle": st.idle_active,
-                      "warning": st.warning, "last_cmd": st.last_cmd}
+                      "warning": st.warning, "last_cmd": st.last_cmd, "clock_warning": st.clock_warning,
+                      "clock_shown": st.clock_shown}
                 for cid, st in self.states.items()}
 
 
 manager = WledManager()
+
+
+def load_clocks(db: Session) -> None:
+    """Uhr-Einstellungen und Zeitzone in den Manager übernehmen (Start und nach dem Speichern)."""
+    from ..security import get_setting
+
+    manager.clock_tz = get_setting(db, "app.timezone", clk.DEFAULT_TZ) or clk.DEFAULT_TZ
+    out = {}
+    for c in db.scalars(select(WledController).where(WledController.enabled.is_(True))):
+        raw = get_setting(db, f"wled.clock.{c.id}")
+        if raw:
+            out[c.id] = clk.load(raw)
+    manager.clocks = out
 
 
 def controller_infos(db: Session) -> dict[int, CtrlInfo]:

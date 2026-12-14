@@ -7,11 +7,12 @@ from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..models import Location, LocationLight, WledController
-from ..security import require
+from ..security import get_setting, require, set_setting
 from ..services import audit
 from ..services import power as power_svc
 from ..services import locations as locsvc
-from ..services.wled import CtrlInfo, LightTarget, clean_color, controller_infos, manager
+from ..services import wled_clock as clk
+from ..services.wled import PURPOSES, CtrlInfo, LightTarget, clean_color, controller_infos, load_clocks, manager, purpose_colors
 from ..web import back, flash, redirect, render
 
 router = APIRouter()
@@ -35,9 +36,73 @@ def page(request: Request, db: Session = Depends(get_db), ctx=Depends(require("w
     ctrls = list(db.scalars(select(WledController).order_by(WledController.name)))
     counts = {c.id: len(list(db.scalars(select(LocationLight.id).where(LocationLight.controller_id == c.id)))) for c in ctrls}
     pcfg = power_svc.load(db)
+    clocks = {c.id: clk.load(get_setting(db, f"wled.clock.{c.id}")) for c in ctrls}
     return render(request, "wled.html", {"ctrls": ctrls, "status": manager.status(), "counts": counts,
+                                         "purposes": PURPOSES, "pcolors": purpose_colors(db), "clocks": clocks,
+                                         "clock_hint": {c.id: clock_suggestion(db, c.id) for c in ctrls},
+                                         "clock_tz": get_setting(db, "app.timezone", clk.DEFAULT_TZ),
                                          "paused": manager.paused_idle, "presence": manager.presence,
                                          "pcfg": power_svc.public(pcfg), "pkinds": power_svc.KINDS, "pstatus": power_svc.power.status()})
+
+
+def clock_suggestion(db: Session, cid: int) -> dict:
+    """Vorschlag für den Uhrbereich: die obere Leiste ab der zweiten waagerechten Kantenleiste dieses Controllers
+    (bei der Lagerwand „Arbeitsplatz“: LED 12, über den Magazinen rechts vom 17er) – sonst LED 12."""
+    from ..services import edges as edgesvc
+
+    tops = []
+    for w in db.scalars(select(Location).where(Location.layout.is_not(None))):
+        if not (w.layout or {}).get("edges"):
+            continue
+        for e in edgesvc.edge_data(w):
+            if e.get("controller_id") == cid and e.get("axis") == "cols" and e.get("side", "top") == "top" and e.get("count"):
+                tops.append((e["start"], e["end"], w.name))
+    tops.sort()
+    if len(tops) >= 2:
+        return {"start": tops[1][0], "end": tops[-1][1], "text": f"obere Leiste ab LED {tops[1][0]} ({tops[-1][2]})"}
+    if tops:
+        return {"start": tops[0][0], "end": tops[0][1], "text": f"obere Leiste ab LED {tops[0][0]} ({tops[0][2]})"}
+    return {"start": 12, "end": None, "text": "LED 12"}
+
+
+@router.post("/wled/farben")
+async def colors_save(request: Request, db: Session = Depends(get_db), ctx=Depends(require("wled_config", 2))):
+    """v0.38.0: Leuchtfarbe je Anlass – gilt für alle Controller."""
+    f = await request.form()
+    bad = [PURPOSES[k][0] for k in PURPOSES if f.get(k) and clean_color(f.get(k)) is None]
+    if bad:
+        flash(request, "Keine gültige Farbe für: " + ", ".join(bad) + " – nichts gespeichert.", "err")
+        return redirect("/wled")
+    cols = {k: clean_color(f.get(k), PURPOSES[k][1]) for k in PURPOSES}
+    set_setting(db, "wled.colors", cols)
+    audit.log(db, ctx.user_id, "update", "wled", None, "Farben je Anlass: " + ", ".join(f"{PURPOSES[k][0]} #{v}" for k, v in cols.items()))
+    db.commit()
+    flash(request, "Farben je Anlass gespeichert.")
+    return redirect("/wled")
+
+
+@router.post("/wled/{cid}/uhr")
+async def clock_save(cid: int, request: Request, db: Session = Depends(get_db), ctx=Depends(require("wled_config", 2))):
+    """v0.38.0: Binäruhr je Controller. Antwort JSON – bei einer Ablehnung bleibt das Formular stehen, nichts wird gespeichert."""
+    c = _ctrl(db, cid)
+    body = await request.json()
+    try:
+        cfg = clk.clean(body, c.led_count)
+    except ValueError as exc:
+        return {"ok": False, "error": f"{exc} Nichts gespeichert."}
+    set_setting(db, f"wled.clock.{c.id}", cfg)
+    tz = str(body.get("tz") or "").strip()
+    if tz and not clk.known_tz(tz):
+        return {"ok": False, "error": f"Unbekannte Zeitzone „{tz}“ (z. B. Europe/Berlin). Nichts gespeichert."}
+    if tz:
+        set_setting(db, "app.timezone", tz)
+    audit.log(db, ctx.user_id, "update", "wled", c.id, f"Binäruhr {c.name}: {'an' if cfg['enabled'] else 'aus'}, {clk.FORMATS[cfg['format']]}, "
+                                                        f"LED {cfg['start']}–{cfg['start'] + clk.needed(cfg['format'], cfg['seconds']) - 1}")
+    db.commit()
+    load_clocks(db)
+    if c.id in manager.states:
+        manager.states[c.id].clock_dirty = True
+    return {"ok": True, "cfg": cfg, "legend": clk.legend(cfg), "needed": clk.needed(cfg["format"], cfg["seconds"])}
 
 
 @router.post("/wled/strom/speichern")

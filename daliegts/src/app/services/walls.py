@@ -784,7 +784,20 @@ def wall_data(db: Session, wall: Location) -> dict:
     cells_free = sum(m["free"] if m["cells"] else (0 if m["n"] else 1) for m in modules)
     return {"wall": {"id": wall.id, "name": wall.name}, "modules": modules, "unplaced": unplaced, "width": width, "height": height,
             "overlap": sorted(overlapping(wall)), "chains": chains_of(wall), "edges": edgesvc.edge_data(wall), "led_stats": led_stats(wall), "led_conflicts": led_conflicts(wall), "cells_total": cells_total, "cells_free": cells_free,
-            "areas": [area_summary(db, a) for a in areas_of(wall)]}
+            "areas": [area_summary(db, a) for a in areas_of(wall)], **_wall_led_extras(db, wall)}
+
+
+def _wall_led_extras(db: Session, wall: Location) -> dict:
+    """v0.38.0: Farbe leuchtender Punkte (Anlass „Suchen/Anzeigen“) und Vorschau der Binäruhr je Controller dieser Wand."""
+    from . import wled_clock as clk
+    from .wled import load_clocks, manager, purpose_colors
+
+    cids = {e.get("controller_id") for e in (wall.layout or {}).get("edges", [])}
+    cids |= {ch.get("controller_id") for ch in (wall.layout or {}).get("chains", [])}
+    load_clocks(db)
+    clocks = [{"controller_id": cid, "legend": clk.legend(cfg), "seconds": cfg["seconds"], "from": cfg["from"], "to": cfg["to"]}
+              for cid, cfg in manager.clocks.items() if cid in cids and cfg.get("enabled")]
+    return {"led_color": purpose_colors(db)["suche"], "clocks": clocks, "tz": manager.clock_tz}
 
 
 def area_summary(db: Session, area: Location) -> dict:

@@ -34,9 +34,10 @@ async function api(path, body, method = "POST") {
 }
 
 // LED-Anzeige: data-locate='{"location_id": 5}' an Buttons
+// v0.38.0: ohne Anlass gilt „Suchen / Anzeigen“ (Farbe unter WLED › Farben je Anlass)
 async function locate(payload) {
   try {
-    const r = await api("/api/v1/locate", payload);
+    const r = await api("/api/v1/locate", { purpose: "suche", ...payload });
     if (!r.ok && r.message) toast(r.message);
     else if (r.errors && Object.keys(r.errors).length) toast("WLED nicht erreichbar: " + Object.keys(r.errors).join(", "));
     else toast("💡 " + (r.notes && r.notes.length ? r.notes.join(" · ") : "Leuchtet"));

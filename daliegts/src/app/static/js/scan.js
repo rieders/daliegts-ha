@@ -225,7 +225,10 @@ function scanApp(cfg) {
       if (!r.items.length) toast("Nichts gefunden");
     },
     useItem(it) { this.searchResults = []; this.onItem(it); },
-    led(payload) { locate(payload); },
+    led(payload) {  // v0.38.0: Farbe je Anlass
+      const purpose = { inventur: "inventur", einlagern: "ein", entnehmen: "aus", umlagern: "um" }[this.mode] || "suche";
+      locate({ purpose, ...payload });
+    },
 
     onLocation(loc) {
       const m = this.mode;
@@ -243,7 +246,12 @@ function scanApp(cfg) {
       if (m === "entnehmen") { this.loc = loc; this.item = null; this.lot = null; if (loc.lots.length === 1) this.pickLot(loc.lots[0]); return; }
       if (m === "umlagern") {
         if (this.moveWhole) return this.moveLocation(loc);
-        if (this.lot) { this.target = loc; this.qty = ""; toast("Ziel: " + loc.path); return; }
+        if (this.lot) {
+          this.target = loc; this.qty = ""; toast("Ziel: " + loc.path);
+          // Quelle in der Auslagern-, Ziel in der Einlagern-Farbe – gleichzeitig
+          if (this.caps.canLed && (this.lot.location_id || loc.has_lights)) this.led({ location_id: this.lot.location_id, target_location_id: loc.id });
+          return;
+        }
         this.loc = loc;
       }
     },
@@ -363,7 +371,7 @@ function scanApp(cfg) {
     },
     ledCell() {
       const c = this.assign.cells[this.assign.idx];
-      if (c && this.caps.canLed) api("/api/v1/locate", { location_id: c.id, duration: 60 }).catch(() => {});
+      if (c && this.caps.canLed) api("/api/v1/locate", { location_id: c.id, duration: 60, purpose: "suche" }).catch(() => {});
     },
     async assignCode(code) {
       const c = this.assign.cells[this.assign.idx];

@@ -9,12 +9,14 @@ function wallEditor(cfg) {
     q: "", hits: { cells: [], locations: [], count: 0 }, hitSet: new Set(),
     size: { w: 0, h: 0 },
     add: { open: false, side: null, kind: "template", template_id: "", type: "magazin", rows: 4, cols: 4, subdivision: 0, row_counts: "", name: "", w: 30, h: 20 },
-    chains: [], edges: [], edgesDirty: false, resetAsk: false, edgeError: "", chainError: "", specs: {}, chainsDirty: false, calib: null, checkColors: null, showLeds: false, holder: { board_w: 10, board_l: 10, board_t: 2, bar_w: 16, bar_t: 8, seg_mm: 200 },
+    chains: [], edges: [], edgesDirty: false, resetAsk: false, edgeError: "", chainError: "", specs: {}, chainsDirty: false, calib: null, checkColors: null, showLeds: false, clockT: null, holder: { board_w: 10, board_l: 10, board_t: 2, bar_w: 16, bar_t: 8, seg_mm: 200 },
     gridForm: { template_id: "", rows: 8, cols: 4, merges: "", count_direction: "rows" },
 
     async init() {
       await this.load();
       this.fit();
+      // v0.38.0: Uhr-Vorschau sekündlich nachführen – nur wenn LEDs eingeblendet sind und eine Uhr existiert
+      setInterval(() => { if (this.showLeds && (this.data.clocks || []).length) this.clockT = clockNow(this.data.tz); }, 1000);
       if (this.preset) this.$nextTick(() => this.applyHits(this.preset, true));
       window.addEventListener("lw:scan", (e) => { e.preventDefault(); this.onScan(e.detail.code); });
       window.addEventListener("resize", () => { if (!this.userZoom) this.fit(); this.$nextTick(() => this.updateSpot()); });
@@ -601,6 +603,14 @@ function wallEditor(cfg) {
       const q = new URLSearchParams(this.holder || {}).toString();
       return `/orte/${this.id}/wand/leiste/${e.id}.${ext}` + (q ? "?" + q : "");
     },
+    // v0.38.0: Binäruhr-Vorschau – LED n am Controller cid gehört zur Uhr? Dann Gruppe, Bitwert und ob sie gerade leuchtet
+    clockDot(cid, n) {
+      const ck = (this.data.clocks || []).find((c) => c.controller_id === cid);
+      const x = ck && ck.legend.find((l) => l.n === n);
+      if (!x || !x.key) return null;
+      const t = this.clockT || clockNow(this.data.tz), v = clockValues(t.h, t.m, ck.seconds ? t.s : 0);
+      return { col: x.col, label: x.label, w: x.w, lit: clockInWindow(ck.from, ck.to, t) && (v[x.key] & x.w) !== 0 };
+    },
     edgeDots() {
       // LED-Positionen der Kantenleisten, am Rand der Magazine eingezeichnet (cm → Pixel)
       const ms = this.data.modules.filter((m) => m.rows);
@@ -631,7 +641,7 @@ function wallEditor(cfg) {
             if (m) { const g = this.gridBox(m); y = e.side === "top" ? g.top + 4 : g.top + g.h - 4; }
             else y = (e.side === "top" ? y0 + 0.6 : y1 - 0.6) * this.scale;
           }
-          out.push({ k: e.id + "_" + i, x, y, n: e.nums[i], on: !!cc && p >= lo - 0.01 && p <= hi + 0.01, side: e.side });
+          out.push({ k: e.id + "_" + i, x, y, n: e.nums[i], on: !!cc && p >= lo - 0.01 && p <= hi + 0.01, side: e.side, clk: this.clockDot(e.controller_id, e.nums[i]) });
         });
       });
       return out;

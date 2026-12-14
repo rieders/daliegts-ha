@@ -86,7 +86,7 @@ function pickStep(cfg) {
   return {
     ...cfg, msg: "", ok: true,
     init() {
-      if (this.led && this.loc) locate({ location_id: this.loc });
+      if (this.led && this.loc) locate({ location_id: this.loc, purpose: "aus" });
       window.addEventListener("lw:scan", async (e) => {
         e.preventDefault();
         const r = await scanResolve(e.detail.code);

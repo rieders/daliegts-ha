@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}{{ wall.name }} – Wandansicht{% endblock %}
-{% block head %}<script src="/static/js/wall.js?v={{ APP_VERSION }}" defer></script>{% endblock %}
+{% block head %}<script src="/static/js/wled_clock.js?v={{ APP_VERSION }}" defer></script><script src="/static/js/wall.js?v={{ APP_VERSION }}" defer></script>{% endblock %}
 {% block content %}
 <div class="breadcrumb"><a href="/orte">Lagerorte</a>{% for aid in path_ids %} / <a href="/orte/{{ aid }}">{{ tc.nodes[aid].name }}</a>{% endfor %} / <a href="/orte/{{ wall.id }}">{{ wall.name }}</a></div>
 <div id="wallapp" @keydown.escape.window="cell = null" x-data='wallEditor({{ {"id": wall.id, "areaTargets": area_targets, "preset": preset, "presetLabel": preset_label, "canStock": me.can("stock", 2), "canInv": me.can("inventory", 1), "canEdit": me.can("locations", 2), "canCreate": me.can("locations", 3), "canLed": me.can("wled_show"), "canLabels": me.can("labels"), "canWled": me.can("wled_config", 2) and controllers|length > 0, "templates": templates, "controllers": controllers}|tojson }})' x-init="init()">
@@ -67,7 +67,7 @@
       <ul><template x-for="t in data.led_conflicts" :key="t"><li x-text="t"></li></template></ul>
     </div>
     <div class="wall-scroll" x-ref="scroll" x-show="data.modules.length || !(data.areas && data.areas.length) || edit">
-      <div class="wall-canvas" :class="{editing: edit, freemode: freeMode && !edit, hassel: cell && !edit, showleds: showLeds}" :style="`width:${bounds().w * scale}px;height:${bounds().h * scale}px`" @click.self="sel = null; cell = null">
+      <div class="wall-canvas" :class="{editing: edit, freemode: freeMode && !edit, hassel: cell && !edit, showleds: showLeds}" :style="`width:${bounds().w * scale}px;height:${bounds().h * scale}px;--lc:#${data.led_color || '00E676'}`" @click.self="sel = null; cell = null">
         <template x-for="m in data.modules" :key="m.id">
           <div class="wmod" :data-id="m.id" :class="{free: !m.rows && !m.n, virtual: m.virtual, sel: sel && sel.id === m.id, overlap: data.overlap.includes(m.id), hit: hitSet.has(m.id), dragging: drag && drag.id === m.id, box: !m.rows, 'calib-open': calib && calibIndex(m.id) < 0, 'calib-set': calib && calibIndex(m.id) >= 0}"
                :style="`left:${m.x * scale}px;top:${m.y * scale}px;width:${m.w * scale}px;height:${m.h * scale}px`"
@@ -93,7 +93,7 @@
             </template>
           </div>
         </template>
-        <template x-for="d in edgeDots()" :key="d.k"><i class="wled-dot k-edge" :class="(d.on ? 'on ' : '') + d.side" :style="`left:${d.x}px;top:${d.y}px`" :title="'LED ' + d.n"><span x-text="d.n" x-show="d.on || scale >= 6"></span></i></template>
+        <template x-for="d in edgeDots()" :key="d.k"><i class="wled-dot k-edge" :class="(d.on ? 'on ' : '') + d.side + (d.clk ? ' clock' + (d.clk.lit ? ' tick' : '') : '')" :style="`left:${d.x}px;top:${d.y}px` + (d.clk ? `;--cc:#${d.clk.col}` : '')" :title="'LED ' + d.n + (d.clk ? ' – Uhr: ' + d.clk.label + ' ' + d.clk.w : '')"><span x-text="d.n" x-show="d.on || scale >= 6"></span></i></template>
         <div class="wspot" x-show="spot && !edit" x-cloak :style="spot ? `left:${spot.x}px;top:${spot.y}px;width:${spot.w}px;height:${spot.h}px` : ''"></div>
         <template x-if="edit && data.modules.length"><div class="wall-floor" :style="`top:${data.height * scale}px;width:${(data.width + 20) * scale}px`"></div></template>
         <div class="wall-empty" x-show="!data.modules.length && !(data.areas && data.areas.length)">

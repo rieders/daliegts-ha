@@ -8,7 +8,7 @@
   <tr><th>Ort</th><th>Artikel</th><th class="num">Erwartet</th><th>Aktion</th></tr>
   {% for lot in lots %}
   <tr id="lot-{{ lot.id }}">
-    <td class="small">{{ lot.location.name }} {% if has_wled() and me.can('wled_show') %}<button class="btn sm btn-led" data-locate='{"location_id": {{ lot.location_id }}}'>💡</button>{% endif %}</td>
+    <td class="small">{{ lot.location.name }} {% if has_wled() and me.can('wled_show') %}<button class="btn sm btn-led" data-locate='{"location_id": {{ lot.location_id }}, "purpose": "inventur"}'>💡</button>{% endif %}</td>
     <td><a href="/artikel/{{ lot.item_id }}">{{ lot.item.name }}</a>{% if lot.needs_review %} <span class="badge">prüfen</span>{% else %} <span class="badge ok">✔</span>{% endif %}<div class="small muted">{{ lot.item.description[:60] }}</div></td>
     <td class="num">{% if lot.item.stock_mode == 'coarse' %}<span class="amp {{ lot.coarse or 'empty' }}"></span>{% else %}{{ lot.quantity|qty(lot.item.unit) }}{% endif %}</td>
     <td>

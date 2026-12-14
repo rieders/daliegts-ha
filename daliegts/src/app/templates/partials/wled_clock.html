@@ -1,0 +1,35 @@
+<fieldset x-data='wledClock({{ c.id }}, {{ ck|tojson }}, {{ hint|tojson }}, {{ clock_tz|tojson }})' class="wled-clock">
+  <legend>⏰ Binäruhr (Gimmick)</legend>
+  <label class="inline"><input type="checkbox" x-model="cfg.enabled"> Uhr anzeigen, solange kein Fach leuchtet</label>
+  <div class="fields">
+    <div><label>Start-LED</label><input type="number" min="0" x-model.number="cfg.start"></div>
+    <div><label>Anzahl LEDs</label><input type="number" min="1" x-model.number="cfg.count"> <span class="small muted" x-text="'benötigt: ' + needed"></span></div>
+    <div><label>Format</label><select x-model="cfg.format"><option value="bin">binär (Std 5 · Min 6 · Sek 6 Bit)</option><option value="bcd">BCD (je Ziffer 2–4 Bit)</option></select></div>
+    <div><label>Reihenfolge</label><select x-model="cfg.msb"><option value="left">höchstes Bit links (kleinste LED-Nr.)</option><option value="right">höchstes Bit rechts</option></select></div>
+    <div><label class="inline"><input type="checkbox" x-model="cfg.seconds"> Sekunden</label></div>
+    <div><label>Farbe Stunden</label><input type="color" :value="'#' + cfg.color_h" @input="cfg.color_h = $event.target.value.slice(1).toUpperCase()"></div>
+    <div><label>Farbe Minuten</label><input type="color" :value="'#' + cfg.color_m" @input="cfg.color_m = $event.target.value.slice(1).toUpperCase()"></div>
+    <div x-show="cfg.seconds"><label>Farbe Sekunden</label><input type="color" :value="'#' + cfg.color_s" @input="cfg.color_s = $event.target.value.slice(1).toUpperCase()"></div>
+    <div><label>Helligkeit (1–255)</label><input type="number" min="1" max="255" x-model.number="cfg.brightness"></div>
+    <div><label>an von</label><input type="time" x-model="cfg.from"></div>
+    <div><label>bis</label><input type="time" x-model="cfg.to"></div>
+    <div><label>Zeitzone</label><input x-model="tz" placeholder="Europe/Berlin"></div>
+  </div>
+  <p class="small muted">Vorschlag: <span x-text="hint.text"></span> <button type="button" class="btn sm ghost" @click="useHint()">übernehmen</button></p>
+  <div class="clock-legend" title="So liest man die Uhr ab: Bitwerte der leuchtenden LEDs je Gruppe addieren">
+    <template x-for="(x, i) in slots" :key="i">
+      <div class="clock-led">
+        <small class="w" x-text="x.key ? x.w : ''"></small>
+        <i :style="lit(x) ? `background:${colorOf(x)};box-shadow:0 0 6px ${colorOf(x)}` : (x.key ? `border-color:${colorOf(x)}` : 'visibility:hidden')"></i>
+        <small class="n" x-text="cfg.start + i"></small>
+        <small class="g" x-text="labelOf(x)"></small>
+      </div>
+    </template>
+  </div>
+  <p class="small muted">Ablesen: In jeder Gruppe die Zahlen über den leuchtenden LEDs addieren – z. B. <b>Std</b> 16 + 2 = 18, <b>Min</b> 16 + 8 + 2 = 26, <b>Sek</b> 32 + 8 + 4 + 1 = 45 → 18:26:45. Bei BCD ergibt jede Gruppe eine Ziffer (×10 = Zehner). Dunkle LEDs zwischen den Gruppen sind Lücken.
+    Jetzt: <b x-text="String(now.h).padStart(2,'0') + ':' + String(now.m).padStart(2,'0') + (cfg.seconds ? ':' + String(now.s).padStart(2,'0') : '')"></b> <span x-show="!clockInWindow(cfg.from, cfg.to, now)">(außerhalb des Zeitfensters – Uhr aus)</span></p>
+  <p class="small muted">Die Uhr setzt nur ihre eigenen LEDs und sendet nur bei Änderung (jede Sekunde, ohne Sekunden jede Minute). Zeigt {{ APP_NAME }} ein Fach an, pausiert sie und erscheint danach wieder; „Alle LEDs aus“ pausiert sie bis zur nächsten Minute. Ein Ruhemodus-Effekt (Preset/Bestandsampel) hat Vorrang.</p>
+  <p class="flash err small" x-show="error" x-text="'⚠ ' + error"></p>
+  <p class="small" x-show="saved" x-text="saved"></p>
+  <button type="button" class="btn primary sm" @click="save()">Uhr speichern</button>
+</fieldset>

@@ -1,5 +1,50 @@
 # Changelog
 
+## v0.38.0 – 2026-12-14
+
+### Farben je Anlass
+- **Bisher** kam die Leuchtfarbe aus dem Fach (`LocationLight.color`), sonst vom Controller (`WledController.color`). `/api/v1/locate` nahm nur eine feste `color`. Buchen-Seite, Scanner, Suche, Wandansicht und 💡 schickten keine eigene Farbe. Nur „Alle Treffer anzeigen“ nutzte eine Palette je Artikel.
+- **Neu: eigene Farbe je Anlass.** Einstellbar im Menü „WLED“ unter „🎨 Farben je Anlass“, gilt für alle Controller, mit Audit-Eintrag:
+  - Einlagern `00FF40` (grün)
+  - Auslagern `FF5000` (orange-rot)
+  - Umbuchen `0060FF` (blau)
+  - Suchen/Anzeigen/💡 `FFFFFF` (weiß)
+  - Inventur `FFD000` (gelb)
+- **Umbuchen:** Quelle in der Auslagern-, Ziel in der Einlagern-Farbe, gleichzeitig in einem Befehl. Das gilt für die Buchen-Seite (Ziel-Fach gescannt) und den Scanner (Umlagern, Ziel gewählt).
+- **Wer welchen Anlass schickt:**
+  - Buchen-Seite: aus/um/ein je nach Modus
+  - Scanner: Info → suche, Einlagern → ein, Entnehmen → aus, Umlagern → um, Inventur → inventur
+  - Kommissionieren → aus
+  - Inventur-Seiten → inventur
+  - Wandansicht, 💡-Knöpfe, Suche → suche
+- **API `/api/v1/locate`:**
+  - Optional `"purpose": "ein|aus|um|suche|inventur"` und für das Umbuchen `"target_location_id"` bzw. `"target_location_ids"`.
+  - Ohne `purpose` wie bisher; eine ausdrückliche `color` hat Vorrang. Ein unbekannter Anlass wird mit Meldung abgelehnt.
+- **Wandansicht:** Leuchtende Punkte (Fach-LEDs und Kantenleisten) erscheinen in der Farbe für „Suchen“ statt immer grün. Die Kontrast-Umrandung bleibt.
+
+### Binäruhr (Gimmick, Standard aus)
+- **Je Controller im Menü „WLED“ einstellbar:**
+  - an/aus und LED-Bereich (Start-LED, Anzahl). Der Vorschlag nimmt die obere Leiste ab der zweiten waagerechten Kantenleiste, bei der Lagerwand LED 12.
+  - Format **binär** (Std 5 · Min 6 · Sek 6 Bit, je mit 1 LED Lücke = 19 LEDs) oder **BCD** (je Ziffer 2–4 Bit, Lücke zwischen allen Ziffern = 25 LEDs). Sekunden an/aus (12 bzw. 16 LEDs).
+  - Farben je Gruppe, Helligkeit (Standard 24), Zeitfenster (Standard 7–22 Uhr, sonst aus), Reihenfolge (höchstes Bit links/rechts) und Zeitzone (Standard Europe/Berlin, Sommerzeit über die Zeitzonen-Datenbank; fehlt sie, gilt die EU-Regel).
+- **Prüfung beim Speichern:** Reicht die Anzahl nicht, passt der Bereich nicht in die LED-Zahl des Controllers oder ist eine Uhrzeit, Farbe oder Zeitzone ungültig, kommt eine Meldung, nichts wird gespeichert, die Eingaben bleiben stehen.
+- **Hintergrund-Aufgabe im Server:** Takt jede Sekunde. Gesendet wird nur bei Änderung, jeweils EIN Befehl mit `seg.i` nur für den Uhrbereich; die übrigen LEDs bleiben unverändert.
+  - Die erste Anzeige und jede Anzeige nach einer Unterbrechung schaltet den Streifen ein, setzt die Uhr-Helligkeit, schaltet den Effekt aus und gibt das Segment frei.
+- **Vorrang:**
+  - Zeigt DaLiegt's ein Fach an (Suche, Buchen, Scan), pausiert die Uhr für diesen Controller und erscheint danach wieder vollständig.
+  - „Alle LEDs aus“ pausiert sie bis zur nächsten Minute.
+  - Ein Ruhemodus-Effekt (Preset, Bestandsampel) hat Vorrang. Eine ausgeschaltete WiFi-Steckdose wird nicht geweckt.
+- **Fehler:** Ist WLED nicht erreichbar, wartet die Uhr 5 s, 10 s, 20 s … bis 5 min. Der Hinweis „Binäruhr: n× nicht erreichbar …“ steht auf der WLED-Seite.
+- **Vorschau:**
+  - Im Menü „WLED“ eine Legende mit Bitwert, LED-Nummer und Gruppe über jeder Uhr-LED, mit der aktuellen Anzeige und einer Anleitung zum Ablesen.
+  - In der Wandansicht mit „LEDs anzeigen“ die Uhr-LEDs auf den Kantenleisten in ihrer Farbe: leuchtend, bzw. als Ring, wenn das Bit gerade 0 ist.
+- **Doku:** `docs/WLED_HARDWARE.md` (Farben je Anlass, Binäruhr), `docs/HOME_ASSISTANT.md` (neue Locate-Parameter).
+- **Tests:** `tests/test_v0380.py`
+  - Farbe je Anlass im gesendeten JSON, Fallback und ausdrückliche Farbe, Umbuchen zweifarbig in einem Befehl
+  - Binär und BCD für 18:26:45, Lücken, Bitreihenfolge, Zeitfenster, Sommer- und Winterzeit
+  - kein Senden ohne Änderung, Pause bei Fach-Anzeige und Fortsetzen, „Alle LEDs aus“ bis zur nächsten Minute, Backoff
+  - Speicher-Route mit Ablehnungen, Wandansicht-Daten
+
 ## v0.37.10 – 2026-12-14
 
 - **Beim Antippen eines Fachs leuchten nur dessen LEDs, nicht der ganze WLED-Streifen.** Anlass: Wand „Arbeitsplatz“, Controller ESP32 mit 40 LEDs. Ein Fach mit LED 8 und 13 ließ real alle 40 LEDs leuchten.

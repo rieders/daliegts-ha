@@ -41,7 +41,7 @@
       <div class="small muted">{{ s.path }} · zuletzt geprüft: {{ loc.last_checked_at|dt if loc.last_checked_at else 'noch nie' }}</div>
     </div>
     <div class="row">
-      {% if has_wled() and me.can('wled_show') %}<button class="btn sm btn-led" data-locate='{"location_id": {{ loc.id }}}'>💡</button>{% endif %}
+      {% if has_wled() and me.can('wled_show') %}<button class="btn sm btn-led" data-locate='{"location_id": {{ loc.id }}, "purpose": "inventur"}'>💡</button>{% endif %}
       <a class="btn sm" href="/orte/{{ loc.id }}?ansicht=liste">Öffnen</a>
     </div>
   </div>

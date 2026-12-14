@@ -292,7 +292,7 @@ details.more > summary { cursor: pointer; color: var(--accent); margin: 6px 0; }
 .wled-dot { position: absolute; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-radius: 50%; background: #ffd24d; border: 1.5px solid #5c4600; box-shadow: 0 0 4px rgba(255,210,77,.9); display: flex; align-items: center; justify-content: center; font-style: normal; }
 .wled-dot.k-row { background: #4dd2ff; border-color: #004a5c; box-shadow: 0 0 4px rgba(77,210,255,.9); }
 .wled-dot.k-cell { width: 6px; height: 6px; margin: -3px 0 0 -3px; }
-.wled-dot.on { background: #00e676; border-color: #00391b; box-shadow: 0 0 8px #00e676, 0 0 14px #00e676; width: 12px; height: 12px; margin: -6px 0 0 -6px; z-index: 2; }
+.wled-dot.on { background: var(--lc, #00e676); border-color: #00391b; box-shadow: 0 0 8px var(--lc, #00e676), 0 0 14px var(--lc, #00e676); width: 12px; height: 12px; margin: -6px 0 0 -6px; z-index: 2; }
 .wled-dot.k-cell.on { width: 8px; height: 8px; margin: -4px 0 0 -4px; }
 .wled-dot span { position: absolute; top: 10px; font-size: .5rem; line-height: 1; color: #fff; text-shadow: 0 0 2px #000, 0 0 2px #000; white-space: nowrap; }
 .wled-dot.k-row span { top: -2px; left: 11px; }
@@ -530,7 +530,7 @@ pre.code { background: var(--surface-2); border: 1px solid var(--border); border
 .wled-dot.shared { opacity: .45; border-style: dashed; box-shadow: none; }
 .wled-dot.shared.on { opacity: 1; }
 .wled-dot.k-edge { background: #ff4dd2; border-color: #5c004a; box-shadow: 0 0 5px rgba(255,77,210,.9); z-index: 3; }
-.wled-dot.k-edge.on { background: #00e676; border-color: #00391b; box-shadow: 0 0 8px #00e676, 0 0 14px #00e676; }
+.wled-dot.k-edge.on { background: var(--lc, #00e676); border-color: #00391b; box-shadow: 0 0 8px var(--lc, #00e676), 0 0 14px var(--lc, #00e676); }
 .wled-dot.k-edge span { top: -4px; left: 11px; }
 .wled-dot.k-edge.right span { left: auto; right: 11px; }
 .wled-dot.k-edge.top span, .wled-dot.k-edge.bottom span { top: 10px; left: -6px; }
@@ -687,7 +687,16 @@ tr.sel-row td:first-child .thumb { display: inline-flex; vertical-align: middle;
 .wled-dot.k-edge { z-index: 10; }
 .wled-dot.k-edge.on { z-index: 11; }
 /* Leuchtende Punkte: weißer + dunkler Ring, damit sie auch auf dem gelben gewählten Fach und auf Grün (Suchtreffer) sichtbar sind */
-.wled-dot.on, .wled-dot.k-edge.on { border: 2px solid #1b1f24; box-shadow: 0 0 0 2px #fff, 0 0 0 3.5px #1b1f24, 0 0 10px 3px #00e676; }
+.wled-dot.on, .wled-dot.k-edge.on { border: 2px solid #1b1f24; box-shadow: 0 0 0 2px #fff, 0 0 0 3.5px #1b1f24, 0 0 10px 3px var(--lc, #00e676); }
+/* v0.38.0: Binäruhr-Vorschau – leuchtende Uhr-LEDs in ihrer Gruppenfarbe, dunkle als Ring */
+.wled-dot.k-edge.clock { background: #1b1f24; border: 1.5px solid var(--cc, #888); box-shadow: none; }
+.wled-dot.k-edge.clock.tick { background: var(--cc); box-shadow: 0 0 0 1.5px #1b1f24, 0 0 8px var(--cc); }
+.wled-dot.k-edge.clock.on { background: var(--lc, #00e676); }
+.wled-clock .clock-legend { display: flex; flex-wrap: wrap; gap: 2px; margin: 8px 0; }
+.wled-clock .clock-led { display: flex; flex-direction: column; align-items: center; width: 30px; font-size: .62rem; line-height: 1.2; }
+.wled-clock .clock-led i { width: 14px; height: 14px; border-radius: 50%; background: #1b1f24; border: 2px solid #444; display: block; }
+.wled-clock .clock-led .n, .wled-clock .clock-led .g { color: var(--muted, #888); }
+.wled-clock .clock-led .w { font-weight: 600; min-height: 1em; }
 .wled-dot span { text-shadow: 0 0 2px #000, 0 0 2px #000, 0 0 3px #000; }
 /* Mit eingeblendeten LEDs werden Punkte am Modulrand nicht abgeschnitten */
 .wall-canvas.showleds .wmod { overflow: visible; }

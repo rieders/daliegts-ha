@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}WLED{% endblock %}
+{% block head %}<script src="/static/js/wled_clock.js?v={{ APP_VERSION }}" defer></script>{% endblock %}
 {% block content %}
 <div class="row spread"><h1>WLED-Controller</h1>
   <div class="row">
@@ -16,15 +17,31 @@
       {% if not c.enabled %}<span class="badge">deaktiviert</span>{% elif st.get('error') %}<span class="badge err" title="{{ st.error }}">Fehler</span>{% elif st.get('last_ok') %}<span class="badge ok">OK</span>{% endif %}</span></summary>
   {% if st.get('error') %}<p class="flash err small">{{ st.error }}</p>{% endif %}
   {% if st.get('warning') %}<p class="flash err small">⚠ {{ st.warning }}</p>{% endif %}
+  {% if st.get('clock_warning') %}<p class="flash err small">⚠ {{ st.clock_warning }}</p>{% endif %}
   {% if st.get('last_cmd') and me.can('wled_config', 2) %}<details class="small"><summary>Zuletzt gesendeter Befehl</summary><pre class="mono" style="white-space:pre-wrap;word-break:break-all">{{ st.last_cmd }}</pre></details>{% endif %}
   <div class="row" style="margin:8px 0">
     <form method="post" action="/wled/{{ c.id }}/test" class="inline"><button class="btn sm">Verbindung testen</button></form>
     {% if me.can('wled_config', 2) %}<button class="btn sm" hx-post="/wled/{{ c.id }}/durchzaehlen" hx-swap="none" onclick="toast('Jede 10. LED leuchtet weiß (0, 10, 20 …)')">LEDs durchzählen</button>{% endif %}
   </div>
   {% if me.can('wled_config', 2) %}{% with c=c %}{% include "partials/wled_form.html" %}{% endwith %}
+  {% with c=c, ck=clocks[c.id], hint=clock_hint[c.id] %}{% include "partials/wled_clock.html" %}{% endwith %}
   {% if me.can('wled_config', 4) %}<form method="post" action="/wled/{{ c.id }}/loeschen" style="margin-top:8px"><button class="btn sm danger" data-confirm="Controller und alle LED-Zuordnungen löschen?">Löschen</button></form>{% endif %}{% endif %}
 </details>
 {% else %}<p class="muted">Noch kein Controller. Lege unten deinen ESP32/ESP8266 mit WLED an.</p>{% endfor %}
+{% if ctrls and me.can('wled_config', 2) %}
+<details class="card"><summary><b>🎨 Farben je Anlass</b> <span class="small muted">gilt für alle Controller</span>
+  {% for k, (label, _d) in purposes.items() %}<span class="swatch" title="{{ label }}" style="display:inline-block;width:12px;height:12px;border-radius:50%;background:#{{ pcolors[k] }};border:1px solid #0006;vertical-align:middle"></span>{% endfor %}</summary>
+  <form method="post" action="/wled/farben">
+    <div class="fields">
+      {% for k, (label, d) in purposes.items() %}
+      <div><label>{{ label }}</label><input type="color" value="#{{ pcolors[k] }}" oninput="this.nextElementSibling.value=this.value.slice(1)"><input type="hidden" name="{{ k }}" value="{{ pcolors[k] }}"> <span class="small muted">Standard #{{ d }}</span></div>
+      {% endfor %}
+    </div>
+    <p class="small muted">Einlagern/Einräumen, Auslagern/Entnehmen/Kommissionieren, Umbuchen, Suchen (Antippen in der Wand, 💡, Scanner-Info), Inventur. Beim Umbuchen leuchten <b>Quelle</b> in der Auslagern- und <b>Ziel</b> in der Einlagern-Farbe gleichzeitig. Mehrere Artikel auf einmal („Alle Treffer anzeigen“) bekommen weiterhin je Artikel eine eigene Farbe. Die API <span class="mono">/api/v1/locate</span> nimmt dafür <span class="mono">"purpose": "ein|aus|um|suche|inventur"</span>; ohne Anlass gilt wie bisher die Farbe des Fachs bzw. Controllers.</p>
+    <button class="btn primary">Farben speichern</button>
+  </form>
+</details>
+{% endif %}
 {% if me.can('wled_config', 2) %}
 <details class="card" {{ 'open' if not ctrls }}><summary><b>＋ Controller hinzufügen</b></summary>{% with c=None %}{% include "partials/wled_form.html" %}{% endwith %}</details>
 {% else %}<p class="note">Zum Einrichten von Controllern bitte den Admin-Modus einschalten.</p>{% endif %}

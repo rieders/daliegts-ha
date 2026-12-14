@@ -21,7 +21,17 @@ from ..services.items import catalog_search, create_from_catalog, create_item, i
 from ..services.locations import TreeCache
 from ..services.search import SearchQuery, search
 from ..services.walls import wall_of
-from ..services.wled import MULTI_PALETTE, clamp_duration, clean_color, controller_infos, manager, resolve_targets, targets_for_locations
+from ..services.wled import (
+    MULTI_PALETTE,
+    PURPOSES,
+    clamp_duration,
+    clean_color,
+    controller_infos,
+    manager,
+    purpose_colors,
+    resolve_targets,
+    targets_for_locations,
+)
 from .items import resolve_location
 
 router = APIRouter(prefix="/api/v1", tags=["API"])
@@ -150,6 +160,11 @@ class LocateBody(BaseModel):
     item_ids: list[int] | None = None
     duration: float | None = None
     color: str | None = None
+    # v0.38.0: Anlass ein|aus|um|suche|inventur -> Farbe aus „WLED › Farben je Anlass“; ohne Anlass wie bisher
+    purpose: str | None = None
+    # Umbuchen: Ziel-Fach(er) – Quelle leuchtet in der Auslagern-, Ziel in der Einlagern-Farbe, gleichzeitig
+    target_location_id: int | None = None
+    target_location_ids: list[int] | None = None
 
 
 @router.post("/locate")
@@ -175,8 +190,19 @@ async def api_locate(body: LocateBody, db: Session = Depends(get_db), ctx=Depend
         if item:
             palette_locs += [lot.location for lot in item.lots if lot.location]
     locs = [l for l in locs if l is not None]
+    if body.purpose is not None and body.purpose not in PURPOSES:
+        return {"ok": False, "message": f"Unbekannter Anlass „{body.purpose}“ (erlaubt: {', '.join(PURPOSES)}).", "targets": []}
+    dest_ids = ([body.target_location_id] if body.target_location_id else []) + (body.target_location_ids or [])
+    dest = [x for x in (db.get(Location, i) for i in dest_ids) if x is not None]
+    colors = purpose_colors(db)
     color = clean_color(body.color)
+    if not color and body.purpose == "um" and dest:
+        color = colors["aus"]  # Quelle wie Auslagern, Ziel wie Einlagern
+    elif not color and body.purpose:
+        color = colors[body.purpose]
     targets = targets_for_locations(db, locs, [color] if color else None)
+    if dest:
+        targets += targets_for_locations(db, dest, [colors["ein"] if body.purpose == "um" else (color or colors["ein"])])
     targets += targets_for_locations(db, palette_locs, MULTI_PALETTE if multi else ([color] if color else None))
     if not targets:
         return {"ok": False, "message": "Für diesen Ort sind keine LEDs zugeordnet.", "targets": []}

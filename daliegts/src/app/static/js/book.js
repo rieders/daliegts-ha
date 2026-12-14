@@ -19,7 +19,7 @@ function bookApp(cfg) {
       this.camAutostart(cfg.camAutostart);  // v0.37.2
       this.focusScan();
     },
-    led(payload) { if (this.caps.canLed) api("/api/v1/locate", payload).catch(() => {}); },  // leise: kein Hinweis, wenn keine LEDs
+    led(payload) { if (this.caps.canLed) api("/api/v1/locate", { purpose: this.mode, ...payload }).catch(() => {}); },  // v0.38.0: Farbe je Anlass (aus|um|ein)  // leise: kein Hinweis, wenn keine LEDs
     short(path) { if (!path) return "ohne Ort"; const p = path.split(" / "); return p.slice(-2).join(" › "); },
     fmt(v) { return v === null || v === undefined ? "–" : String(+(+v).toFixed(3)).replace(".", ","); },
     num(v) { const n = parseFloat(String(v).replace(",", ".")); return Number.isFinite(n) ? n : NaN; },
@@ -87,7 +87,9 @@ function bookApp(cfg) {
     // ------------------------------------------------ Ablauf
     onLocation(loc) {
       this.results = [];
-      if (this.caps.canLed && loc.has_lights) this.led({ location_id: loc.id });
+      const moving = this.mode === "um" && this.lot && this.lot.location_id;
+      if (moving && this.caps.canLed) this.led({ location_id: this.lot.location_id, target_location_id: loc.id });  // Quelle + Ziel zweifarbig
+      else if (this.caps.canLed && loc.has_lights) this.led({ location_id: loc.id });
       if (this.mode === "ein") { this.reset(); this.target = loc; toast("Ziel: " + loc.path); return this.focusScan(); }
       if (this.mode === "um" && (this.lot || (this.item && !this.activeLots(this.item).length))) return this.arrive(loc);
       // Ausbuchen / Umbuchen ohne Artikel: Fach als Quelle – Bestände dort zur Auswahl
