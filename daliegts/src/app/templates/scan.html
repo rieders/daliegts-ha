@@ -156,16 +156,56 @@
       <template x-for="f in assign.options" :key="f.id"><button class="btn sm" style="margin:3px" @click="loadFurniture(f)" x-text="f.path + ' (' + f.children + ')'"></button></template>
     </div>
     <div x-show="assign.furniture">
-      <div class="row spread"><b x-text="assign.furniture && assign.furniture.path"></b><button class="btn sm ghost" @click="assign.furniture=null">anderes Möbel</button></div>
-      <p>Nächstes Fach: <b style="font-size:1.3rem" x-text="assign.cells[assign.idx] ? assign.cells[assign.idx].name : 'fertig 🎉'"></b>
-        <span class="small muted" x-text="(assign.idx+1) + ' / ' + assign.cells.length"></span></p>
-      <div class="row">
-        <button class="btn sm" @click="assign.idx=Math.max(0,assign.idx-1); ledCell()">← zurück</button>
-        <button class="btn sm" @click="assign.idx++; ledCell()">überspringen →</button>
-        <button class="btn sm" x-show="assign.last" @click="undoAssign()">↶ letzte Zuordnung</button>
+      <div class="row spread"><b x-text="assign.furniture && assign.furniture.path"></b><button class="btn sm ghost" @click="assign.furniture=null; assign.started=false">anderes Möbel</button></div>
+      <!-- 1. Zählregel + Vorschau -->
+      <div x-show="!assign.started">
+        <p class="small muted" x-show="assign.stats && assign.stats.total" x-text="assign.stats && ('Importierte InvenTree-Orte: ' + assign.stats.total + ', davon ' + assign.stats.with_stock + ' mit Bestand – beim Scannen ihrer Etiketten kannst du sie ins neue Fach übernehmen.')"></p>
+        <label>Zählregel der alten Etiketten (Fach 1, 2, …)</label>
+        <select :value="assign.rule" @change="loadOrder($event.target.value)">
+          <template x-for="(label, k) in assign.rules" :key="k"><option :value="k" :selected="k === assign.rule" x-text="label + (k === assign.suggested ? (assign.saved ? ' – gemerkt' : ' – Vorschlag') : '')"></option></template>
+        </select>
+        <p class="small muted">Vorschau – so werden die Etiketten der Reihe nach zugeordnet:</p>
+        <ol class="label-preview small">
+          <template x-for="c in assign.cells" :key="c.id"><li><span x-text="'Fach ' + c.seq + ' → '"></span><b x-text="c.name"></b><span class="muted" x-show="c.aliases.length"> (hat schon ein Etikett)</span></li></template>
+        </ol>
+        <button class="btn primary" @click="startAssign()">Start bei Fach <span x-text="(assign.cells[assign.idx] || {}).seq || 1"></span></button>
       </div>
-      <div class="row" style="margin-top:6px;flex-wrap:wrap">
-        <template x-for="(c, i) in assign.cells" :key="c.id"><button class="btn sm" :class="{primary: i===assign.idx}" @click="assign.idx=i; ledCell()" x-text="c.name + (c.aliases.length ? ' ✔' : '')"></button></template>
+      <!-- 2. Scannen -->
+      <div x-show="assign.started">
+        <p class="label-status" x-text="assign.msg"></p>
+        <p>Nächstes Etikett: <b style="font-size:1.3rem" x-text="assign.cells[assign.idx] ? 'Fach ' + assign.cells[assign.idx].seq + ' → ' + assign.cells[assign.idx].name : 'fertig 🎉'"></b>
+          <span class="small muted" x-text="Math.min(assign.idx + 1, assign.cells.length) + ' / ' + assign.cells.length"></span></p>
+        <p class="flash warn small" x-show="assign.warn" x-text="'⚠ ' + assign.warn"></p>
+        <div class="flash warn small" x-show="assign.conflict">
+          <span x-text="assign.conflict && assign.conflict.message"></span>
+          <span x-show="assign.conflict && assign.conflict.owner.path" x-text="assign.conflict && ('(' + assign.conflict.owner.path + ')')"></span>
+          <!-- v0.38.1: alter Ort hat Bestand/Unterorte -> komplett übernehmen (Zusammenführung) als Hauptweg -->
+          <template x-if="hasContent(assign.conflict)">
+            <div style="margin-top:4px">
+              <p><b x-text="takeoverPreview(assign.conflict)"></b></p>
+              <div class="row" x-show="!assign.confirmTakeover">
+                <button class="btn sm primary" @click="assign.confirmTakeover = true">Alten Ort hierher übernehmen</button>
+                <button class="btn sm" @click="moveConflict()">Nur Etikett umhängen</button>
+                <button class="btn sm" @click="skipCell()">Fach überspringen</button>
+              </div>
+              <div x-show="assign.confirmTakeover">
+                <p>Bestand, Unterorte, Etiketten und Historie wandern ins neue Fach, der alte Ort wird danach gelöscht. <b>Nicht rückgängig</b> – „zurück“ geht danach nicht mehr.
+                  <span x-text="assign.backupDone ? 'Sicherung dieser Sitzung: ' + assign.backupDone : 'Vorher wird automatisch eine Sicherung angelegt.'"></span></p>
+                <div class="row"><button class="btn sm danger" @click="takeoverConflict()">Ja, übernehmen</button><button class="btn sm" @click="assign.confirmTakeover = false">Abbrechen</button></div>
+              </div>
+            </div>
+          </template>
+          <div class="row" style="margin-top:4px" x-show="!hasContent(assign.conflict)"><button class="btn sm primary" @click="moveConflict()">hierher umhängen</button><button class="btn sm" @click="skipCell()">Fach überspringen</button></div>
+        </div>
+        <div class="row" style="flex-wrap:wrap">
+          <button class="btn sm" x-show="assign.history.length" @click="undoAssign()">↶ zurück</button>
+          <button class="btn sm" @click="skipCell()">überspringen →</button>
+          <span class="row"><input type="number" min="1" :max="assign.cells.length" x-model="assign.seqInput" placeholder="Nr." style="width:70px" @keydown.enter.prevent="setNumber()"><button class="btn sm" @click="setNumber()">Nummer setzen</button></span>
+          <button class="btn sm ghost" @click="assign.started=false">Reihenfolge ändern</button>
+        </div>
+        <div class="row" style="margin-top:6px;flex-wrap:wrap">
+          <template x-for="(c, i) in assign.cells" :key="c.id"><button class="btn sm" :class="{primary: i===assign.idx}" @click="assign.seqInput = c.seq; setNumber()" x-text="c.seq + ' ' + c.name + (c.aliases.length ? ' ✔' : '')"></button></template>
+        </div>
       </div>
     </div>
   </div>

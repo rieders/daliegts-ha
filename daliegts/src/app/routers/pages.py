@@ -75,7 +75,9 @@ def search_page(request: Request, q: str = "", kategorie: str = "", ort: str = "
     # Code direkt erkannt? -> sofort springen
     if q.strip() and not any([kategorie, ort, art, unter_min, pfs]):
         r = resolve(db, q)
-        if r.kind != "unknown" and r.code and (r.code[:2] in ("L-", "A-", "S-") or r.code.startswith(("INVENTREE", "AU-", "PR-"))):
+        # v0.38.1: auch zugeordnete alte Etiketten (Lagerort-Alias, InvenTree-QR) springen direkt zum Fach bzw. Bestand
+        if r.kind != "unknown" and r.code and (r.code[:2] in ("L-", "A-", "S-") or r.code.upper().startswith(("INVENTREE", "AU-", "PR-"))
+                                               or r.kind in ("location", "lot")):
             return redirect(_url_for_resolved(r, db))
     items, total = search(db, sq)  # ohne Suchbegriff: alle Artikel (A–Z, seitenweise)
     tc = TreeCache(db)

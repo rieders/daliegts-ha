@@ -340,6 +340,33 @@ def order_cells(spec: FurnitureSpec, cells: list[dict]) -> list[dict]:
     return sorted(cells, key=key)
 
 
+# v0.38.1: Zählregeln für „Vorhandene Etiketten zuordnen“ (Fach 1, 2, … der alten Etiketten -> Zelle)
+LABEL_RULES = {"rows": "zeilenweise (A1, A2, … B1 …)", "bands": "Blöcke wie Parkside 17er (Kiste, Schubladen, Kiste)",
+               "cols": "spaltenweise (A1, B1, … A2 …)"}
+
+
+def label_rule_of(furniture: Location) -> tuple[str, bool]:
+    """(Regel, gemerkt?) – gemerkt je Magazin, sonst Vorschlag: Blöcke, wenn es Kisten über mehrere Reihen gibt."""
+    saved = (furniture.layout or {}).get("label_rule")
+    if saved in LABEL_RULES:
+        return saved, True
+    if any(c.grid_row and (c.grid_rowspan or 1) > 1 and (c.grid_colspan or 1) == 1 for c in furniture.children):
+        return "bands", False
+    return "rows", False
+
+
+def label_order(furniture: Location, rule: str) -> list[Location]:
+    """Fächer in der Reihenfolge der alten Etiketten. rows: Reihe für Reihe; cols: Spalte für Spalte;
+    bands: je Kisten-Block (Reihen, die hohe Kisten gemeinsam überspannen) Spalte für Spalte, darin von oben nach unten –
+    beim Parkside 17er also linke Kiste, Schublade oben, Schublade unten, rechte Kiste, zuletzt die große Schublade."""
+    grid = [c for c in furniture.children if c.grid_row and c.grid_col]
+    rest = sorted((c for c in furniture.children if not (c.grid_row and c.grid_col)), key=lambda c: (c.sort_order, natural_key(c.name)))
+    cells = [{"row": c.grid_row, "col": c.grid_col, "rowspan": c.grid_rowspan or 1, "obj": c} for c in grid]
+    spec = FurnitureSpec(name="", rows=furniture.grid_rows or max([c["row"] for c in cells] or [1]),
+                         count_direction=rule if rule in LABEL_RULES else "rows")
+    return [c["obj"] for c in order_cells(spec, cells)] + rest
+
+
 def _cell_name(spec: FurnitureSpec, cell: dict, seq: int) -> str:
     r, c = cell["row"], cell["col"]
     if spec.bottom_up:

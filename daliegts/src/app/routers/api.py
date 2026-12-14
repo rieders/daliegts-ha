@@ -135,6 +135,48 @@ def api_cells(loc_id: int, db: Session = Depends(get_db), ctx=Depends(require("l
              "aliases": [a.code for a in c.aliases]} for c in kids]
 
 
+@router.get("/locations/{loc_id}/label-order")
+def api_label_order(loc_id: int, rule: str = "", db: Session = Depends(get_db), ctx=Depends(require("locations", 1))):
+    """v0.38.1: Reihenfolge der alten Etiketten (Fach 1, 2, …) -> Zelle, nach Zählregel; ohne Regel die gemerkte bzw. vorgeschlagene."""
+    from ..services.locations import LABEL_RULES, label_order, label_rule_of
+
+    loc = db.get(Location, loc_id)
+    if not loc:
+        raise HTTPException(404, "Lagerort nicht gefunden")
+    suggested, saved = label_rule_of(loc)
+    rule = rule if rule in LABEL_RULES else suggested
+    cells = [{"seq": i + 1, "id": c.id, "name": c.name, "code": c.code, "row": c.grid_row, "col": c.grid_col,
+              "rs": c.grid_rowspan or 1, "cs": c.grid_colspan or 1, "aliases": [a.code for a in c.aliases]}
+             for i, c in enumerate(label_order(loc, rule))]
+    return {"rule": rule, "suggested": suggested, "saved": saved, "rules": LABEL_RULES, "cells": cells}
+
+
+@router.post("/locations/{loc_id}/label-order")
+def api_label_order_save(loc_id: int, body: dict = Body(...), db: Session = Depends(get_db), ctx=Depends(require("locations", 2))):
+    """Zählregel je Magazin merken (Vorschlag beim nächsten Mal)."""
+    from ..services.locations import LABEL_RULES
+
+    loc = db.get(Location, loc_id)
+    if not loc:
+        raise HTTPException(404, "Lagerort nicht gefunden")
+    rule = body.get("rule")
+    if rule not in LABEL_RULES:
+        raise HTTPException(400, f"Unbekannte Zählregel „{rule}“.")
+    if (loc.layout or {}).get("label_rule") != rule:
+        loc.layout = {**(loc.layout or {}), "label_rule": rule}
+        audit.log(db, ctx.user_id, "update", "location", loc.id, f"Etiketten-Zählregel {loc.name}: {LABEL_RULES[rule]}")
+        db.commit()
+    return {"ok": True, "rule": rule}
+
+
+@router.get("/imported-locations")
+def api_imported_locations(source: str = "inventree", db: Session = Depends(get_db), ctx=Depends(require("locations", 1))):
+    """v0.38.1: Zahl der importierten Orte und wie viele davon noch Bestand haben (nur zählen)."""
+    from ..services import locmerge
+
+    return locmerge.imported_stats(db, source)
+
+
 @router.get("/locations")
 def api_locations(q: str = "", furniture: bool = False, db: Session = Depends(get_db), ctx=Depends(require("locations", 1))):
     tc = TreeCache(db)
@@ -411,16 +453,77 @@ class AliasBody(BaseModel):
     item_id: int | None = None
     lot_id: int | None = None
     code: str
+    # v0.38.1 (Etiketten zuordnen): move = Etikett eines anderen Lagerorts hierher umhängen; expect_seq = erwartete Fachnummer
+    move: bool = False
+    expect_seq: int | None = None
+    # takeover = den alten Ort samt Bestand, Unterorten, Etiketten und Historie in dieses Fach übernehmen (locmerge, nicht
+    # rückgängig); backup = vorher eine Sicherung anlegen (die Oberfläche schickt das beim ersten Übernehmen einer Sitzung)
+    takeover: bool = False
+    backup: bool = False
+
+
+def _label_check(owner: Location | None, expect_seq: int | None) -> str:
+    """Namensprüfung aus den importierten InvenTree-Lagerorten: „Etikett ist Fach7, erwartet Fach 6“."""
+    import re as _re
+
+    if owner is None or not expect_seq:
+        return ""
+    nums = _re.findall(r"\d+", owner.name)
+    if nums and int(nums[-1]) != expect_seq:
+        return f"Etikett ist „{owner.name}“, erwartet Fach {expect_seq}."
+    return ""
 
 
 @router.post("/alias")
 def api_alias(body: AliasBody, db: Session = Depends(get_db), ctx=Depends(require("items", 1))):
+    from fastapi.responses import JSONResponse
+
+    from ..models import LocationAlias
+    from ..services import locmerge
+
     kind, tid = ("lot", body.lot_id) if body.lot_id else ("location", body.location_id) if body.location_id else ("item", body.item_id)
+    moved_from, note = None, ""
     if tid:
         try:
             check_free(db, body.code, kind, tid)
         except CodeConflict as e:
-            raise HTTPException(409, str(e))
+            r = resolve(db, body.code)
+            owner = db.get(Location, r.id) if r.kind == "location" else None
+            if not ((body.move or body.takeover) and kind == "location" and owner is not None):
+                info = {"kind": r.kind, "id": r.id}
+                if owner is not None:
+                    info.update(name=owner.name, path=TreeCache(db).path(owner.id), movable=kind == "location",
+                                content=locmerge.content_summary(db, owner))
+                return JSONResponse({"detail": str(e), "owner": info, "check": _label_check(owner, body.expect_seq)}, status_code=409)
+            if body.takeover:  # alten Ort komplett übernehmen – vorhandene Zusammenführung
+                check(ctx, "locations", 4)
+                dst = db.get(Location, tid)
+                summary = locmerge.content_summary(db, owner)
+                backup = ""
+                if body.backup:
+                    from ..services.backup import backup_database
+
+                    backup = backup_database(label="vor-etiketten-uebernahme").name
+                old_name, old_path = owner.name, TreeCache(db).path(owner.id)
+                note = _label_check(owner, body.expect_seq)
+                try:
+                    stats = locmerge.merge_into(db, owner, dst)
+                except ValueError as exc:
+                    db.rollback()
+                    return JSONResponse({"detail": str(exc)}, status_code=400)
+                audit.log(db, ctx.user_id, "update", "location", dst.id,
+                          f"{old_path} → {dst.name} übernommen (Etiketten zuordnen): {stats.locations} Orte, "
+                          f"{stats.lots + stats.merged_lots} Bestände, {stats.labels} Etiketten")
+                db.commit()
+                return {"ok": True, "code": r.code, "check": note, "backup": backup, "undoable": False,
+                        "taken_over": {"name": old_name, "path": old_path, **summary, "labels": stats.labels}}
+            check(ctx, "locations", 2)
+            for a in db.scalars(select(LocationAlias).where(LocationAlias.code == r.code, LocationAlias.location_id == owner.id)):
+                db.delete(a)
+            db.flush()
+            moved_from = {"id": owner.id, "name": owner.name}
+            note = _label_check(owner, body.expect_seq)
+            audit.log(db, ctx.user_id, "update", "location", owner.id, f"Etikett {r.code} umgehängt nach #{tid}")
     if body.lot_id:
         check(ctx, "stock", 2)
         if db.get(StockLot, body.lot_id) is None:
@@ -434,7 +537,30 @@ def api_alias(body: AliasBody, db: Session = Depends(get_db), ctx=Depends(requir
             raise HTTPException(404, "Lagerort nicht gefunden")
         a = add_location_alias(db, body.location_id, body.code, "scan")
         db.commit()
-        return {"ok": True, "code": a.code}
+        return {"ok": True, "code": a.code, "moved_from": moved_from, "check": note}
+
+
+class AliasRemoveBody(BaseModel):
+    location_id: int
+    code: str
+    restore_location_id: int | None = None  # Rückgängig nach dem Umhängen: Etikett wieder dem alten Lagerort geben
+
+
+@router.post("/alias/remove")
+def api_alias_remove(body: AliasRemoveBody, db: Session = Depends(get_db), ctx=Depends(require("locations", 2))):
+    """v0.38.1: Letzte Zuordnung rückgängig – nimmt das Etikett diesem Lagerort wieder ab."""
+    from ..models import LocationAlias
+
+    a = db.scalar(select(LocationAlias).where(LocationAlias.code == body.code, LocationAlias.location_id == body.location_id))
+    if a is None:
+        raise HTTPException(404, "Dieses Etikett gehört nicht (mehr) zu diesem Fach.")
+    db.delete(a)
+    db.flush()
+    if body.restore_location_id and db.get(Location, body.restore_location_id) is not None:
+        db.add(LocationAlias(location_id=body.restore_location_id, code=a.code, source="scan"))  # Schlüssel unverändert
+    audit.log(db, ctx.user_id, "delete", "location", body.location_id, f"Etikett {body.code} entfernt (rückgängig)")
+    db.commit()
+    return {"ok": True}
     if body.item_id:
         check(ctx, "items", 2)
         if db.get(Item, body.item_id) is None:

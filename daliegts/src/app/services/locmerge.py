@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..models import Location, LocationAlias, StockLot, StockMovement
+from ..models import ExternalId, Location, LocationAlias, ShoppingItem, StockLot, StockMovement
 from . import locations as locsvc
 from .codes import add_location_alias
 
@@ -63,6 +63,16 @@ def merge_into(db: Session, src: Location, dst: Location, stats: MergeStats | No
     for a in list(db.scalars(select(LocationAlias).where(LocationAlias.location_id == src.id))):
         a.location_id = dst.id
         stats.labels += 1
+    # v0.38.1: Historie, Einkaufsliste und Import-Zuordnung zeigen danach auf den neuen Ort (sonst würden sie beim Löschen leer)
+    for mv in db.scalars(select(StockMovement).where((StockMovement.from_location_id == src.id) | (StockMovement.to_location_id == src.id))):
+        if mv.from_location_id == src.id:
+            mv.from_location_id = dst.id
+        if mv.to_location_id == src.id:
+            mv.to_location_id = dst.id
+    for si in db.scalars(select(ShoppingItem).where(ShoppingItem.location_id == src.id)):
+        si.location_id = dst.id
+    for ex in db.scalars(select(ExternalId).where(ExternalId.entity == "location", ExternalId.entity_id == src.id)):
+        ex.entity_id = dst.id
     db.flush()
     add_location_alias(db, dst.id, src.code, "zusammengeführt")
     stats.labels += 1
@@ -140,6 +150,27 @@ def pairing(sources: list[Location], targets: list[Location], offset: int = 0, p
         j = (nums[i] - base if mode == "nummer" else i) + offset
         out.append((s, targets[j] if 0 <= j < len(targets) else None))
     return out
+
+
+def content_summary(db: Session, loc: Location) -> dict:
+    """v0.38.1: Was liegt im Ort (inkl. Unterorte)? Für die Vorschau „Fach1 (importiert): 3 Artikel, 2 Bestände -> A1“."""
+    tc = locsvc.TreeCache(db)
+    ids = [loc.id, *tc.descendants(loc.id)]
+    lots = list(db.scalars(select(StockLot).where(StockLot.location_id.in_(ids))))
+    imported = db.scalar(select(ExternalId.source).where(ExternalId.entity == "location", ExternalId.entity_id == loc.id)) or ""
+    return {"lots": len(lots), "items": len({x.item_id for x in lots}), "children": len(ids) - 1, "imported": imported}
+
+
+def imported_stats(db: Session, source: str = "inventree") -> dict:
+    """Wie viele importierte Orte (z. B. InvenTree) gibt es noch, wie viele davon mit Bestand (inkl. Unterorte)? Nur zählen.
+    Schon in ein Fach übernommene zählen nicht mehr (die Import-Zuordnung zeigt dann auf ein Rasterfach)."""
+    tc = locsvc.TreeCache(db)
+    ids = set(db.scalars(select(Location.id).where(Location.grid_row.is_(None), Location.id.in_(
+        select(ExternalId.entity_id).where(ExternalId.source == source, ExternalId.entity == "location")))))
+    occupied = set(db.scalars(select(StockLot.location_id).where(StockLot.location_id.is_not(None),
+                                                                 StockLot.status.not_in(("lost", "used")))))
+    with_stock = sum(1 for i in ids if occupied & {i, *tc.descendants(i)})
+    return {"total": len(ids), "with_stock": with_stock}
 
 
 def content_count(db: Session, loc: Location) -> int:

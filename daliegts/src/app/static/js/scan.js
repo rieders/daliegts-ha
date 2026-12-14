@@ -151,7 +151,8 @@ function scanApp(cfg) {
     manualCode: "", searchResults: [],
     item: null, loc: null, lot: null, target: null, moveWhole: null, unknownCode: null, unknownLabel: null, qty: 1, checked: {},
     qc: { name: "", key: "", catalog: [], category: "", location: "", locationPath: "", qty: 1, barcode: "" },
-    assign: { furniture: null, options: [], cells: [], idx: 0, last: null },
+    assign: { furniture: null, options: [], cells: [], idx: 0, rule: "rows", rules: {}, suggested: "", saved: false, started: false,
+              history: [], msg: "", warn: "", conflict: null, seqInput: "", confirmTakeover: false, backupDone: false, stats: null },
 
     init() {
       if (cfg.unknown) this.handle(cfg.unknown);
@@ -175,7 +176,7 @@ function scanApp(cfg) {
       if (m === "umlagern") return this.moveWhole ? "Ziel-Lagerort scannen" : !this.lot ? "Artikel scannen, Bestand wählen (oder ganzen Ort scannen)" : !this.target ? "Ziel-Lagerort scannen" : "Menge bestätigen";
       if (m === "inventur") return !this.loc ? "Lagerort/Fach scannen" : "Artikel scannen oder abhaken";
       if (m === "neu") return "Foto, Name, Ort – fertig";
-      if (m === "zuordnen") return !this.assign.furniture ? "Möbel wählen" : "Etikett am markierten Fach scannen";
+      if (m === "zuordnen") return !this.assign.furniture ? "Möbel wählen" : !this.assign.started ? "Reihenfolge prüfen, dann Start" : "Nächstes Etikett scannen";
       return "";
     },
     needsQty() {
@@ -363,36 +364,101 @@ function scanApp(cfg) {
 
     // ------------------------------------------------ Etiketten zuordnen
     async furnitureSearch(q) { this.assign.options = await api("/api/v1/locations?furniture=1&q=" + encodeURIComponent(q), undefined, "GET"); },
+    // v0.38.1: Etiketten der Reihe nach (Fach 1, 2, …) nach Zählregel zuordnen – mit Vorschau, zurück, überspringen, Nummer setzen
     async loadFurniture(f) {
-      this.assign.furniture = f;
-      this.assign.cells = await api(`/api/v1/locations/${f.id}/cells`, undefined, "GET");
-      this.assign.idx = Math.max(0, this.assign.cells.findIndex((c) => !c.aliases.length));
+      Object.assign(this.assign, { furniture: f, started: false, history: [], msg: "", warn: "", conflict: null, seqInput: "", confirmTakeover: false });
+      await this.loadOrder("");
+      api("/api/v1/imported-locations", undefined, "GET").then((r) => { this.assign.stats = r; }).catch(() => {});
+    },
+    async loadOrder(rule) {
+      const f = this.assign.furniture;
+      const r = await api(`/api/v1/locations/${f.id}/label-order?rule=${encodeURIComponent(rule || "")}`, undefined, "GET");
+      Object.assign(this.assign, { cells: r.cells, rule: r.rule, rules: r.rules, suggested: r.suggested, saved: r.saved });
+      this.assign.idx = Math.max(0, r.cells.findIndex((c) => !c.aliases.length));
+    },
+    async startAssign() {
+      if (this.caps.canAlias) api(`/api/v1/locations/${this.assign.furniture.id}/label-order`, { rule: this.assign.rule }).catch(() => {});  // je Magazin merken
+      this.assign.started = true;
+      this.assign.msg = "Los geht's: " + this.nextText();
       this.ledCell();
     },
-    ledCell() {
-      const c = this.assign.cells[this.assign.idx];
-      if (c && this.caps.canLed) api("/api/v1/locate", { location_id: c.id, duration: 60, purpose: "suche" }).catch(() => {});
+    cellAt(i) { return this.assign.cells[i]; },
+    nextText() {
+      const c = this.cellAt(this.assign.idx);
+      return c ? `als Nächstes: Fach ${c.seq} → ${c.name}` : "alle Fächer erledigt 🎉";
     },
-    async assignCode(code) {
-      const c = this.assign.cells[this.assign.idx];
+    ledCell(purpose = "suche", cell = null) {
+      const c = cell || this.cellAt(this.assign.idx);
+      if (c && this.caps.canLed) api("/api/v1/locate", { location_id: c.id, duration: 60, purpose }).catch(() => {});
+    },
+    async assignCode(code, move = false, takeover = false) {
+      const A = this.assign, c = this.cellAt(A.idx);
+      if (!A.started) { toast("Erst die Reihenfolge prüfen und „Start“ drücken"); return; }
       if (!c) { toast("Alle Fächer erledigt"); return; }
+      A.conflict = null; A.warn = ""; A.confirmTakeover = false;
       try {
-        const r = await api("/api/v1/alias", { location_id: c.id, code });
-        c.aliases.push(r.code);
-        this.assign.last = { cell: c, code: r.code };
-        toast(`✔ ${c.name}`);
-        this.assign.idx++;
-        this.ledCell();
-      } catch (e) { toast("Fehler: " + e.message, 4000); }
+        const body = { location_id: c.id, code, move, expect_seq: c.seq };
+        if (takeover) Object.assign(body, { takeover: true, backup: !A.backupDone });  // erstes Übernehmen der Sitzung: vorher Backup
+        const r = await api("/api/v1/alias", body);
+        if (!c.aliases.includes(r.code)) c.aliases.push(r.code);
+        A.idx++;
+        if (r.taken_over) {
+          // Übernahme (Zusammenführung) ist nicht rückgängig zu machen: „zurück“ reicht nicht mehr davor
+          if (r.backup) A.backupDone = r.backup;
+          A.history = [];
+          const t = r.taken_over;
+          A.msg = `Fach ${c.seq} → ${c.name} ✓ – „${t.name}“ übernommen (${t.items} Artikel, ${t.lots} Bestände${t.children ? ", " + t.children + " Unterorte" : ""}), ` + this.nextText();
+          if (A.stats) A.stats = { total: Math.max(0, A.stats.total - 1), with_stock: Math.max(0, A.stats.with_stock - (t.lots ? 1 : 0)) };
+        } else {
+          A.history.push({ type: "assign", idx: A.idx - 1, cell: c, code: r.code, movedFrom: r.moved_from });
+          A.msg = `Fach ${c.seq} → ${c.name} ✓` + (r.moved_from ? ` (umgehängt von „${r.moved_from.name}“)` : "") + ", " + this.nextText();
+        }
+        A.warn = r.check || "";
+        this.ledCell("ein", c);  // Kontrolle: das eben zugeordnete Fach leuchtet in der Einlagern-Farbe
+      } catch (e) {
+        if (e.status === 409 && e.data && e.data.owner && e.data.owner.movable) {
+          A.conflict = { code, owner: e.data.owner, check: e.data.check || "", message: e.data.detail };
+          A.warn = e.data.check || "";
+        } else toast("Fehler: " + e.message, 4000);
+      }
+    },
+    moveConflict() { const k = this.assign.conflict; if (k) this.assignCode(k.code, true); },
+    takeoverConflict() { const k = this.assign.conflict; if (k) this.assignCode(k.code, false, true); },
+    hasContent(k) { const n = k && k.owner && k.owner.content; return !!n && (n.lots > 0 || n.children > 0); },
+    takeoverPreview(k) {
+      if (!k || !k.owner || !k.owner.content) return "";
+      const n = k.owner.content, c = this.cellAt(this.assign.idx);
+      return `${k.owner.name}${n.imported ? " (importiert)" : ""}: ${n.items} Artikel, ${n.lots} Bestände${n.children ? ", " + n.children + " Unterorte" : ""} → ${c ? c.name : "?"}`;
+    },
+    skipCell() {
+      const A = this.assign, c = this.cellAt(A.idx);
+      if (!c) return;
+      A.history.push({ type: "skip", idx: A.idx });
+      A.idx++; A.conflict = null; A.warn = "";
+      A.msg = `Fach ${c.seq} → ${c.name} übersprungen, ` + this.nextText();
+      this.ledCell();
+    },
+    setNumber() {
+      const A = this.assign, n = parseInt(A.seqInput, 10);
+      if (!(n >= 1 && n <= A.cells.length)) { toast(`Nummer 1–${A.cells.length} eingeben`); return; }
+      A.history.push({ type: "jump", idx: A.idx });
+      A.idx = n - 1; A.seqInput = ""; A.conflict = null; A.warn = "";
+      A.msg = "Weiter bei " + this.nextText().replace("als Nächstes: ", "");
+      this.ledCell();
     },
     async undoAssign() {
-      // Letzte Zuordnung zurücknehmen: gleiches Etikett dem vorherigen Fach wieder abnehmen, indem es neu zugeordnet wird
-      const last = this.assign.last;
-      if (!last) return;
-      this.assign.idx = this.assign.cells.indexOf(last.cell);
-      last.cell.aliases = last.cell.aliases.filter((a) => a !== last.code);
-      this.assign.last = null;
-      toast("Fach erneut scannen – das Etikett wird neu zugeordnet");
+      // „zurück“: letzte Aktion rückgängig – eine Zuordnung wird dem Fach wieder abgenommen (umgehängte Etiketten gehen zurück)
+      const A = this.assign, h = A.history.pop();
+      if (!h) return;
+      A.conflict = null; A.warn = "";
+      if (h.type === "assign") {
+        try {
+          await api("/api/v1/alias/remove", { location_id: h.cell.id, code: h.code, restore_location_id: h.movedFrom ? h.movedFrom.id : null });
+        } catch (e) { toast("Fehler: " + e.message, 4000); A.history.push(h); return; }
+        h.cell.aliases = h.cell.aliases.filter((x) => x !== h.code);
+      }
+      A.idx = h.idx;
+      A.msg = (h.type === "assign" ? `Zuordnung Fach ${h.cell.seq} → ${h.cell.name} zurückgenommen, ` : "Zurück, ") + this.nextText();
       this.ledCell();
     },
   };

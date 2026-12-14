@@ -1,5 +1,50 @@
 # Changelog
 
+## v0.38.1 – 2026-12-14
+
+### Scanner „Vorhandene Etiketten zuordnen“ ausgebaut (kein neuer Modus)
+- **Bisher:**
+  - Möbel wählen, dann Etiketten Fach für Fach scannen, immer streng zeilenweise. Das nächste Fach leuchtete in der Suchen-Farbe.
+  - „← zurück“ und „überspringen“ bewegten nur die Markierung. „↶ letzte Zuordnung“ nahm das Etikett nicht wirklich ab; es wurde erst beim nächsten Scan umgehängt.
+  - War ein Etikett schon vergeben (z. B. ein InvenTree-QR an einem importierten Lagerort), kam nur die Fehlermeldung „gehört schon zu …“.
+  - InvenTree-QR-Codes (`{"stocklocation": n}`) erkannte DaLiegt's schon immer, ebenso URLs und Groß-/Kleinschreibung.
+- **Zählregeln:** zeilenweise (A1, A2, … B1 …), Blöcke wie beim Parkside 17er, spaltenweise.
+  - Bei den Blöcken geht es je Kisten-Block Spalte für Spalte von oben nach unten: linke Kiste, Schublade oben, Schublade unten, rechte Kiste, zuletzt die große Schublade. Die Blöcke werden aus dem Raster abgeleitet (Kisten = Zellen über mehrere Reihen).
+  - Für Kleinteilemagazin 1 ergibt das 1 A1, 2 A2, 3 B2, 4 A3, 5 C1 … 16 G3, 17 I1.
+  - Die Regel wird je Magazin gemerkt. Ohne gemerkte Regel gibt es einen Vorschlag: Blöcke, wenn es Kisten über mehrere Reihen gibt, sonst zeilenweise.
+- **Vorschau vor dem Start:** eine Liste „Fach n → Zelle“ für das ganze Magazin. Fächer, die schon ein Etikett haben, sind markiert.
+- **Beim Scannen:**
+  - Anzeige „Fach 5 → C1 ✓, als Nächstes: Fach 6 → C2“.
+  - Das eben zugeordnete Fach leuchtet zur Kontrolle in der Einlagern-Farbe.
+  - Knöpfe:
+    - **zurück**: nimmt die letzte Aktion wirklich zurück; das Etikett wird dem Fach wieder abgenommen, ein umgehängtes geht an den alten Lagerort zurück.
+    - **überspringen**: Fach ohne oder mit unlesbarem Etikett.
+    - **Nummer setzen**: bei Fach n weitermachen.
+- **Doppelzuordnung:**
+  - Gehört das Etikett schon einem anderen Lagerort, erscheinen der Ort und die Knöpfe „hierher umhängen“ und „Fach überspringen“; umgehängt wird nur auf Wunsch und mit Audit-Eintrag.
+  - Namensprüfung über die importierten InvenTree-Lagerorte: Bei Abweichung erscheint z. B. „Etikett ist „Fach7“, erwartet Fach 6.“.
+  - Einen Live-Zugang zu InvenTree hat DaLiegt's nicht (der Import läuft über Dateien), daher keine Online-Abfrage.
+- **Alten Ort samt Bestand übernehmen:**
+  - Die InvenTree-Etiketten gehören zu importierten Orten („…/Kleinteilemagazin1/Fach1“), in denen der Bestand liegt. Nur das Etikett umzuhängen ließe den Bestand dort, und die Wand bliebe „leer“.
+  - Hat der bisherige Ort Bestand oder Unterorte, gibt es als Hauptknopf **„Alten Ort hierher übernehmen“** mit Vorschau, z. B. „Fach1 (importiert): 3 Artikel, 2 Bestände → A1“, und Bestätigung. „Nur Etikett umhängen“ bleibt die zweite Option.
+  - Ohne Bestand und Unterorte bleibt es wie bisher.
+  - Die Übernahme nutzt die vorhandene Zusammenführung (`services/locmerge.py`): Bestand (gleiche Artikel werden zusammengelegt), Unterorte und alle Etiketten wandern ins neue Fach, der alte Ort wird gelöscht. Sein eigener Code bleibt als Etikett gültig.
+  - **Neu in der Zusammenführung, gilt auch für „Orte zusammenführen“:** Lagerbewegungen (Historie), Einkaufslisten-Einträge und die Import-Zuordnung (`external_ids`) zeigen danach auf den neuen Ort. Bisher wären die Verweise der Historie beim Löschen leer geworden, und ein erneuter Import hätte den alten Ort neu angelegt.
+  - **Nicht rückgängig:** Die Zusammenführung lässt sich nicht sauber umkehren, weil zusammengelegte Bestände und der gelöschte Ort fehlen. Das sagt die Bestätigung deutlich. Danach verschwindet „zurück“ für alles davor.
+  - Vor der ersten Übernahme einer Sitzung legt DaLiegt's automatisch eine Sicherung an (`…-vor-etiketten-uebernahme.sqlite`, wie bei „Barcodes prüfen“). Audit-Eintrag je Übernahme. Recht: Lagerorte Stufe 4, wie „Zusammenführen“.
+  - Zählung im Modus: „Importierte InvenTree-Orte: n, davon m mit Bestand“ (noch nicht übernommene, Bestand inkl. Unterorte), auch per `GET /api/v1/imported-locations`.
+- **API:**
+  - `GET/POST /api/v1/locations/{id}/label-order` (Reihenfolge nach Regel bzw. Regel merken)
+  - `POST /api/v1/alias/remove` (rückgängig)
+  - `POST /api/v1/alias` mit `move` und `expect_seq`; ein Konflikt liefert jetzt Besitzer und Namensprüfung mit (409).
+- **Alte Etiketten überall:** Info, Buchen, Einlagern, Umbuchen und Wandsuche lösten zugeordnete Etiketten schon auf. **Behoben:** Im Suchfeld (Handscanner auf der Suche bzw. Startseite) sprangen zugeordnete alte Etiketten und InvenTree-QR-Codes nicht zum Fach, sondern starteten eine Textsuche.
+- Tests: `tests/test_v0381.py`
+  - Regel b exakt für das 17er, Regel a für ein 33er (8 × 4 + große Schublade), spaltenweise, Regel merken
+  - zurück, überspringen, Nummer setzen
+  - InvenTree-Konflikt mit Namensprüfung, Umhängen und Rückgängig
+  - altes Etikett in Info, Suche, Einlagern und Umbuchen
+  - Übernahme mit Bestand: Bestand im neuen Fach, Historie und Import-Zuordnung umgehängt, Etikett öffnet das neue Fach, alter Ort weg, Backup nur beim ersten Mal; ohne Bestand wie bisher; Zählung
+
 ## v0.38.0 – 2026-12-14
 
 ### Farben je Anlass
