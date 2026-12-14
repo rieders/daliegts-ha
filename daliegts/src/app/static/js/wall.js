@@ -531,13 +531,30 @@ function wallEditor(cfg) {
     addEdge(axis) {
       const cid = this.controllers[0] ? this.controllers[0].id : 0;
       const end = Math.max(0, ...this.edges.filter((e) => e.controller_id === cid).map((e) => { const i = this.edgeInfo(e); return i ? i.end : e.start; }));
+      const last = this.edges.filter((e) => e.controller_id === cid).slice(-1)[0];
       this.edges.push({ id: "n" + Date.now() % 100000, axis, side: axis === "rows" ? "left" : "top", controller_id: cid, start: end, mode: "cells", pitch_mm: 16.7,
-        offset_cm: 0, merge_mm: 15, positions: "", reverse: false });
+        offset_cm: 0, merge_mm: 15, positions: "", reverse: axis === "rows", module_id: last ? last.module_id || 0 : 0, after: last ? last.id : "" });
       this.edgesDirty = true;
     },
     async saveEdges() {
       await this.act({ action: "edges", edges: this.edges.map((e) => ({ id: e.id, axis: e.axis, side: e.side, controller_id: e.controller_id, start: e.start, mode: e.mode,
-        pitch_mm: e.pitch_mm, offset_cm: e.offset_cm, merge_mm: e.merge_mm, positions: e.positions, reverse: e.reverse })) });
+        pitch_mm: e.pitch_mm, offset_cm: e.offset_cm, merge_mm: e.merge_mm, positions: e.positions, reverse: e.reverse,
+        module_id: e.module_id || 0, after: e.after || "" })) });
+    },
+    edgeModules() { return this.data.modules.filter((m) => m.rows && !m.virtual); },
+    edgeStartLabel(e) { return e.axis === "rows" ? (e.reverse ? "unten" : "oben") : (e.reverse ? "rechts" : "links"); },
+    gridBox(m) {
+      // Lage des Fachrasters im Modul (unter der Kopfzeile) in Pixeln – die LEDs sollen an den Fächern sitzen, nicht an der Kopfzeile
+      const el = document.querySelector(`.wmod[data-id="${m.id}"] .wgw`);
+      const H = m.h * this.scale;
+      if (!el || !el.offsetHeight) return { top: m.y * this.scale, h: H };
+      return { top: m.y * this.scale + el.offsetTop, h: el.offsetHeight };
+    },
+    edgeY(p, m) {
+      // Wand-cm → Pixel; innerhalb eines Moduls ins Fachraster abgebildet
+      if (!m || p < m.y - 0.01 || p > m.y + m.h + 0.01) return p * this.scale;
+      const g = this.gridBox(m);
+      return g.top + (p - m.y) / m.h * g.h;
     },
     holderUrl(e, ext) {
       const q = new URLSearchParams(this.holder || {}).toString();
@@ -557,9 +574,20 @@ function wallEditor(cfg) {
           if (e.axis === "rows") { lo = sm.y + (cc.r - 1) / sm.rows * sm.h; hi = sm.y + (cc.r - 1 + cc.rs) / sm.rows * sm.h; }
           else { lo = sm.x + (cc.c - 1) / sm.cols * sm.w; hi = sm.x + (cc.c - 1 + cc.cs) / sm.cols * sm.w; }
         }
+        // an ein Magazin gebunden: an dessen Seite über dessen Höhe/Breite, sonst am Rand aller Magazine
+        const bm = e.module_id ? ms.find((m) => m.id === e.module_id) : null;
+        const x0 = bm ? bm.x : minX, x1 = bm ? bm.x + bm.w : maxX, y0 = bm ? bm.y : minY, y1 = bm ? bm.y + bm.h : maxY;
         e.pos.forEach((p, i) => {
-          const x = e.axis === "rows" ? (e.side === "left" ? minX + 1 : maxX - 1) : p, y = e.axis === "rows" ? p : (e.side === "top" ? minY + 1 : maxY - 1);
-          out.push({ k: e.id + "_" + i, x: x * this.scale, y: y * this.scale, n: e.nums[i], on: !!cc && p >= lo - 0.01 && p <= hi + 0.01, side: e.side });
+          let x, y;
+          if (e.axis === "rows") {
+            x = (e.side === "left" ? x0 + 0.6 : x1 - 0.6) * this.scale;
+            const m = bm || ms.filter((m) => p >= m.y - 0.01 && p <= m.y + m.h + 0.01).sort((a, b) => (e.side === "left" ? a.x - b.x : b.x + b.w - a.x - a.w))[0];
+            y = this.edgeY(p, m);
+          } else {
+            x = p * this.scale;
+            y = (e.side === "top" ? y0 + 0.6 : y1 - 0.6) * this.scale;
+          }
+          out.push({ k: e.id + "_" + i, x, y, n: e.nums[i], on: !!cc && p >= lo - 0.01 && p <= hi + 0.01, side: e.side });
         });
       });
       return out;

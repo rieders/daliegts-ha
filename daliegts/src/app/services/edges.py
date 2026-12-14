@@ -6,6 +6,11 @@ Die Positionen kommen aus den Fächern selbst („eine LED je Fach“), aus eine
 eigenen Liste (z. B. für eine gedruckte Leiste mit einzelnen Pixelplatinen genau neben jedem Fach).
 
 Aus derselben Positionsliste lässt sich die 3D-Druck-Halterung (OpenSCAD) erzeugen.
+
+v0.37.7: Eine Leiste kann an ein Magazin gebunden sein („module_id“). Dann sitzt sie an dessen Seite, über dessen
+volle Höhe bzw. Breite, ihre LEDs kommen nur aus dessen Fächern, und eigene Positionen werden in mm ab der Unterkante
+(senkrecht, „ab Regalboden“) bzw. ab der linken Außenkante (waagerecht) angegeben. Mit „after“ beginnt die Nummerierung
+direkt hinter einer anderen Leiste (z. B. senkrecht von unten nach oben, dann über die Ecke in die obere Leiste).
 """
 from __future__ import annotations
 
@@ -38,7 +43,16 @@ class Cell:
 
 # ------------------------------------------------------------------ Konfiguration
 def edges_of(wall: Location) -> list[dict]:
-    return list((wall.layout or {}).get("edges", []))
+    """Gespeicherte Leisten; bei „after“ wird die Start-LED aus dem Ende der Vorgänger-Leiste berechnet."""
+    raw = [{"module_id": 0, "after": "", **e} for e in (wall.layout or {}).get("edges", [])]
+    if not any(e["after"] for e in raw):
+        return raw
+    cells, ends = wall_cells(wall), {}
+    for e in raw:
+        if e["after"] in ends:
+            e["start"] = ends[e["after"]]
+        ends[e["id"]] = e["start"] + len(positions_for(e, cells))
+    return raw
 
 
 def _num(v, default: float, lo: float, hi: float) -> float:
@@ -65,6 +79,7 @@ def parse_positions(raw) -> list[float]:
 def clean_edges(db: Session, wall: Location, edges: list[dict]) -> list[dict]:
     """Prüft die Leisten-Konfiguration (Controller muss existieren, Werte werden begrenzt)."""
     out, used_ids = [], set()
+    mods = {m.id for m in wall.children if m.wall_x is not None and m.grid_rows}
     for i, e in enumerate(edges[:8]):
         cid = int(e.get("controller_id") or 0)
         if not cid or db.get(WledController, cid) is None:
@@ -76,7 +91,9 @@ def clean_edges(db: Session, wall: Location, edges: list[dict]) -> list[dict]:
         while eid in used_ids:
             eid += "x"
         used_ids.add(eid)
-        out.append({"id": eid, "axis": axis, "side": side, "controller_id": cid, "start": int(_num(e.get("start"), 0, 0, 5000)), "mode": mode,
+        mid = int(e.get("module_id") or 0)
+        after = str(e.get("after") or "")[:12]
+        out.append({"module_id": mid if mid in mods else 0, "after": after if after in used_ids - {eid} else "","id": eid, "axis": axis, "side": side, "controller_id": cid, "start": int(_num(e.get("start"), 0, 0, 5000)), "mode": mode,
                     "pitch_mm": round(_num(e.get("pitch_mm"), 16.7, 3, 200), 2), "offset_cm": round(_num(e.get("offset_cm"), 0, -500, 500), 2),
                     "merge_mm": round(_num(e.get("merge_mm"), 15, 0, 100), 1),
                     "positions": ", ".join(f"{p:g}" for p in parse_positions(e.get("positions"))), "reverse": bool(e.get("reverse"))})
@@ -103,9 +120,18 @@ def wall_cells(wall: Location) -> list[Cell]:
     return out
 
 
+def module_rect(edge: dict, cells: list[Cell]) -> tuple[float, float, float, float] | None:
+    """(x, y, w, h) des Magazins, an das die Leiste gebunden ist (None = Leiste über die ganze Wand)."""
+    mid = edge.get("module_id") or 0
+    m = next((c.loc.parent for c in cells if c.loc.parent_id == mid), None) if mid else None
+    return (m.wall_x, m.wall_y, m.wall_w or 40, m.wall_h or 30) if m is not None else None
+
+
 def positions_for(edge: dict, cells: list[Cell]) -> list[float]:
     """LED-Positionen (cm, in Wandkoordinaten) aufsteigend: bei „rows“ von oben nach unten, bei „cols“ von links nach rechts."""
     axis, mode = edge["axis"], edge["mode"]
+    if edge.get("module_id"):
+        return _module_positions(edge, cells)
     if mode == "manual":
         return parse_positions(edge.get("positions"))
     spans = [c.span(axis) for c in cells]
@@ -127,6 +153,37 @@ def positions_for(edge: dict, cells: list[Cell]) -> list[float]:
     return [round(sum(g) / len(g) + edge["offset_cm"], 3) for g in groups][:600]
 
 
+def _module_positions(edge: dict, cells: list[Cell]) -> list[float]:
+    """Leiste an einem Magazin: Positionen nur aus dessen Fächern bzw. in mm ab Unterkante / linker Außenkante."""
+    axis, mode = edge["axis"], edge["mode"]
+    rect = module_rect(edge, cells)
+    if rect is None:
+        return []
+    x0, y0, w, h = rect
+    own = [c for c in cells if c.loc.parent_id == edge["module_id"]]
+    if mode == "manual":  # mm ab Regalboden (senkrecht) bzw. ab linker Außenkante (waagerecht)
+        mm = parse_positions(edge.get("positions"))
+        return sorted(round(y0 + h - v / 10, 3) if axis == "rows" else round(x0 + v / 10, 3) for v in mm)
+    lo, hi = (y0, y0 + h) if axis == "rows" else (x0, x0 + w)
+    if mode == "pitch":
+        step = edge["pitch_mm"] / 10.0
+        n = max(1, int((hi - lo) / step + 1e-6))
+        out = [lo + step / 2 + i * step for i in range(min(n, 600))]
+        if axis == "rows":  # Streifen beginnt an der Unterkante
+            out = [hi - (p - lo) for p in out]
+        return sorted(round(p + edge["offset_cm"], 3) for p in out)
+    # eine LED je Zeile/Spalte: die schmalsten Fächer setzen die LEDs, breitere (z. B. Kisten über mehrere Zeilen)
+    # bekommen nur dann eine eigene, wenn in ihrem Bereich noch keine sitzt
+    tol = float(edge.get("merge_mm", 15)) / 10
+    pos: list[float] = []
+    for a, b in sorted({c.span(axis) for c in own}, key=lambda s: (round(s[1] - s[0], 3), s[0])):
+        mid = (a + b) / 2
+        if any(a - 0.01 <= p <= b + 0.01 for p in pos) or any(abs(p - mid) < tol for p in pos):
+            continue
+        pos.append(mid)
+    return sorted(round(p + edge["offset_cm"], 3) for p in pos)[:600]
+
+
 def led_numbers(edge: dict, count: int) -> list[int]:
     """LED-Nummer je Position (Position 0 = oben/links). Mit „umkehren“ läuft der Strip von unten/rechts."""
     nums = [edge["start"] + i for i in range(count)]
@@ -136,6 +193,8 @@ def led_numbers(edge: dict, count: int) -> list[int]:
 def leds_of_cell(edge: dict, positions: list[float], numbers: list[int], cell: Cell) -> list[int]:
     lo, hi = cell.span(edge["axis"])
     inside = [i for i, p in enumerate(positions) if lo - 0.01 <= p <= hi + 0.01]
+    if edge.get("module_id") and cell.loc.parent_id != edge["module_id"]:
+        return sorted(numbers[i] for i in inside)  # Leiste an einem anderen Magazin: nur LEDs genau in Höhe/Breite des Fachs
     if not inside and positions:
         mid = (lo + hi) / 2
         inside = [min(range(len(positions)), key=lambda i: abs(positions[i] - mid))]
@@ -206,7 +265,9 @@ def edge_data(wall: Location) -> list[dict]:
         pos = positions_for(e, cells)
         nums = led_numbers(e, len(pos))
         gaps = [round((b - a) * 10, 1) for a, b in zip(pos, pos[1:], strict=False)]
-        out.append({**e, "pos": pos, "nums": nums, "count": len(pos), "end": e["start"] + len(pos), "min_gap_mm": min(gaps) if gaps else None})
+        rect = module_rect(e, cells)
+        out.append({**e, "pos": pos, "nums": nums, "count": len(pos), "end": e["start"] + len(pos), "min_gap_mm": min(gaps) if gaps else None,
+                     "rect": list(rect) if rect else None})
     return out
 
 

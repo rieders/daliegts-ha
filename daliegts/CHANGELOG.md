@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.37.7 – 2026-12-14
+
+- **Senkrechte Kantenleiste am Magazin (Wandansicht).** Anlass: Am Arbeitsplatz im Hobbyraum zeigte die Wandansicht die senkrechte Leiste unter dem Parkside 17er, frei in der Luft und mit 7 statt 9 LEDs. Eine LED war außerdem falsch zugeordnet.
+  - **Ursache (Rechenweg, nicht die Zeichnung):** Eine Kantenleiste galt bisher immer für die ganze Wand. Im Modus „eine LED je Fach“ nahm sie die Fächermitten **aller** Magazine. Mitten, die weniger als den Mindestabstand (15 mm) auseinanderliegen, fasste sie zusammen, und zwar verkettet. So entstand aus den 9 Zeilen des 17ers und den anders geteilten Zeilen der Nachbarmagazine eine gemischte Liste. Diese reichte bis in die Höhe tiefer hängender Magazine. Gezeichnet wurde sie am linken Rand aller Magazine. Die Nummern liefen außerdem immer oben los, außer „Strip läuft von unten/rechts“ war angehakt. Die so berechneten LED-Nummern waren gespeichert, also waren auch die Daten falsch. Zusätzlich lagen die Punkte um die Höhe der Modul-Kopfzeile neben den Fächern.
+  - **Neu je Leiste:**
+    - **Magazin:** Die Leiste sitzt nur an diesem Magazin, über seine volle Höhe bzw. Breite, und bekommt ihre LEDs nur aus dessen Fächern. „Eine LED je Fach“ setzt dort je Zeile bzw. Spalte eine LED. Breitere Fächer, z. B. Kisten über mehrere Zeilen, nutzen die LEDs in ihrem Bereich mit. **Eigene Positionen** werden dann in **mm ab Unterkante** (Regalboden) bzw. **ab linker Außenkante** angegeben, z. B. `30, 70, 115, 160, 200, 245, 290, 335, 380`. Fächer anderer Magazine bekommen von einer solchen Leiste nur LEDs, die genau in ihrer Höhe sitzen, keine „nächstgelegene“.
+    - **Start der Kette (Einspeisung):** senkrecht oben/unten, waagerecht links/rechts. Ersetzt den Haken „Strip läuft von unten/rechts“; gespeichert wird weiter dasselbe Feld.
+    - **Nummern „direkt nach Leiste …“:** Die Leiste zählt über die Ecke weiter. Die Start-LED wird aus dem Ende der Vorgänger-Leiste berechnet und passt sich an, wenn diese mehr oder weniger LEDs bekommt.
+  - **Zeichnung:** Gebundene Leisten liegen an der gewählten Seite des Magazins. Senkrechte LEDs werden ins Fachraster unter der Kopfzeile abgebildet. Die Beschriftung zeigt, wo LED „Start“ sitzt.
+  - Lage und Start werden im Kasten „Kantenleisten“ eingestellt, nicht per Ziehen oder „Einmessen“. Das gilt weiterhin nur für LED-Ketten über Module.
+  - Bereits gespeicherte Leisten ohne Magazin verhalten sich wie bisher. Damit die Korrektur wirkt, die Leisten einmal umstellen und „LEDs berechnen & speichern“ drücken.
+- Tests: `tests/test_v0377.py`
+
 ## v0.37.6 – 2026-12-13
 
 - **„Per Foto erkennen“ liest den Barcode selbst (ZXing, vor der KI).** Anlass: U2 – Achtung Baby (Barcode 6 02557 97009 8 deutlich auf der Rückseite) wurde nicht zuverlässig gefunden; die KI liest Barcodes unsicher, eine falsche Ziffer heißt „nichts gefunden“.
