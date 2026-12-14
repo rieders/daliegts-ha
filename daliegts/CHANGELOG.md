@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.37.10 – 2026-12-14
+
+- **Beim Antippen eines Fachs leuchten nur dessen LEDs, nicht der ganze WLED-Streifen.** Anlass: Wand „Arbeitsplatz“, Controller ESP32 mit 40 LEDs. Ein Fach mit LED 8 und 13 ließ real alle 40 LEDs leuchten.
+  - **Bisheriger Befehl** (POST `/json/state`, beim Antippen, 💡 und `/api/v1/locate`): `{"on":true,"bri":150,"seg":{"id":0,"i":[0,40,"000000",8,9,"00FF00",13,14,"00FF00"]}}`. Der ganze Bereich wurde also schon schwarz gesetzt, aber:
+    - Effekt, Grundfarbe und ein vorhandener Freeze des Segments blieben stehen.
+    - WLED blendete mit Übergang über.
+    - Es wurde nicht geprüft, ob das Segment auf dem Controller existiert und alle LEDs abdeckt. Ist die Segment-Nr. falsch, ignoriert WLED den `seg`-Teil, und `"on":true` schaltet den ganzen Streifen im letzten Effekt ein. Genau das Bild „alle LEDs an“.
+  - **Neuer Befehl:** `{"on":true,"bri":150,"transition":0,"seg":{"id":0,"fx":0,"col":[[0,0,0]],"frz":false,"i":[0,40,"000000",8,9,"00FF00",13,14,"00FF00"]}}`. Effekt aus, Grundfarbe schwarz, Freeze lösen (WLED füllt beim Setzen einzelner LEDs dann schwarz und friert ein), kein Überblenden, alle LEDs ausdrücklich gesetzt. Es leuchten nur die LEDs, die DaLiegt's setzt, egal ob vorher ein Preset, das Einschalt-Preset oder ein Effekt lief.
+  - **Vor der ersten Anzeige** liest DaLiegt's den Zustand des Controllers, bei jeder Einstellung für „danach“. Dabei merkt es sich Effekt und Farbe des Segments und prüft das Segment: Fehlt es, deckt es nicht alle LEDs ab, oder meldet WLED eine andere LED-Zahl, steht ein Hinweis auf der WLED-Seite und im Log.
+  - **Danach** (Leuchtdauer vorbei, „Alle LEDs aus“):
+    - Bei „aus“: `{"on":false,"seg":{"id":0,"frz":false,"fx":…,"col":…}}`. Der Streifen ist aus, das Segment wieder frei, Effekt und Farbe wie vorher. So zeigt WLED beim nächsten Einschalten von Hand nicht das eingefrorene Fach-Bild.
+    - Bei „vorheriger Zustand“ wird zusätzlich der Segment-Effekt wiederhergestellt; bisher blieb er auf dem Stand der Anzeige.
+    - Bei „Preset“ unverändert.
+  - **Diagnose:** Auf der WLED-Seite steht unter jedem Controller „Zuletzt gesendeter Befehl“. Im Log steht jeder Befehl auf Debug-Stufe. „Verbindung testen“ meldet auch Segment-Probleme und eine abweichende LED-Zahl.
+- Tests: `tests/test_v03710.py` (genau dieser Fall mit gemocktem WLED: Befehl setzt LED 0–39 schwarz und nur 8 und 13 an; Ausschalten und Wiederherstellen mit altem Effekt; Segment-Prüfung; Verbindungstest), `tests/test_wled.py` an das Freigeben des Segments beim Ausschalten angepasst.
+
 ## v0.37.9 – 2026-12-14
 
 - **Warnung „LED doppelt vergeben“ ohne falsche Treffer.** Anlass: In der Wand „Arbeitsplatz“ meldete v0.37.8 auch nach „Alle Fach-LEDs zurücksetzen“ und dem Speichern z. B. „LED 0 ist doppelt vergeben: Kantenleiste 1 (senkrecht, Kleinteilemagazin 1) und Fach I1.“ Diese Fächer bekommen die Reihen-LED absichtlich geteilt von der Leiste.

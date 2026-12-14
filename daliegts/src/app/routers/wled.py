@@ -121,6 +121,8 @@ async def test(cid: int, request: Request, db: Session = Depends(get_db), ctx=De
     if res["ok"]:
         info = res["info"] or {}
         flash(request, f"Verbunden: {info.get('name', '')} – WLED {info.get('ver', '?')}, {info.get('leds', {}).get('count', '?')} LEDs.")
+        for issue in res.get("issues") or []:
+            flash(request, issue, "err")
     else:
         flash(request, f"Nicht erreichbar: {res['error']}", "err")
     return redirect("/wled")

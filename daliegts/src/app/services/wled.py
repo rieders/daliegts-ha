@@ -1,12 +1,17 @@
 """WLED-Ansteuerung: Fächer beleuchten, Blinkcodes für Abteile, Auto-Timeout, Ruhemodus.
 
 Protokoll: WLED JSON-API, POST http://<host>/json/state mit Einzel-LED-Steuerung über seg.i:
-    {"on": true, "bri": 180, "seg": {"id": 0, "i": [0, 60, "000000", 12, 15, "00FF00"]}}
-Ranges sind [start, stop) – stop exklusiv.
+    {"on": true, "bri": 180, "transition": 0,
+     "seg": {"id": 0, "fx": 0, "col": [[0, 0, 0]], "frz": false, "i": [0, 60, "000000", 12, 15, "00FF00"]}}
+Ranges sind [start, stop) – stop exklusiv. v0.37.10: Effekt aus (fx 0), Grundfarbe schwarz, Freeze lösen (WLED füllt beim
+nächsten „i“ schwarz und friert ein) und der ganze Bereich schwarz – es leuchten nur die LEDs, die DaLiegt's setzt,
+egal in welchem Zustand der Streifen war (Preset, Einschalt-Preset, Effekt). Effekt und Farbe des Segments werden vor
+der ersten Anzeige gemerkt und beim Ausschalten/Wiederherstellen zurückgesetzt.
 """
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import math
 import time
@@ -178,7 +183,30 @@ def payload(ctrl: WledController | "CtrlInfo", ranges: list[tuple[int, int, str]
         e = max(s, min(e, ctrl.led_count))
         if e > s:
             arr += [s, e, c]
-    return {"on": True, "bri": brightness or ctrl.brightness, "seg": {"id": ctrl.segment_id, "i": arr}}
+    return {"on": True, "bri": brightness or ctrl.brightness, "transition": 0,
+            "seg": {"id": ctrl.segment_id, "fx": 0, "col": [[0, 0, 0]], "frz": False, "i": arr}}
+
+
+def segment_issues(info: CtrlInfo, state: dict | None, wled_info: dict | None = None) -> list[str]:
+    """Prüft, ob das eingestellte Segment auf dem Controller existiert und alle LEDs abdeckt. Sonst ignoriert WLED den
+    seg-Teil des Befehls, und „on“ schaltet den ganzen Streifen im letzten Effekt ein."""
+    out = []
+    segs = (state or {}).get("seg")
+    if isinstance(segs, list) and segs:
+        seg = next((x for x in segs if isinstance(x, dict) and x.get("id") == info.segment_id), None)
+        if seg is None:
+            ids = ", ".join(str(x.get("id")) for x in segs if isinstance(x, dict))
+            out.append(f"Segment {info.segment_id} gibt es auf „{info.name}“ nicht (vorhanden: {ids}) – WLED ignoriert dann die "
+                       "Einzel-LEDs und schaltet den ganzen Streifen ein. Segment-Nr. beim Controller korrigieren.")
+        else:
+            start, stop = int(seg.get("start", 0) or 0), int(seg.get("stop", 0) or 0)
+            if start > 0 or stop < info.led_count:
+                out.append(f"Segment {info.segment_id} auf „{info.name}“ umfasst nur LED {start}–{stop - 1}, eingestellt sind "
+                           f"{info.led_count} LEDs – LEDs außerhalb des Segments kann DaLiegt's nicht ausschalten.")
+    count = ((wled_info or {}).get("leds") or {}).get("count")
+    if isinstance(count, int) and count != info.led_count:
+        out.append(f"„{info.name}“ meldet {count} LEDs, in DaLiegt's sind {info.led_count} eingetragen – bitte angleichen.")
+    return out
 
 
 # ------------------------------------------------------------------ Manager (asynchron)
@@ -231,6 +259,9 @@ class CtrlState:
     capturing: bool = False
     manual_off: bool = False  # „Alle LEDs aus“: kein Ruhemodus bis zur nächsten echten Anzeige
     last_activity: float = field(default_factory=time.monotonic)
+    saved_seg: dict | None = None  # Effekt/Farbe des Segments vor der ersten Anzeige (v0.37.10)
+    warning: str = ""  # z. B. Segment fehlt oder deckt nicht alle LEDs ab
+    last_cmd: str = ""  # zuletzt gesendeter Befehl (Diagnose auf der WLED-Seite)
 
 
 class WledManager:
@@ -260,6 +291,8 @@ class WledManager:
     # ---------------------------------------------------------- HTTP
     async def post_state(self, info: CtrlInfo, data: dict) -> bool:
         st = self.states.setdefault(info.id, CtrlState(info))
+        st.last_cmd = json.dumps(data, separators=(",", ":"))[:600]
+        log.debug("WLED %s <- %s", info.name, st.last_cmd)
         try:
             r = await self.client.post(f"{info.url}/json/state", json=data)
             r.raise_for_status()
@@ -283,7 +316,11 @@ class WledManager:
 
     async def test(self, info: CtrlInfo) -> dict:
         data = await self.get_json(info, "/json/info")
-        return {"ok": data is not None, "info": data, "error": self.states[info.id].last_error}
+        res = {"ok": data is not None, "info": data, "error": self.states[info.id].last_error, "issues": []}
+        if data is not None:
+            res["issues"] = segment_issues(info, await self.get_json(info, "/json/state"), data)
+            self.states[info.id].warning = " ".join(res["issues"])
+        return res
 
     async def presets(self, info: CtrlInfo) -> dict:
         data = await self.get_json(info, "/presets.json") or {}
@@ -324,12 +361,20 @@ class WledManager:
         if st is None:
             st = self.states[info.id] = CtrlState(info)
         st.info = info
-        if not st.highlights and info.restore_mode == "previous" and not st.idle_active and st.saved_state is None and not st.capturing:
+        if not st.highlights and not st.idle_active and st.saved_seg is None and st.saved_state is None and not st.capturing:
+            # Zustand vor der ersten Anzeige: für „vorherigen Zustand“ ganz, sonst nur Effekt/Farbe des Segments; dabei Segment prüfen
             st.capturing = True
             try:
                 state = await self.get_json(info, "/json/state")
-                if st.saved_state is None:
-                    st.saved_state = state
+                if state is not None:
+                    if info.restore_mode == "previous" and st.saved_state is None:
+                        st.saved_state = state
+                    seg = next((x for x in state.get("seg") or [] if isinstance(x, dict) and x.get("id") == info.segment_id), None)
+                    if seg is not None:
+                        st.saved_seg = {k: seg[k] for k in ("fx", "col") if k in seg}
+                    st.warning = " ".join(segment_issues(info, state))
+                    if st.warning:
+                        log.warning("WLED %s: %s", info.name, st.warning)
             finally:
                 st.capturing = False
         if exclusive:
@@ -381,11 +426,17 @@ class WledManager:
         elif info.restore_mode == "previous" and st.saved_state:
             state = dict(st.saved_state)
             state.pop("seg", None)
-            await self.post_state(info, {"seg": {"id": info.segment_id, "frz": False}})
+            await self.post_state(info, {"seg": self._seg_back(st)})
             await self.post_state(info, state)
         else:
-            await self.post_state(info, {"on": False})
+            await self.post_state(info, {"on": False, "seg": self._seg_back(st)})
         st.saved_state = None
+        st.saved_seg = None
+
+    @staticmethod
+    def _seg_back(st: CtrlState) -> dict:
+        """Segment wieder freigeben und Effekt/Farbe von vor der Anzeige zurücksetzen (sonst bliebe Effekt aus + schwarz)."""
+        return {"id": st.info.segment_id, "frz": False, **(st.saved_seg or {})}
 
     def idle_allowed(self, info: CtrlInfo, now: datetime | None = None) -> bool:
         if info.idle_mode == "off" or self.paused_idle or self.presence is False:
@@ -445,7 +496,8 @@ class WledManager:
             st.idle_active = False
             st.saved_state = None
             st.last_activity = time.monotonic()
-            await self.post_state(info, {"on": False})
+            await self.post_state(info, {"on": False, "seg": self._seg_back(st)})
+            st.saved_seg = None
 
         await asyncio.gather(*(_one(i) for i in infos.values()))
 
@@ -456,7 +508,8 @@ class WledManager:
         await self.post_state(info, payload(info, ranges))
 
     def status(self) -> dict[int, dict]:
-        return {cid: {"error": st.last_error, "last_ok": st.last_ok, "active": len(st.highlights), "idle": st.idle_active}
+        return {cid: {"error": st.last_error, "last_ok": st.last_ok, "active": len(st.highlights), "idle": st.idle_active,
+                      "warning": st.warning, "last_cmd": st.last_cmd}
                 for cid, st in self.states.items()}
 
 

@@ -15,6 +15,8 @@
     <span class="row small"><span class="mono">{{ c.host }}</span> · {{ c.led_count }} LEDs · {{ counts.get(c.id, 0) }} Zuordnungen
       {% if not c.enabled %}<span class="badge">deaktiviert</span>{% elif st.get('error') %}<span class="badge err" title="{{ st.error }}">Fehler</span>{% elif st.get('last_ok') %}<span class="badge ok">OK</span>{% endif %}</span></summary>
   {% if st.get('error') %}<p class="flash err small">{{ st.error }}</p>{% endif %}
+  {% if st.get('warning') %}<p class="flash err small">⚠ {{ st.warning }}</p>{% endif %}
+  {% if st.get('last_cmd') and me.can('wled_config', 2) %}<details class="small"><summary>Zuletzt gesendeter Befehl</summary><pre class="mono" style="white-space:pre-wrap;word-break:break-all">{{ st.last_cmd }}</pre></details>{% endif %}
   <div class="row" style="margin:8px 0">
     <form method="post" action="/wled/{{ c.id }}/test" class="inline"><button class="btn sm">Verbindung testen</button></form>
     {% if me.can('wled_config', 2) %}<button class="btn sm" hx-post="/wled/{{ c.id }}/durchzaehlen" hx-swap="none" onclick="toast('Jede 10. LED leuchtet weiß (0, 10, 20 …)')">LEDs durchzählen</button>{% endif %}
