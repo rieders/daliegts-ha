@@ -213,7 +213,7 @@ async def wall_action(loc_id: int, request: Request, db: Session = Depends(get_d
             db.flush()
             starts = walls.apply_chains(db, wall)
             audit.log(db, ctx.user_id, "update", "location", wall.id, f"LED-Ketten für {len(starts)} Module in {wall.name} neu berechnet")
-            msg = " ".join([f"LED-Nummern für {len(starts)} Module neu berechnet.", *walls.chain_warnings(db, wall)])
+            msg = " ".join([f"LED-Nummern für {len(starts)} Module neu berechnet.", *walls.chain_warnings(db, wall), *walls.led_conflicts(wall)[:3]])
         elif act == "edges":
             check(ctx, "wled_config", 2)
             edgesvc.clear_edges(db, wall)  # bisherige Zuordnungen weg, bevor sich Bereiche ändern
@@ -222,8 +222,20 @@ async def wall_action(loc_id: int, request: Request, db: Session = Depends(get_d
             wall.layout = layout
             db.flush()
             counts = edgesvc.apply_edges(db, wall)
-            audit.log(db, ctx.user_id, "update", "location", wall.id, f"Kantenleisten in {wall.name}: {sum(counts.values())} LEDs neu berechnet")
+            gone = walls.enforce_led_rules(db, wall)  # v0.37.8: Magazine mit Kantenleiste nur noch mit deren LEDs
+            audit.log(db, ctx.user_id, "update", "location", wall.id, f"Kantenleisten in {wall.name}: {sum(counts.values())} LEDs neu berechnet"
+                      + (f", {gone} alte Fach-LED-Zuordnungen entfernt" if gone else ""))
             msg = f"{len(counts)} Kantenleiste(n) mit {sum(counts.values())} LEDs berechnet." if counts else "Keine Kantenleiste (mehr) eingerichtet."
+            if gone:
+                msg += f" {gone} alte Fach-LED-Zuordnung(en) entfernt."
+            msg = " ".join([msg, *walls.led_conflicts(wall)[:3]])
+        elif act == "reset_leds":
+            check(ctx, "wled_config", 2)
+            r = walls.reset_leds(db, wall)
+            audit.log(db, ctx.user_id, "delete", "location", wall.id,
+                      f"Alle Fach-LEDs in {wall.name} zurückgesetzt: {r['lights']} Zuordnungen in {r['cells']} Fächern/Modulen gelöscht"
+                      f" ({r['manual']} von Hand gesetzt), danach {r['after']} aus Ketten/Kantenleisten neu berechnet")
+            msg = f"{r['lights']} LED-Zuordnungen in {r['cells']} Fächern gelöscht, {r['after']} aus Ketten und Kantenleisten neu berechnet."
         else:
             raise ValueError("Unbekannte Aktion.")
     except ValueError as e:

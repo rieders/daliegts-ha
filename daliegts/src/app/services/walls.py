@@ -496,27 +496,134 @@ def apply_chains(db: Session, wall: Location) -> dict[int, int]:
     chains = chains_of(wall)
     xy = {i: xy_layout(db, ch) for i, ch in enumerate(chains) if ch.get("mode") == "xy"}  # erst alles prüfen, dann schreiben
     starts: dict[int, int] = {}
-    eranges = edgesvc.edge_ranges(wall)
+    covered = edge_covered(wall)  # v0.37.8: hier gelten nur die Kantenleisten-LEDs
     for i, info in xy.items():  # xy-Ketten: gemeinsame Reihen- und Spaltenleiste für alle Module der Kette
         cid = chains[i]["controller_id"]
         for m in info["modules"]:
+            if m.id in covered:
+                starts[m.id] = info["module_col"][m.id]
+                continue
             cells = [c for c in m.children if c.grid_row]
-            _clear_computed(db, [m, *cells], cid, eranges)
+            _clear_computed(db, [m, *cells], cid)  # Kantenleisten-LEDs liegen nur in Magazinen mit Leiste (übersprungen)
             for c in cells:
                 if not _has_manual(c, cid):
                     for s, n in xy_cell_ranges(info, m, c):
                         c.lights.append(LocationLight(controller_id=cid, led_start=s, led_count=n))
             starts[m.id] = info["module_col"][m.id]
     for cid, m, pos, mapping, _used, _ctx in walk_chains(db, wall):  # Ketten ohne xy-Modus (Ansteuerung je Modul)
+        if m.id in covered:
+            starts[m.id] = pos
+            continue
         targets = {t.id: t for t in [m, *[c for c in m.children if c.grid_row]]}
-        _clear_computed(db, list(targets.values()), cid, eranges)
+        _clear_computed(db, list(targets.values()), cid)
         for lid, ranges in mapping.items():
             if not _has_manual(targets[lid], cid):
                 for s, n in ranges:
                     targets[lid].lights.append(LocationLight(controller_id=cid, led_start=s, led_count=n))
         starts[m.id] = pos
     db.flush()
+    enforce_led_rules(db, wall)
     return starts
+
+
+# ------------------------------------------------------------------ Welche LEDs gelten für ein Magazin? (v0.37.8)
+def edge_covered(wall: Location) -> set[int]:
+    """Magazine (mit Raster), an denen eine Kantenleiste sitzt: an ein Magazin gebunden – oder alle, wenn es eine alte
+    wandweite Leiste gibt. Für deren Fächer gelten NUR die Kantenleisten-LEDs."""
+    return edgesvc.covered_modules(wall)
+
+
+def chained_ids(wall: Location) -> set[int]:
+    return {e["id"] for ch in chains_of(wall) for e in ch.get("modules", [])}
+
+
+def enforce_led_rules(db: Session, wall: Location) -> int:
+    """Räumt die Fach-LEDs nach den Regeln auf (nach dem Berechnen von Ketten/Kantenleisten aufrufen):
+    - Magazin mit Kantenleiste: nur deren LEDs bleiben (alles andere – alte Ketten, Anlegen mit Controller, LED-Mapping – weg),
+    - Magazin ohne Kette und ohne Kantenleiste: berechnete LEDs weg; von Hand gesetzte (Ortsseite) bleiben,
+    - Magazin in einer Kette: unverändert (die Kette verwaltet ihre LEDs).
+    Rückgabe: Anzahl gelöschter Zuordnungen."""
+    covered, chained, expected = edge_covered(wall), chained_ids(wall), edgesvc.expected_lights(wall)
+    removed = 0
+    for m in placed_modules(wall):
+        if not m.grid_rows or (m.id in chained and m.id not in covered):
+            continue
+        for c in m.children:
+            if not c.grid_row:
+                continue
+            for lt in list(c.lights):
+                if m.id in covered:
+                    drop = (lt.controller_id, lt.led_start, lt.led_count) not in expected.get(c.id, set())
+                else:
+                    drop = not lt.manual
+                if drop:
+                    c.lights.remove(lt)  # delete-orphan
+                    removed += 1
+    db.flush()
+    return removed
+
+
+def led_stats(wall: Location) -> dict:
+    """Vorschau für „Alle Fach-LEDs zurücksetzen“: Fächer/Module mit LED-Zuordnung und Anzahl der Zuordnungen."""
+    locs = [x for m in placed_modules(wall) for x in [m, *m.children]]
+    with_leds = [x for x in locs if x.lights]
+    expected = edgesvc.expected_lights(wall)
+    stale = sum(1 for x in locs if x.id in expected for lt in x.lights
+                if (lt.controller_id, lt.led_start, lt.led_count) not in expected[x.id])
+    return {"cells": len(with_leds), "lights": sum(len(x.lights) for x in with_leds), "manual": sum(1 for x in locs for lt in x.lights if lt.manual),
+            "stale": stale}
+
+
+def reset_leds(db: Session, wall: Location) -> dict:
+    """Löscht ALLE LED-Zuordnungen der Fächer und Module dieser Wand (auch von Hand gesetzte) und berechnet danach
+    Ketten und Kantenleisten aus den gespeicherten Einstellungen neu."""
+    before = led_stats(wall)
+    for m in placed_modules(wall):
+        for x in [m, *m.children]:
+            for lt in list(x.lights):
+                x.lights.remove(lt)
+    db.flush()
+    apply_chains(db, wall)
+    edgesvc.apply_edges(db, wall)
+    enforce_led_rules(db, wall)
+    return {**before, "after": led_stats(wall)["lights"]}
+
+
+def led_conflicts(wall: Location, limit: int = 12) -> list[str]:
+    """Doppelt vergebene LED-Nummern am selben Controller: Fach (Kette/Hand/alt) gegen Kantenleiste und Kantenleiste
+    gegen Kantenleiste. Fächer untereinander teilen LEDs absichtlich (Zeile + Spalte) und zählen nicht."""
+    eds = edgesvc.edge_data(wall)
+    if not eds:
+        return []
+    names = {m.id: m.name for m in wall.children}
+    expected = edgesvc.expected_lights(wall)
+    owners: dict[tuple[int, int], list[str]] = {}
+    for i, e in enumerate(eds):
+        label = f"Kantenleiste {i + 1} ({'senkrecht' if e['axis'] == 'rows' else 'waagerecht'}"
+        label += f", {names.get(e['module_id'], '?')})" if e.get("module_id") else ", ganze Wand)"
+        for n in range(e["start"], e["end"]):
+            owners.setdefault((e["controller_id"], n), []).append(label)
+    for m in placed_modules(wall):
+        for x in [m, *m.children]:
+            for lt in x.lights:
+                if (lt.controller_id, lt.led_start, lt.led_count) in expected.get(x.id, ()):
+                    continue  # die Kantenleiste selbst (genau so, wie sie für dieses Fach berechnet wird)
+                for n in range(lt.led_start, lt.led_start + lt.led_count):
+                    if (lt.controller_id, n) in owners:
+                        owners[(lt.controller_id, n)].append(f"Fach {x.name}" if x is not m else f"Modul {x.name}")
+    by_pair: dict[tuple[int, tuple[str, ...]], list[int]] = {}
+    for (cid, n), who in owners.items():
+        edges_here = [w for w in who if w.startswith("Kantenleiste")]
+        if len(who) > 1 and (len(edges_here) > 1 or len(who) > len(edges_here)):
+            key = (cid, tuple(dict.fromkeys(edges_here + [w for w in who if not w.startswith("Kantenleiste")][:2])))
+            by_pair.setdefault(key, []).append(n)
+    out = []
+    for (_cid, who), nums in sorted(by_pair.items(), key=lambda kv: min(kv[1])):
+        nums.sort()
+        led = f"LED {nums[0]}" if len(nums) == 1 else f"LED {nums[0]}–{nums[-1]}" if nums[-1] - nums[0] + 1 == len(nums) else "LED " + ", ".join(map(str, nums[:6]))
+        verb = "ist" if len(nums) == 1 else "sind"
+        out.append(f"{led} {verb} doppelt vergeben: {' und '.join(who)}.")
+    return out[:limit] + ([f"… und {len(out) - limit} weitere Überschneidungen."] if len(out) > limit else [])
 
 
 # ------------------------------------------------------------------ Daten für die Oberfläche
@@ -527,6 +634,7 @@ def wall_data(db: Session, wall: Location) -> dict:
     lots = list(db.scalars(select(StockLot).where(StockLot.location_id.in_(all_ids)))) if all_ids else []
     shown: dict[int, dict] = {}
     modules, unplaced = [], []
+    covered, in_chain = edge_covered(wall), chained_ids(wall)
     for m in wall.children:
         if m.wall_x is None and is_area(m):
             continue
@@ -549,7 +657,8 @@ def wall_data(db: Session, wall: Location) -> dict:
         for c, r, col in placed:
             cd = {"id": c.id, "name": c.name, "code": c.code, "r": r, "c": col, "rs": 1 if virtual else c.grid_rowspan,
                   "cs": 1 if virtual else c.grid_colspan,
-                  "items": [], "n": 0, "low": False, "lit": bool(c.lights), "leds": [[lt.led_start, lt.led_count] for lt in c.lights], "comps": sum(1 for k in c.children if k.type == "abteil")}
+                  "items": [], "n": 0, "low": False, "lit": bool(c.lights), "leds": [[lt.led_start, lt.led_count] for lt in c.lights],
+                  "manual": [[lt.led_start, lt.led_count] for lt in c.lights if lt.manual], "comps": sum(1 for k in c.children if k.type == "abteil")}
             cells.append(cd)
             shown[c.id] = cd
         mspec = module_spec(m)
@@ -568,7 +677,7 @@ def wall_data(db: Session, wall: Location) -> dict:
               "rows": rows, "cols": cols, "virtual": virtual, "count": len(kids), "cells": cells, "items": [], "n": 0, "low": False,
               "children": [c.name for c in m.children if not c.grid_row][:8] if not virtual else [], "lit": bool(m.lights) or any(x["lit"] for x in cells),
               "leds": leds, "led_spec": {k: getattr(mspec, k) for k in LED_KEYS}, "led_start": led_start, "xy": xy,
-              "led_placed": bool(lights)}
+              "led_placed": bool(lights), "led_src": "edge" if m.id in covered else "chain" if m.id in in_chain else "none"}
         modules.append(md)
         shown[m.id] = md
     for lot in sorted(lots, key=lambda x: locsvc.natural_key(x.item.name)):
@@ -595,7 +704,7 @@ def wall_data(db: Session, wall: Location) -> dict:
     cells_total = sum(len(m["cells"]) or 1 for m in modules)
     cells_free = sum(m["free"] if m["cells"] else (0 if m["n"] else 1) for m in modules)
     return {"wall": {"id": wall.id, "name": wall.name}, "modules": modules, "unplaced": unplaced, "width": width, "height": height,
-            "overlap": sorted(overlapping(wall)), "chains": chains_of(wall), "edges": edgesvc.edge_data(wall), "cells_total": cells_total, "cells_free": cells_free,
+            "overlap": sorted(overlapping(wall)), "chains": chains_of(wall), "edges": edgesvc.edge_data(wall), "led_stats": led_stats(wall), "led_conflicts": led_conflicts(wall), "cells_total": cells_total, "cells_free": cells_free,
             "areas": [area_summary(db, a) for a in areas_of(wall)]}
 
 

@@ -62,8 +62,12 @@
         </a>
       </template>
     </div>
+    <div class="card led-conflicts small" x-show="canWled && data.led_conflicts && data.led_conflicts.length" x-cloak>
+      <b>⚠ LED-Nummern überschneiden sich</b> – beim Antippen eines Fachs können falsche LEDs leuchten:
+      <ul><template x-for="t in data.led_conflicts" :key="t"><li x-text="t"></li></template></ul>
+    </div>
     <div class="wall-scroll" x-ref="scroll" x-show="data.modules.length || !(data.areas && data.areas.length) || edit">
-      <div class="wall-canvas" :class="{editing: edit, freemode: freeMode && !edit, hassel: cell && !edit}" :style="`width:${bounds().w * scale}px;height:${bounds().h * scale}px`" @click.self="sel = null; cell = null">
+      <div class="wall-canvas" :class="{editing: edit, freemode: freeMode && !edit, hassel: cell && !edit, showleds: showLeds}" :style="`width:${bounds().w * scale}px;height:${bounds().h * scale}px`" @click.self="sel = null; cell = null">
         <template x-for="m in data.modules" :key="m.id">
           <div class="wmod" :data-id="m.id" :class="{free: !m.rows && !m.n, virtual: m.virtual, sel: sel && sel.id === m.id, overlap: data.overlap.includes(m.id), hit: hitSet.has(m.id), dragging: drag && drag.id === m.id, box: !m.rows, 'calib-open': calib && calibIndex(m.id) < 0, 'calib-set': calib && calibIndex(m.id) >= 0}"
                :style="`left:${m.x * scale}px;top:${m.y * scale}px;width:${m.w * scale}px;height:${m.h * scale}px`"
@@ -380,6 +384,17 @@
             <button class="btn sm" @click="chains.push({controller_id: controllers[0].id, start: 0, modules: []}); chainsDirty = true">＋ Kette</button>
             <button class="btn sm primary" @click="saveChains()" :disabled="busy">LED-Nummern berechnen & speichern</button>
           </div>
+          <div class="led-reset small" x-show="data.led_stats">
+            <p class="muted">Gilt für die Fach-LEDs: Magazin mit Kantenleiste → nur deren LEDs; Magazin in einer Kette → die Kette; sonst keine (außer von Hand auf der Ortsseite gesetzte).</p>
+            <button class="btn sm ghost" x-show="!resetAsk" @click="resetAsk = true" :disabled="busy || !data.led_stats.lights">♻ Alle Fach-LEDs dieser Wand zurücksetzen</button>
+            <div x-show="resetAsk" class="edge-legacy-note">
+              <b x-text="data.led_stats.lights + ' LED-Zuordnungen in ' + data.led_stats.cells + ' Fächern/Modulen löschen?'"></b>
+              <span x-show="data.led_stats.manual" x-text="' Davon ' + data.led_stats.manual + ' von Hand gesetzt.'"></span>
+              <span x-show="data.led_stats.stale" x-text="' ' + data.led_stats.stale + ' passen nicht zu den Kantenleisten (alt).'"></span>
+              Danach werden Ketten und Kantenleisten aus den gespeicherten Einstellungen neu berechnet.
+              <div><button class="btn sm danger" @click="resetLeds()" :disabled="busy">Ja, zurücksetzen</button> <button class="btn sm ghost" @click="resetAsk = false">Abbrechen</button></div>
+            </div>
+          </div>
         </details>
       </div>
 
@@ -389,7 +404,13 @@
           <summary><b>📏 Kantenleisten über die ganze Wand</b></summary>
           <p class="small muted">Eine <b>senkrechte</b> Leiste an der Seite (je Zeile) und eine <b>waagerechte</b> oben oder unten (je Spalte): das Fach liegt am Kreuzungspunkt. Die LEDs sitzen an festen Positionen – „eine LED je Fach“ setzt sie genau neben jedes Fach (z. B. für eine selbst gedruckte Leiste mit Pixelplatinen), „gleichmäßiger Abstand“ passt zu einem durchgehenden LED-Streifen. Fächer an anderer Stelle leuchten über die LEDs in ihrer Höhe bzw. Breite. Die Start-LED so wählen, dass sich die Nummern nicht mit einer LED-Kette über Module auf demselben Controller überschneiden (Vorschlag beim Hinzufügen: direkt hinter der letzten Leiste). <b>Magazin</b>: die Leiste sitzt nur an diesem Magazin (eigene Positionen dann in mm ab Unterkante bzw. linker Außenkante). <b>Start der Kette</b> = Seite, an der die Einspeisung (z. B. vom ESP32) ankommt; „direkt nach Leiste …“ zählt über die Ecke weiter. Die Lage wird hier eingestellt – nicht per Ziehen oder Einmessen (das gilt nur für LED-Ketten über Module).</p>
           <template x-for="(e, ei) in edges" :key="e.id">
-            <div class="chain">
+            <div class="chain" :class="{'edge-legacy': !e.module_id}">
+              <div class="edge-legacy-note small" x-show="!e.module_id">
+                <b>⚠ gilt für die ganze Wand – alt.</b> Nimmt die Fächer aller Magazine und sitzt am Rand aller Magazine. Einem Magazin zuordnen (wird sofort gespeichert):
+                <div><template x-for="m in edgeModules()" :key="m.id"><button class="btn sm" @click="bindEdge(e, m)" :disabled="busy" x-text="'→ ' + m.name"></button></template>
+                  <button class="btn sm ghost" x-show="!e._del" @click="e._del = true">🗑 löschen</button>
+                  <button class="btn sm danger" x-show="e._del" @click="dropEdge(ei)" :disabled="busy">Wirklich löschen</button></div>
+              </div>
               <div class="fields small">
                 <div><label>Richtung</label><select x-model="e.axis" @change="e.side = e.axis === 'rows' ? 'left' : 'top'; edgesDirty = true"><option value="rows">senkrecht (Zeilen)</option><option value="cols">waagerecht (Spalten)</option></select></div>
                 <div><label>Seite</label><select x-model="e.side" @change="edgesDirty = true"><template x-if="e.axis === 'rows'"><optgroup label=""><option value="left">links</option><option value="right">rechts</option></optgroup></template><template x-if="e.axis === 'cols'"><optgroup label=""><option value="top">oben</option><option value="bottom">unten</option></optgroup></template></select></div>

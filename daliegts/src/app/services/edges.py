@@ -225,20 +225,52 @@ def owned_by_edge(ranges: dict[int, list[tuple[int, int]]], controller_id: int, 
     return any(a <= led_start < b for a, b in ranges.get(controller_id, []))
 
 
+def covered_modules(wall: Location) -> set[int]:
+    """v0.37.8: Magazine (mit Raster), an denen eine Kantenleiste sitzt – gebunden, oder alle bei einer alten wandweiten Leiste.
+    Nur deren Fächer bekommen Kantenleisten-LEDs, und für sie gelten nur diese."""
+    eds = edges_of(wall)
+    if not eds:
+        return set()
+    grid = {m.id for m in wall.children if m.wall_x is not None and m.grid_rows}
+    if any(not e.get("module_id") for e in eds):
+        return grid
+    return {e["module_id"] for e in eds} & grid
+
+
 def clear_edges(db: Session, wall: Location) -> None:
     """Entfernt die LED-Zuordnungen der bisherigen Kantenleisten (vor dem Ändern der Einstellungen aufrufen)."""
     ranges = edge_ranges(wall)
+    covered = covered_modules(wall)
     for c in wall_cells(wall):
+        if c.loc.parent_id not in covered:
+            continue
         for lt in list(c.loc.lights):
             if owned_by_edge(ranges, lt.controller_id, lt.led_start):
                 c.loc.lights.remove(lt)  # delete-orphan
     db.flush()
 
 
+def expected_lights(wall: Location) -> dict[int, set[tuple[int, int, int]]]:
+    """Fach-ID -> {(Controller, Start, Anzahl)}, die die Kantenleisten für die Fächer der Magazine mit Leiste ergeben.
+    Damit lassen sich echte Leisten-LEDs von alten Zuordnungen im selben Nummernbereich unterscheiden."""
+    covered = covered_modules(wall)
+    all_cells = wall_cells(wall)
+    out: dict[int, set[tuple[int, int, int]]] = {c.loc.id: set() for c in all_cells if c.loc.parent_id in covered}
+    for e in edges_of(wall):
+        pos = positions_for(e, all_cells)
+        nums = led_numbers(e, len(pos))
+        for c in all_cells:
+            if c.loc.id in out:
+                out[c.loc.id].update((e["controller_id"], s, n) for s, n in _ranges(leds_of_cell(e, pos, nums, c)))
+    return out
+
+
 def apply_edges(db: Session, wall: Location) -> dict:
     """Schreibt die LED-Bereiche aller Fächer neu. Rückgabe: {Leisten-ID: LED-Anzahl}."""
     edges = edges_of(wall)
-    cells = wall_cells(wall)
+    covered = covered_modules(wall)
+    cells = [c for c in wall_cells(wall) if c.loc.parent_id in covered]  # nur Magazine mit Kantenleiste
+    all_cells = wall_cells(wall)
     ranges = edge_ranges(wall)
     for c in cells:
         for lt in list(c.loc.lights):
@@ -247,7 +279,7 @@ def apply_edges(db: Session, wall: Location) -> dict:
     db.flush()
     counts = {}
     for e in edges:
-        pos = positions_for(e, cells)
+        pos = positions_for(e, all_cells)
         nums = led_numbers(e, len(pos))
         counts[e["id"]] = len(pos)
         for c in cells:

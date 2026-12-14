@@ -1,5 +1,34 @@
 # Changelog
 
+## v0.37.8 – 2026-12-14
+
+- **Wandansicht: LED-Punkte liegen immer über der Fach-Hervorhebung.** Bisher lagen die Punkte teils unter dem gewählten Fach, dem roten Rahmen oder einem gewählten Modul.
+  - **Ursache:** Die Modul-LEDs (`.wleds`) lagen auf derselben Ebene wie das gewählte Fach (z 3). Der rote Spot-Rahmen (z 8) lag über allen Punkten, ein gewähltes Modul (z 4) über den Kantenleisten-Punkten (z 3). `overflow: hidden` am Modul schnitt Punkte am Rand ab.
+  - **Neue Reihenfolge** (von unten nach oben): Fach / gewähltes Fach, dann gewähltes oder gezogenes Modul, dann Spot-Rahmen, dann Modul-LEDs (z 9), dann Kantenleisten-Punkte (z 10, leuchtend z 11). Suchtreffer und Hover setzen keinen z-index.
+  - **Leuchtende Punkte** haben einen weißen und einen dunklen Ring und sind so auch auf Gelb (gewähltes Fach) und Grün (Suchtreffer) sichtbar.
+  - **Kopfzeile:** Bei eingeblendeten LEDs schneidet das Modul nichts mehr ab. Waagerechte Kantenleisten sitzen an der Oberkante des Fachrasters, nicht auf der Modul-Kopfzeile. Das gilt auch bei kleinem Zoom.
+- **Kasten „Kantenleisten“: alte Leisten markiert.** Eine Leiste ohne Magazin (wandweit, vor v0.37.7) hat einen orangen Rand und den Hinweis „gilt für die ganze Wand – alt“. Darunter gibt es je Magazin einen Knopf „→ Magazinname“: Er ordnet die Leiste dem Magazin zu und speichert sofort. Eigene Positionen werden dabei von Wand-cm in mm ab Unterkante bzw. linker Außenkante umgerechnet. Positionen außerhalb des Magazins entfallen; bleibt keine übrig, wechselt die Leiste auf „eine LED je Fach“. „🗑 löschen“ entfernt die Leiste nach einem zweiten Klick („Wirklich löschen“) und speichert. Leisten, die mit „direkt nach …“ an ihr hingen, zählen dann wieder ab ihrer Start-LED.
+- **Alte Fach-LEDs.** Anlass: In der Wand „Arbeitsplatz“ zeigte jedes Fach aller Magazine gelbe LED-Punkte, obwohl dort nur die Kantenleisten am 17er verbaut sind (senkrecht LED 0–8, oben ab LED 9). Beide zählten ab 0, beim Antippen eines Fachs konnten falsche LEDs leuchten.
+  - **Herkunft:** Die gelben Punkte zeigen jede am Fach gespeicherte LED-Zuordnung. Die stammen aus mehreren Quellen:
+    - Anlegen eines Magazins mit Controller: je Fach LEDs ab der Start-LED, meist 0.
+    - „LED-Zuordnung neu berechnen“ auf der Ortsseite.
+    - Ketten, aus denen das Magazin später entfernt wurde.
+    - Kopieren eines Magazins, und von Hand gesetzte LEDs.
+    - Auch die Kantenleisten speichern ihre LEDs am Fach. Bei einer alten wandweiten Leiste bekam so jedes Fach aller Magazine Punkte.
+
+    Einmessen setzt keine Fach-LEDs. Bisher löschte weder „LED-Nummern berechnen & speichern“ (Ketten) noch das Speichern der Kantenleisten diese Altlasten. Die Kette räumte nur Magazine auf, die gerade in ihr hängen. Die Kantenleiste ersetzte nur LEDs in ihrem eigenen Nummernbereich und schonte dort sogar fremde.
+  - **Neue Regel:**
+    - Hat ein Magazin eine Kantenleiste (gebunden oder alte wandweite), gelten für seine Fächer **nur** die Kantenleisten-LEDs. Kantenleisten schreiben nur noch in solche Magazine. Eine Kette überspringt sie (ihre Nummern bleiben reserviert).
+    - Ein Magazin in einer Kette (ohne Kantenleiste) behält die Ketten-LEDs.
+    - Ein Magazin ohne Kette und ohne Kantenleiste hat keine berechneten LEDs und zeigt keine Punkte. Nur von Hand auf der Ortsseite gesetzte LEDs bleiben und werden gezeigt.
+    - Beim Speichern der Kantenleisten oder Ketten wird entsprechend aufgeräumt. Die Meldung nennt die Zahl entfernter Zuordnungen. Alte Zuordnungen im Nummernbereich einer Leiste werden erkannt: Verglichen wird mit genau den LEDs, die die Leisten für das Fach ergeben.
+    - Die Wandansicht zeigt die Punkte nach derselben Regel, auch für noch ungespeicherte Einstellungen.
+  - **„♻ Alle Fach-LEDs dieser Wand zurücksetzen“** (Kasten „LED-Streifen über mehrere Module“): Die Vorschau nennt die Zahl der Zuordnungen und Fächer, davon von Hand gesetzte und alte, die nicht zu den Kantenleisten passen. Nach der Bestätigung werden alle LED-Zuordnungen der Fächer und Module dieser Wand gelöscht, auch von Hand gesetzte. Danach werden Ketten und Kantenleisten aus den gespeicherten Einstellungen neu berechnet. Es gibt einen Audit-Eintrag.
+  - **Warnung bei doppelt vergebenen LEDs:** Über der Wand steht z. B. „LED 3 ist doppelt vergeben: Kantenleiste 1 (senkrecht, 17er) und Fach A2.“ Das gilt für Fach gegen Kantenleiste und Kantenleiste gegen Kantenleiste am selben Controller. Fächer untereinander teilen sich LEDs absichtlich (Zeile + Spalte) und zählen nicht. Die ersten drei Überschneidungen stehen auch in der Meldung nach dem Speichern.
+  - API: `wand.json` liefert je Modul `led_src` (`edge`/`chain`/`none`), je Fach `manual`, dazu `led_stats` und `led_conflicts`. Neue Wandaktion `reset_leds`.
+  - Geändertes Verhalten: Ein Magazin mit Kette **und** Kantenleiste hat jetzt nur noch die Kantenleisten-LEDs (bisher beide). `tests/test_v032.py` ist entsprechend angepasst.
+- Tests: `tests/test_v0378.py` prüft die alten Fach-LEDs: Herkunft, Regel, Kette neben Leiste, Konfliktmeldungen, Zurücksetzen mit Vorschau und Audit-Eintrag, Aufräumen beim Speichern. Außerdem prüft er die Ebenen-Reihenfolge aus `app.css`, die Kontrast-Ringe, das Abschneiden am Modul, die Reihenfolge im DOM und das Zuordnen bzw. Löschen über die Aktion. Zusätzlich im Browser an einer lokalen Testwand geprüft: Über jedem sichtbaren LED-Punkt liegt nur ein Punkt bzw. dessen Nummer, nie die Fach-Hervorhebung. Geprüft mit gewähltem Fach bei Zoom 4 und 1,2 sowie mit Suchtreffern.
+
 ## v0.37.7 – 2026-12-14
 
 - **Senkrechte Kantenleiste am Magazin (Wandansicht).** Anlass: Am Arbeitsplatz im Hobbyraum zeigte die Wandansicht die senkrechte Leiste unter dem Parkside 17er, frei in der Luft und mit 7 statt 9 LEDs. Eine LED war außerdem falsch zugeordnet.

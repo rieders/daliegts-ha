@@ -679,3 +679,23 @@ tr.sel-row td:first-child .thumb { display: inline-flex; vertical-align: middle;
 .pb-read { color: var(--ok, #2e7d32); margin: 6px 0 0; }
 .hit.hit-suggest { outline: 2px solid var(--ok, #2e7d32); }
 .pb-busy { margin-top: 8px; }
+
+/* ------------------------------------------------------------------ v0.37.8: LED-Punkte immer über der Fach-Hervorhebung
+   Reihenfolge in der Wandansicht (unten → oben): Fach (.wcell, gewählt .wcell.sel = 3) < gewähltes/gezogenes Modul (.wmod.sel 4,
+   .wmod.dragging 5) < roter Spot-Rahmen (.wspot 8) < LED-Punkte im Modul (.wleds 9) < Kantenleisten-Punkte (.k-edge 10, leuchtend 11). */
+.wleds { z-index: 9; }
+.wled-dot.k-edge { z-index: 10; }
+.wled-dot.k-edge.on { z-index: 11; }
+/* Leuchtende Punkte: weißer + dunkler Ring, damit sie auch auf dem gelben gewählten Fach und auf Grün (Suchtreffer) sichtbar sind */
+.wled-dot.on, .wled-dot.k-edge.on { border: 2px solid #1b1f24; box-shadow: 0 0 0 2px #fff, 0 0 0 3.5px #1b1f24, 0 0 10px 3px #00e676; }
+.wled-dot span { text-shadow: 0 0 2px #000, 0 0 2px #000, 0 0 3px #000; }
+/* Mit eingeblendeten LEDs werden Punkte am Modulrand nicht abgeschnitten */
+.wall-canvas.showleds .wmod { overflow: visible; }
+.wall-canvas.showleds .wmod-head { border-radius: 6px 6px 0 0; }
+/* Kasten „Kantenleisten“: alte Leisten über die ganze Wand */
+.chain.edge-legacy { border-left: 4px solid #f29900; }
+.edge-legacy-note { background: #fff3bf; color: #3d3200; border-radius: 6px; padding: 6px 8px; margin-bottom: 6px; }
+.edge-legacy-note .btn { margin: 2px 4px 0 0; }
+.led-conflicts { border-left: 4px solid var(--err); margin-bottom: 8px; }
+.led-conflicts ul { margin: 4px 0 0; padding-left: 18px; }
+.led-reset { margin-top: 10px; border-top: 1px solid var(--border); padding-top: 8px; }
