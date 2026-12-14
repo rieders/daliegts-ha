@@ -1,5 +1,39 @@
 # Changelog
 
+## v0.37.9 – 2026-12-14
+
+- **Warnung „LED doppelt vergeben“ ohne falsche Treffer.** Anlass: In der Wand „Arbeitsplatz“ meldete v0.37.8 auch nach „Alle Fach-LEDs zurücksetzen“ und dem Speichern z. B. „LED 0 ist doppelt vergeben: Kantenleiste 1 (senkrecht, Kleinteilemagazin 1) und Fach I1.“ Diese Fächer bekommen die Reihen-LED absichtlich geteilt von der Leiste.
+  - Eine Fach-LED gilt jetzt als Leisten-LED, sobald die Kantenleisten **diese LED-Nummer für genau dieses Fach** vorsehen. Bisher musste die gespeicherte Zuordnung als ganzer Bereich (Start + Anzahl) exakt übereinstimmen; eine anders zerlegt gespeicherte Zuordnung galt als fremd.
+  - Gemeldet werden nur echte Fremdzuordnungen. Jede gemeldete Fach-LED nennt **Magazin und Quelle**, z. B. „Fach A1 (Kleinteilemagazin 2, Kette)“. Quellen sind „Kette“, „von Hand“ und „alt“. So ist auch erkennbar, wenn ein gleichnamiges Fach in einem anderen Magazin gemeint ist.
+  - **Warum A3 bei LED 8 fehlte:** Die Meldung nannte bisher höchstens zwei Fächer und schnitt den Rest ohne Hinweis ab. Jetzt stehen bis zu fünf Fächer da, darüber „… und n weitere“.
+  - Lokal ließ sich die falsche Warnung mit dem nachgebauten Aufbau nicht erzeugen, auch nicht mit dem Code von v0.37.8. Nachgebaut: 17er mit Kisten über mehrere Reihen und großer Schublade unten, Leisten mit eigenen Positionen bzw. „eine LED je Fach“, danach Zurücksetzen und Ketten speichern. Bleibt bei dir eine Warnung, nennt sie jetzt Magazin und Quelle der fremden Zuordnung.
+- **Kantenleiste für Kleinteilemagazin 8 ließ sich nicht speichern.** Anlass: Am Arbeitsplatz gab es 8 Leisten, LED 0–35 (17er senkrecht und oben, Magazine 2–7 oben, jeweils „direkt nach“). Die 9. Leiste an Magazin 8 (LED 36–39) war nach dem Speichern weg, ohne Meldung.
+  - **Ursache:** Beim Speichern wurden nur die ersten **8 Leisten** je Wand übernommen, weitere fielen stillschweigend weg. Die Aktion meldete trotzdem Erfolg. Ebenso still wurden verworfen bzw. verändert:
+    - Leisten ohne gültigen Controller wurden weggelassen.
+    - Eine Leiste an einem Magazin ohne Raster (oder nicht auf der Wand) wurde zur **wandweiten** Leiste.
+    - „Direkt nach“ ohne Leiste davor wurde gelöscht.
+
+    Die LED-Zahl des Controllers wurde gar nicht geprüft.
+  - **Jetzt:**
+    - Bis zu 40 Leisten je Wand.
+    - Jede Ablehnung kommt mit einer verständlichen Meldung, und nichts wird gespeichert. Beispiel: „Leiste 9 braucht LED 36–39, der Controller „ESP32“ hat nur 36 LEDs (LED 0–35) – im Menü „WLED“ beim Controller die LED-Zahl erhöhen.“ Ebenso bei fehlendem Controller, Magazin ohne Raster, „direkt nach“ ohne Leiste davor und zu vielen Leisten.
+    - Im Kasten „Kantenleisten“ steht die Meldung dauerhaft unter den Leisten („⚠ Nicht gespeichert: …“), und die Eingaben bleiben stehen. Bisher wurde nach einem Fehler neu geladen, die neue Leiste war weg.
+    - Jede Leiste ist mit „Leiste n“ beschriftet, passend zu den Meldungen.
+  - **LED-Ketten (Kasten „LED-Streifen über mehrere Module“) gleich behandelt.** Auch hier fielen Ketten ab der 9. je Wand still weg. Ebenso still wurde verworfen bzw. geändert:
+    - Ketten ohne gültigen Controller wurden weggelassen.
+    - Module, die nicht (mehr) zur Wand gehören, wurden weggelassen.
+    - Ein Modul, das am selben Controller doppelt hing, wurde weggelassen.
+    - Start-LED, Lücke, „Reihen/Spalten ab LED“ wurden auf den erlaubten Bereich zurechtgestutzt.
+
+    Jetzt:
+    - Bis zu 40 Ketten je Wand.
+    - Jede dieser Ablehnungen kommt mit Meldung („Kette 2: „M1“ hängt schon in Kette 1 am selben Controller.“, „Kette 1: Start-LED muss zwischen 0 und 5000 liegen (angegeben: -3).“), und nichts wird gespeichert.
+    - **Die LED-Zahl des Controllers wird geprüft.** Das gilt für Streifen- und xy-Ketten, und zwar mit den gerade übernommenen Modul-Einstellungen. Beispiel: „Kette 1 braucht LED 0–53, der Controller „Strip“ hat nur 40 LEDs (LED 0–39) – im Menü „WLED“ beim Controller die LED-Zahl erhöhen.“ Bei xy-Ketten war das bisher nur ein Hinweis nach dem Speichern.
+    - Ketten und Modul-Einstellungen bleiben bei einer Ablehnung stehen, die Meldung steht dauerhaft im Kasten. Jede Kette ist mit „Kette n“ beschriftet.
+    - Leere Felder (Start-LED, „Spalten ab LED“) und leere Ketten bleiben erlaubt.
+  - Hinweis: Bereits gespeicherte Leisten oder Ketten, die mehr LEDs belegen als der Controller hat, lassen sich erst wieder speichern, wenn die LED-Zahl passt. Die Meldung sagt, welche Leiste bzw. Kette betroffen ist.
+- Tests: `tests/test_v0379.py` (Kantenleisten: 9 Leisten mit 40 LEDs werden gespeichert, LED 36–39 an Magazin 8; Meldung bei zu wenigen Controller-LEDs; weitere Ablehnungsgründe; Aktion meldet die Ablehnung und lässt den gespeicherten Stand unverändert; Ketten: mehr als 8 Ketten, Ablehnungsgründe mit Meldung, zu wenige Controller-LEDs über die Aktion; `tests/test_v0377.py`, `tests/test_walls.py` und `tests/test_xy_ketten.py` erwarten jetzt Meldungen statt stiller Korrektur bzw. Ablehnung statt Hinweis. Warnungen: Aufbau Arbeitsplatz: nach `apply_edges` + `enforce_led_rules` und nach Zurücksetzen + Ketten speichern keine Warnung; anders zerlegt gespeicherte Leisten-LED; echte Fremdzuordnung mit Magazin und Quelle; alle Fächer genannt); `tests/test_v0378.py` an das neue Meldungsformat angepasst.
+
 ## v0.37.8 – 2026-12-14
 
 - **Wandansicht: LED-Punkte liegen immer über der Fach-Hervorhebung.** Bisher lagen die Punkte teils unter dem gewählten Fach, dem roten Rahmen oder einem gewählten Modul.

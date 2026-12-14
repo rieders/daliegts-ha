@@ -211,6 +211,9 @@ async def wall_action(loc_id: int, request: Request, db: Session = Depends(get_d
                 spec = locsvc.FurnitureSpec(name=m.name, **clean)  # validiert/klemmt die Werte
                 m.led_spec = {k: getattr(spec, k) for k in walls.LED_KEYS}
             db.flush()
+            errs = walls.chain_capacity_errors(db, wall)  # v0.37.9: zu wenige LEDs am Controller → ablehnen (Rollback)
+            if errs:
+                raise ValueError(" ".join(errs) + " Nichts gespeichert.")
             starts = walls.apply_chains(db, wall)
             audit.log(db, ctx.user_id, "update", "location", wall.id, f"LED-Ketten für {len(starts)} Module in {wall.name} neu berechnet")
             msg = " ".join([f"LED-Nummern für {len(starts)} Module neu berechnet.", *walls.chain_warnings(db, wall), *walls.led_conflicts(wall)[:3]])

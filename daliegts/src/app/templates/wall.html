@@ -312,6 +312,7 @@
           <p class="small muted">Ein Streifen läuft durch mehrere Magazine: Reihenfolge festlegen, {{ APP_NAME }} nummeriert die LEDs fortlaufend. „Lücke“ = LEDs zwischen zwei Modulen (Kabelbrücke). Am einfachsten: <b>🧭 Einmessen</b> – die LEDs zeigen, wo es weitergeht, du tippst das Modul an.</p>
           <template x-for="(ch, ci) in chains" :key="ci">
             <div class="chain">
+              <div class="small muted" x-text="'Kette ' + (ci + 1)"></div>
               <div class="fields">
                 <div><label>Controller</label><select x-model.number="ch.controller_id" @change="chainsDirty = true">
                   <template x-for="c in controllers" :key="c.id"><option :value="c.id" x-text="c.name" :selected="c.id === ch.controller_id"></option></template></select></div>
@@ -384,6 +385,7 @@
             <button class="btn sm" @click="chains.push({controller_id: controllers[0].id, start: 0, modules: []}); chainsDirty = true">＋ Kette</button>
             <button class="btn sm primary" @click="saveChains()" :disabled="busy">LED-Nummern berechnen & speichern</button>
           </div>
+          <div class="edge-error small" x-show="chainError" role="alert"><b>⚠ Nicht gespeichert:</b> <span x-text="chainError"></span></div>
           <div class="led-reset small" x-show="data.led_stats">
             <p class="muted">Gilt für die Fach-LEDs: Magazin mit Kantenleiste → nur deren LEDs; Magazin in einer Kette → die Kette; sonst keine (außer von Hand auf der Ortsseite gesetzte).</p>
             <button class="btn sm ghost" x-show="!resetAsk" @click="resetAsk = true" :disabled="busy || !data.led_stats.lights">♻ Alle Fach-LEDs dieser Wand zurücksetzen</button>
@@ -405,6 +407,7 @@
           <p class="small muted">Eine <b>senkrechte</b> Leiste an der Seite (je Zeile) und eine <b>waagerechte</b> oben oder unten (je Spalte): das Fach liegt am Kreuzungspunkt. Die LEDs sitzen an festen Positionen – „eine LED je Fach“ setzt sie genau neben jedes Fach (z. B. für eine selbst gedruckte Leiste mit Pixelplatinen), „gleichmäßiger Abstand“ passt zu einem durchgehenden LED-Streifen. Fächer an anderer Stelle leuchten über die LEDs in ihrer Höhe bzw. Breite. Die Start-LED so wählen, dass sich die Nummern nicht mit einer LED-Kette über Module auf demselben Controller überschneiden (Vorschlag beim Hinzufügen: direkt hinter der letzten Leiste). <b>Magazin</b>: die Leiste sitzt nur an diesem Magazin (eigene Positionen dann in mm ab Unterkante bzw. linker Außenkante). <b>Start der Kette</b> = Seite, an der die Einspeisung (z. B. vom ESP32) ankommt; „direkt nach Leiste …“ zählt über die Ecke weiter. Die Lage wird hier eingestellt – nicht per Ziehen oder Einmessen (das gilt nur für LED-Ketten über Module).</p>
           <template x-for="(e, ei) in edges" :key="e.id">
             <div class="chain" :class="{'edge-legacy': !e.module_id}">
+              <div class="small muted" x-text="'Leiste ' + (ei + 1)"></div>
               <div class="edge-legacy-note small" x-show="!e.module_id">
                 <b>⚠ gilt für die ganze Wand – alt.</b> Nimmt die Fächer aller Magazine und sitzt am Rand aller Magazine. Einem Magazin zuordnen (wird sofort gespeichert):
                 <div><template x-for="m in edgeModules()" :key="m.id"><button class="btn sm" @click="bindEdge(e, m)" :disabled="busy" x-text="'→ ' + m.name"></button></template>
@@ -448,6 +451,7 @@
             </div>
           </template>
           <p class="small muted" x-show="!edges.length">Noch keine Kantenleiste. Lege zuerst einen Controller an (WLED) und füge eine senkrechte und eine waagerechte Leiste hinzu.</p>
+          <div class="edge-error small" x-show="edgeError" role="alert"><b>⚠ Nicht gespeichert:</b> <span x-text="edgeError"></span></div>
           <div class="row" style="margin-top:8px">
             <button class="btn sm" @click="addEdge('rows')" :disabled="!controllers.length">＋ senkrechte Leiste</button>
             <button class="btn sm" @click="addEdge('cols')" :disabled="!controllers.length">＋ waagerechte Leiste</button>

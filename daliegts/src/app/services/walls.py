@@ -392,26 +392,93 @@ def chains_of(wall: Location) -> list[dict]:
     return list((wall.layout or {}).get("chains", []))
 
 
+MAX_CHAINS = 40  # LED-Ketten je Wand (bis v0.37.8: 8 – weitere wurden stillschweigend verworfen)
+
+
+def _chain_int(raw, label: str, lo: int, hi: int, default: int, errors: list[str], prefix: str) -> int:
+    if raw in (None, ""):
+        return default
+    try:
+        v = int(str(raw).strip())
+    except ValueError:
+        errors.append(f"{prefix}: {label} „{raw}“ ist keine ganze Zahl.")
+        return default
+    if not lo <= v <= hi:
+        errors.append(f"{prefix}: {label} muss zwischen {lo} und {hi} liegen (angegeben: {v}).")
+    return v
+
+
 def clean_chains(db: Session, wall: Location, chains: list[dict]) -> list[dict]:
-    child_ids = {c.id for c in wall.children}
-    out, seen = [], set()
-    for ch in chains[:8]:
-        cid = int(ch.get("controller_id") or 0)
+    """Prüft die LED-Ketten. Wirft ValueError mit verständlicher Meldung statt still zu verwerfen oder zu ändern (v0.37.9):
+    zu viele Ketten, Controller fehlt, Modul nicht auf dieser Wand, Modul doppelt am selben Controller, Zahlen außerhalb
+    des erlaubten Bereichs. Die LED-Zahl des Controllers prüft chain_capacity_errors (braucht die Modul-Einstellungen)."""
+    if len(chains) > MAX_CHAINS:
+        raise ValueError(f"Höchstens {MAX_CHAINS} LED-Ketten je Wand – angegeben sind {len(chains)}. Nichts gespeichert.")
+    children = {c.id: c for c in wall.children}
+    out, seen, errors = [], {}, []
+    for i, ch in enumerate(chains):
+        pre = f"Kette {i + 1}"
+        try:
+            cid = int(ch.get("controller_id") or 0)
+        except (TypeError, ValueError):
+            cid = 0
         if not cid or db.get(WledController, cid) is None:
+            errors.append(f"{pre}: kein Controller gewählt bzw. der Controller existiert nicht mehr.")
             continue
         mods = []
         for m in ch.get("modules", []):
-            mid = int(m.get("id") or 0)
-            if mid in child_ids and (cid, mid) not in seen:
-                seen.add((cid, mid))
-                mods.append({"id": mid, "gap": max(0, min(int(m.get("gap") or 0), 500))})
-        clean = {"controller_id": cid, "start": max(0, min(int(ch.get("start") or 0), 5000)), "modules": mods}
+            try:
+                mid = int(m.get("id") or 0)
+            except (TypeError, ValueError):
+                mid = 0
+            if mid not in children:
+                errors.append(f"{pre}: Modul #{mid} gehört nicht (mehr) zu dieser Wand.")
+                continue
+            if (cid, mid) in seen:
+                errors.append(f"{pre}: „{children[mid].name}“ hängt schon in Kette {seen[(cid, mid)]} am selben Controller.")
+                continue
+            seen[(cid, mid)] = i + 1
+            mods.append({"id": mid, "gap": _chain_int(m.get("gap"), f"Lücke nach „{children[mid].name}“", 0, 500, 0, errors, pre)})
+        clean = {"controller_id": cid, "start": _chain_int(ch.get("start"), "Start-LED", 0, 5000, 0, errors, pre), "modules": mods}
         if ch.get("mode") == "xy":  # Reihen-/Spaltenleisten statt Streifen (strip = ohne "mode", wie bisher)
             clean["mode"] = "xy"
-            clean["rows_start"] = max(0, min(int(ch.get("rows_start") or 0), 5000))
+            clean["rows_start"] = _chain_int(ch.get("rows_start"), "Reihen ab LED", 0, 5000, 0, errors, pre)
             if ch.get("cols_start") not in (None, ""):
-                clean["cols_start"] = max(0, min(int(ch["cols_start"]), 5000))
+                clean["cols_start"] = _chain_int(ch.get("cols_start"), "Spalten ab LED", 0, 5000, 0, errors, pre)
+        elif ch.get("mode") not in (None, "", "strip"):
+            errors.append(f"{pre}: unbekannte Art „{ch.get('mode')}“.")
         out.append(clean)
+    if errors:
+        raise ValueError(" ".join(errors) + " Nichts gespeichert.")
+    return out
+
+
+def chain_capacity_errors(db: Session, wall: Location) -> list[str]:
+    """LED-Bedarf jeder Kette gegen die LED-Zahl ihres Controllers (nach dem Übernehmen der Modul-Einstellungen aufrufen).
+    xy-Ketten mit unpassenden Modulen werfen ValueError (xy_layout)."""
+    out = []
+    for i, ch in enumerate(chains_of(wall)):
+        ctrl = db.get(WledController, ch["controller_id"])
+        if ctrl is None or not ch.get("modules"):
+            continue
+        if ch.get("mode") == "xy":
+            info = xy_layout(db, ch)
+            lo = min(info["rows_start"], info["cols_start"])
+            end = max(info["rows_start"] + info["rows"], info["cols_start"] + info["cols"])
+        else:
+            lo, pos, prev, end = ch["start"], ch["start"], None, ch["start"]
+            for entry in ch["modules"]:
+                m = db.get(Location, entry["id"])
+                if m is None:
+                    continue
+                mapping, used, ctx = module_layout(m, pos, prev)
+                if ctx is not None:
+                    prev = ctx
+                end = max([end, pos + used] + [s + n for rs in mapping.values() for s, n in rs])
+                pos += used + entry["gap"]
+        if end > (ctrl.led_count or 0):
+            out.append(f"Kette {i + 1} braucht LED {lo}–{end - 1}, der Controller „{ctrl.name}“ hat nur {ctrl.led_count} LEDs"
+                       f" (LED 0–{max(0, (ctrl.led_count or 0) - 1)}) – im Menü „WLED“ beim Controller die LED-Zahl erhöhen.")
     return out
 
 
@@ -590,39 +657,51 @@ def reset_leds(db: Session, wall: Location) -> dict:
 
 
 def led_conflicts(wall: Location, limit: int = 12) -> list[str]:
-    """Doppelt vergebene LED-Nummern am selben Controller: Fach (Kette/Hand/alt) gegen Kantenleiste und Kantenleiste
-    gegen Kantenleiste. Fächer untereinander teilen LEDs absichtlich (Zeile + Spalte) und zählen nicht."""
+    """Doppelt vergebene LED-Nummern am selben Controller: Fach-LED aus einer anderen Quelle (Kette, von Hand, alt) gegen
+    Kantenleiste und Kantenleiste gegen Kantenleiste.
+
+    Nicht gemeldet wird eine Fach-LED, die die Kantenleisten für genau dieses Fach vorsehen (v0.37.9: je LED-Nummer
+    verglichen, nicht als ganzer Bereich – egal wie die Zuordnung zerlegt gespeichert ist). Fächer untereinander teilen
+    LEDs absichtlich (Zeile + Spalte) und zählen ebenfalls nicht."""
     eds = edgesvc.edge_data(wall)
     if not eds:
         return []
     names = {m.id: m.name for m in wall.children}
-    expected = edgesvc.expected_lights(wall)
-    owners: dict[tuple[int, int], list[str]] = {}
+    expected = {cid: {(c, n) for c, s, k in rs for n in range(s, s + k)} for cid, rs in edgesvc.expected_lights(wall).items()}
+    covered, chained = edge_covered(wall), chained_ids(wall)
+    edge_owner: dict[tuple[int, int], list[str]] = {}
     for i, e in enumerate(eds):
         label = f"Kantenleiste {i + 1} ({'senkrecht' if e['axis'] == 'rows' else 'waagerecht'}"
         label += f", {names.get(e['module_id'], '?')})" if e.get("module_id") else ", ganze Wand)"
         for n in range(e["start"], e["end"]):
-            owners.setdefault((e["controller_id"], n), []).append(label)
+            edge_owner.setdefault((e["controller_id"], n), []).append(label)
+    foreign: dict[tuple[int, int], list[str]] = {}
     for m in placed_modules(wall):
         for x in [m, *m.children]:
+            mine = expected.get(x.id, set())
             for lt in x.lights:
-                if (lt.controller_id, lt.led_start, lt.led_count) in expected.get(x.id, ()):
-                    continue  # die Kantenleiste selbst (genau so, wie sie für dieses Fach berechnet wird)
+                src = "von Hand" if lt.manual else "Kette" if m.id in chained and m.id not in covered else "alt"
+                who = (f"Fach {x.name}" if x is not m else "Modul") + f" ({m.name}, {src})"
                 for n in range(lt.led_start, lt.led_start + lt.led_count):
-                    if (lt.controller_id, n) in owners:
-                        owners[(lt.controller_id, n)].append(f"Fach {x.name}" if x is not m else f"Modul {x.name}")
-    by_pair: dict[tuple[int, tuple[str, ...]], list[int]] = {}
-    for (cid, n), who in owners.items():
-        edges_here = [w for w in who if w.startswith("Kantenleiste")]
-        if len(who) > 1 and (len(edges_here) > 1 or len(who) > len(edges_here)):
-            key = (cid, tuple(dict.fromkeys(edges_here + [w for w in who if not w.startswith("Kantenleiste")][:2])))
-            by_pair.setdefault(key, []).append(n)
+                    key = (lt.controller_id, n)
+                    if key in edge_owner and key not in mine and who not in foreign.get(key, []):
+                        foreign.setdefault(key, []).append(who)
+    groups: dict[tuple[int, tuple[str, ...]], list[int]] = {}
+    for key, labels in edge_owner.items():
+        who = labels + foreign.get(key, [])
+        if len(labels) > 1 or foreign.get(key):
+            groups.setdefault((key[0], tuple(who)), []).append(key[1])
     out = []
-    for (_cid, who), nums in sorted(by_pair.items(), key=lambda kv: min(kv[1])):
+    for (_cid, who), nums in sorted(groups.items(), key=lambda kv: min(kv[1])):
         nums.sort()
-        led = f"LED {nums[0]}" if len(nums) == 1 else f"LED {nums[0]}–{nums[-1]}" if nums[-1] - nums[0] + 1 == len(nums) else "LED " + ", ".join(map(str, nums[:6]))
-        verb = "ist" if len(nums) == 1 else "sind"
-        out.append(f"{led} {verb} doppelt vergeben: {' und '.join(who)}.")
+        if len(nums) == 1:
+            led = f"LED {nums[0]} ist"
+        elif nums[-1] - nums[0] + 1 == len(nums):
+            led = f"LED {nums[0]}–{nums[-1]} sind"
+        else:
+            led = "LED " + ", ".join(map(str, nums[:8])) + (" …" if len(nums) > 8 else "") + " sind"
+        shown = list(who[:5]) + ([f"{len(who) - 5} weitere"] if len(who) > 5 else [])
+        out.append(f"{led} doppelt vergeben: {', '.join(shown[:-1])} und {shown[-1]}.")
     return out[:limit] + ([f"… und {len(out) - limit} weitere Überschneidungen."] if len(out) > limit else [])
 
 

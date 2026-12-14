@@ -44,12 +44,15 @@ class Cell:
 # ------------------------------------------------------------------ Konfiguration
 def edges_of(wall: Location) -> list[dict]:
     """Gespeicherte Leisten; bei „after“ wird die Start-LED aus dem Ende der Vorgänger-Leiste berechnet."""
-    raw = [{"module_id": 0, "after": "", **e} for e in (wall.layout or {}).get("edges", [])]
-    if not any(e["after"] for e in raw):
+    return resolve_starts([{"module_id": 0, "after": "", **e} for e in (wall.layout or {}).get("edges", [])], wall)
+
+
+def resolve_starts(raw: list[dict], wall: Location) -> list[dict]:
+    if not any(e.get("after") for e in raw):
         return raw
     cells, ends = wall_cells(wall), {}
     for e in raw:
-        if e["after"] in ends:
+        if e.get("after") in ends:
             e["start"] = ends[e["after"]]
         ends[e["id"]] = e["start"] + len(positions_for(e, cells))
     return raw
@@ -76,27 +79,60 @@ def parse_positions(raw) -> list[float]:
     return sorted(out)[:600]
 
 
+MAX_EDGES = 40  # Leisten je Wand (bis v0.37.8: 8 – weitere wurden stillschweigend verworfen)
+
+
 def clean_edges(db: Session, wall: Location, edges: list[dict]) -> list[dict]:
-    """Prüft die Leisten-Konfiguration (Controller muss existieren, Werte werden begrenzt)."""
-    out, used_ids = [], set()
+    """Prüft die Leisten-Konfiguration und begrenzt die Werte. Wirft ValueError mit verständlicher Meldung, statt eine
+    Leiste stillschweigend wegzulassen (v0.37.9): zu viele Leisten, Controller fehlt, Magazin ohne Raster bzw. nicht auf
+    der Wand, „direkt nach“ ohne Leiste davor, mehr LEDs als der Controller hat."""
+    if len(edges) > MAX_EDGES:
+        raise ValueError(f"Höchstens {MAX_EDGES} Kantenleisten je Wand – angegeben sind {len(edges)}. Nichts gespeichert.")
+    out, used_ids, errors = [], set(), []
     mods = {m.id for m in wall.children if m.wall_x is not None and m.grid_rows}
-    for i, e in enumerate(edges[:8]):
+    names = {m.id: m.name for m in wall.children}
+    for i, e in enumerate(edges):
+        n = i + 1
         cid = int(e.get("controller_id") or 0)
         if not cid or db.get(WledController, cid) is None:
+            errors.append(f"Leiste {n}: kein Controller gewählt bzw. der Controller existiert nicht mehr.")
             continue
         axis = e.get("axis") if e.get("axis") in SIDES else "rows"
         side = e.get("side") if e.get("side") in SIDES[axis] else SIDES[axis][0]
         mode = e.get("mode") if e.get("mode") in MODES else "cells"
-        eid = str(e.get("id") or f"e{i + 1}")[:12]
+        eid = str(e.get("id") or f"e{n}")[:12]
         while eid in used_ids:
             eid += "x"
-        used_ids.add(eid)
         mid = int(e.get("module_id") or 0)
+        if mid and mid not in mods:
+            nm = names.get(mid)
+            errors.append(f"Leiste {n}: Magazin „{nm}“ hat noch kein Raster bzw. ist nicht auf der Wand platziert – zuerst ein Raster zuweisen."
+                          if nm else f"Leiste {n}: Das gewählte Magazin gehört nicht (mehr) zu dieser Wand.")
+            continue
         after = str(e.get("after") or "")[:12]
-        out.append({"module_id": mid if mid in mods else 0, "after": after if after in used_ids - {eid} else "","id": eid, "axis": axis, "side": side, "controller_id": cid, "start": int(_num(e.get("start"), 0, 0, 5000)), "mode": mode,
+        if after and after not in used_ids:
+            errors.append(f"Leiste {n}: „direkt nach“ verweist auf keine Leiste davor – Reihenfolge oder Auswahl prüfen.")
+            continue
+        used_ids.add(eid)
+        out.append({"module_id": mid, "after": after, "id": eid, "axis": axis, "side": side, "controller_id": cid,
+                    "start": int(_num(e.get("start"), 0, 0, 5000)), "mode": mode,
                     "pitch_mm": round(_num(e.get("pitch_mm"), 16.7, 3, 200), 2), "offset_cm": round(_num(e.get("offset_cm"), 0, -500, 500), 2),
                     "merge_mm": round(_num(e.get("merge_mm"), 15, 0, 100), 1),
-                    "positions": ", ".join(f"{p:g}" for p in parse_positions(e.get("positions"))), "reverse": bool(e.get("reverse"))})
+                    "positions": ", ".join(f"{p:g}" for p in parse_positions(e.get("positions"))), "reverse": bool(e.get("reverse")),
+                    "_n": n})
+    if not errors:  # LED-Bedarf gegen die LED-Zahl des Controllers prüfen
+        cells = wall_cells(wall)
+        for e in resolve_starts([dict(x) for x in out], wall):
+            count = len(positions_for(e, cells))
+            ctrl = db.get(WledController, e["controller_id"])
+            end = e["start"] + count
+            if count and end > (ctrl.led_count or 0):
+                errors.append(f"Leiste {e['_n']} braucht LED {e['start']}–{end - 1}, der Controller „{ctrl.name}“ hat nur {ctrl.led_count} LEDs"
+                              f" (LED 0–{max(0, (ctrl.led_count or 0) - 1)}) – im Menü „WLED“ beim Controller die LED-Zahl erhöhen.")
+    if errors:
+        raise ValueError(" ".join(errors) + " Nichts gespeichert.")
+    for e in out:
+        e.pop("_n")
     return out
 
 

@@ -9,7 +9,7 @@ function wallEditor(cfg) {
     q: "", hits: { cells: [], locations: [], count: 0 }, hitSet: new Set(),
     size: { w: 0, h: 0 },
     add: { open: false, side: null, kind: "template", template_id: "", type: "magazin", rows: 4, cols: 4, subdivision: 0, row_counts: "", name: "", w: 30, h: 20 },
-    chains: [], edges: [], edgesDirty: false, resetAsk: false, specs: {}, chainsDirty: false, calib: null, checkColors: null, showLeds: false, holder: { board_w: 10, board_l: 10, board_t: 2, bar_w: 16, bar_t: 8, seg_mm: 200 },
+    chains: [], edges: [], edgesDirty: false, resetAsk: false, edgeError: "", chainError: "", specs: {}, chainsDirty: false, calib: null, checkColors: null, showLeds: false, holder: { board_w: 10, board_l: 10, board_t: 2, bar_w: 16, bar_t: 8, seg_mm: 200 },
     gridForm: { template_id: "", rows: 8, cols: 4, merges: "", count_direction: "rows" },
 
     async init() {
@@ -249,11 +249,11 @@ function wallEditor(cfg) {
     },
 
     // ---------------------------------------------------------- Aktionen
-    async act(body, quiet = false) {
+    async act(body, quiet = false, keepOnError = false) {
       this.busy = true;
       try {
         const r = await api(`/orte/${this.id}/wand/aktion`, body);
-        if (!r.ok) { toast(r.error || "Fehler"); await this.load(); return false; }
+        if (!r.ok) { toast(r.error || "Fehler"); if (keepOnError) return r; await this.load(); return false; }
         const keepScale = this.userZoom;
         this.setData(r.data);
         if (!keepScale) this.fit();
@@ -549,9 +549,18 @@ function wallEditor(cfg) {
       this.edgesDirty = true;
     },
     async saveEdges() {
-      await this.act({ action: "edges", edges: this.edges.map((e) => ({ id: e.id, axis: e.axis, side: e.side, controller_id: e.controller_id, start: e.start, mode: e.mode,
+      // v0.37.9: Bei Ablehnung bleiben die Eingaben stehen und die Meldung steht dauerhaft im Kasten
+      const keep = JSON.parse(JSON.stringify(this.edges));
+      this.edgeError = "";
+      const r = await this.act({ action: "edges", edges: this.edges.map((e) => ({ id: e.id, axis: e.axis, side: e.side, controller_id: e.controller_id, start: e.start, mode: e.mode,
         pitch_mm: e.pitch_mm, offset_cm: e.offset_cm, merge_mm: e.merge_mm, positions: e.positions, reverse: e.reverse,
-        module_id: e.module_id || 0, after: e.after || "" })) });
+        module_id: e.module_id || 0, after: e.after || "" })) }, false, true);
+      if (!r || !r.ok) {
+        this.edges = keep;
+        this.edgesDirty = true;
+        this.edgeError = (r && r.error) || "Speichern fehlgeschlagen.";
+      }
+      return r;
     },
     async bindEdge(e, m) {
       // alte wandweite Leiste einem Magazin zuordnen; eigene Positionen (Wand-cm) in mm ab Unterkante bzw. linker Außenkante umrechnen
@@ -628,9 +637,19 @@ function wallEditor(cfg) {
       return out;
     },
     async saveChains() {
+      // v0.37.9: Bei Ablehnung bleiben Ketten und Modul-Einstellungen stehen, die Meldung steht dauerhaft im Kasten
       const specs = {};
       this.chains.forEach((ch) => ch.modules.forEach((e) => { specs[e.id] = this.spec(e.id); }));
-      await this.act({ action: "chains", chains: this.chainsPayload(), specs });
+      const keep = { chains: JSON.parse(JSON.stringify(this.chains)), specs: JSON.parse(JSON.stringify(this.specs)) };
+      this.chainError = "";
+      const r = await this.act({ action: "chains", chains: this.chainsPayload(), specs }, false, true);
+      if (!r || !r.ok) {
+        this.chains = keep.chains;
+        this.specs = keep.specs;
+        this.chainsDirty = true;
+        this.chainError = (r && r.error) || "Speichern fehlgeschlagen.";
+      }
+      return r;
     },
   };
 }

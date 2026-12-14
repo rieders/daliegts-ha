@@ -699,3 +699,4 @@ tr.sel-row td:first-child .thumb { display: inline-flex; vertical-align: middle;
 .led-conflicts { border-left: 4px solid var(--err); margin-bottom: 8px; }
 .led-conflicts ul { margin: 4px 0 0; padding-left: 18px; }
 .led-reset { margin-top: 10px; border-top: 1px solid var(--border); padding-top: 8px; }
+.edge-error { border-left: 4px solid var(--err); background: var(--err-bg); color: var(--text); border-radius: 6px; padding: 6px 8px; margin-top: 8px; }
