@@ -709,3 +709,22 @@ tr.sel-row td:first-child .thumb { display: inline-flex; vertical-align: middle;
 .led-conflicts ul { margin: 4px 0 0; padding-left: 18px; }
 .led-reset { margin-top: 10px; border-top: 1px solid var(--border); padding-top: 8px; }
 .edge-error { border-left: 4px solid var(--err); background: var(--err-bg); color: var(--text); border-radius: 6px; padding: 6px 8px; margin-top: 8px; }
+
+/* v0.38.4: Artikelfoto – antippbares Bildfeld und Bild-Dialog (image_dialog.js) */
+.itemimg { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.imgbtn { border: 1px dashed var(--border); cursor: pointer; padding: 0; color: inherit; font: inherit; }
+.imgbtn:hover, .imgbtn:focus-visible { border-color: var(--accent, #3b82f6); }
+.imgadd { text-align: center; line-height: 1.2; font-size: 1.6rem; }
+.imgadd small { font-size: .75rem; }
+.imgacts { text-align: center; }
+.linkbtn { background: none; border: 0; padding: 0; color: var(--err, #c33); cursor: pointer; font: inherit; text-decoration: underline; }
+.imgdlg-box { max-width: 760px; max-height: 100%; }
+.imgdlg-pick, .imgdlg-tools { justify-content: center; flex-wrap: wrap; }
+.imgdlg-stage { position: relative; width: 100%; height: min(62vh, 560px); background: #111; border-radius: 8px; overflow: hidden; touch-action: none; }
+.imgdlg-canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
+.imgdlg-empty[hidden] { display: none; }
+.imgdlg-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #bbb; pointer-events: none; }
+.imgdlg-status { color: #ddd; text-align: center; min-height: 1.3em; }
+.imgdlg-status.err { color: #ffb4b4; font-weight: 600; }
+.imgdlg .btn.ghost { color: #fff; }
+@media (max-width: 700px) { .imgdlg-stage { height: 56vh; } .cam-modal.imgdlg { padding: 4px; } }

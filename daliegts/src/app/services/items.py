@@ -252,6 +252,47 @@ def store_upload(data: bytes, filename: str, subdir: str = "images") -> str:
     return f"{subdir}/{out.name}"
 
 
+ITEM_IMAGE_MAX = 10 * 1024 * 1024  # v0.38.4: Artikelbild (der Browser verkleinert vorher auf < 2 MB)
+
+
+class ImageError(ValueError):
+    """Artikelbild abgelehnt – Text wird dem Benutzer angezeigt; status = HTTP-Status für JSON-Antworten."""
+
+    def __init__(self, msg: str, status: int = 400):
+        super().__init__(msg)
+        self.status = status
+
+
+def store_item_image(data: bytes, filename: str = "foto.jpg") -> str:
+    """v0.38.4: Artikelbild prüfen und speichern. Anders als store_upload wird ein Bild, das der Server nicht öffnen kann
+    (z. B. HEIC vom iPhone), NICHT als Rohdatei abgelegt – der Browser könnte es nicht anzeigen und es sähe aus,
+    als sei nichts gespeichert worden."""
+    import io
+
+    if not data:
+        raise ImageError("Die Datei ist leer.")
+    if len(data) > ITEM_IMAGE_MAX:
+        raise ImageError(f"Bild zu groß ({len(data) / 1048576:.1f} MB, höchstens 10 MB).", 413)
+    head = data[:32]
+    is_heic = b"ftypheic" in head or b"ftypheix" in head or b"ftypmif1" in head or b"ftyphevc" in head \
+        or filename.lower().endswith((".heic", ".heif"))
+    try:
+        from PIL import Image
+
+        with Image.open(io.BytesIO(data)) as img:
+            img.verify()
+            fmt = (img.format or "").upper()
+    except Exception:  # noqa: BLE001
+        if is_heic:
+            raise ImageError("HEIC-Fotos (iPhone) kann DaLiegt’s nicht lesen. Bitte das Foto über „Bild wählen“ im Bild-Dialog "
+                             "öffnen (der Browser wandelt es um) oder am iPhone unter Einstellungen › Kamera › Formate "
+                             "„Maximale Kompatibilität“ wählen.", 415) from None
+        raise ImageError("Die Datei ist kein Bild (erlaubt: JPEG, PNG, WebP, GIF).", 415) from None
+    if fmt not in ("JPEG", "PNG", "WEBP", "GIF", "BMP", "MPO"):
+        raise ImageError(f"Bildformat {fmt or 'unbekannt'} wird nicht unterstützt (erlaubt: JPEG, PNG, WebP, GIF).", 415)
+    return store_upload(data, "foto." + {"JPEG": "jpg", "MPO": "jpg"}.get(fmt, fmt.lower()))
+
+
 def copy_file_to_media(src, subdir: str = "images") -> str:
     data = open(src, "rb").read()
     return store_upload(data, str(src), subdir)

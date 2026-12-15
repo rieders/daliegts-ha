@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
@@ -17,6 +17,7 @@ from ..services import walls
 from ..services.codes import CodeConflict, add_item_code, add_lot_code, check_free, list_foreign, resolve
 from ..services.items import (catalog_part, catalog_search, category_path, create_from_catalog, create_item, ensure_footprint,
                               ensure_manufacturer, reindex, set_parameter, set_parameters_from_form, store_upload)
+from ..services.items import ITEM_IMAGE_MAX, ImageError, store_item_image
 from ..services.locations import TreeCache
 from ..services.search import remove_from_index
 from ..web import back, flash, redirect, render
@@ -231,10 +232,17 @@ async def _apply_form(request: Request, db: Session, item: Item) -> None:
     if img is not None and getattr(img, "filename", ""):
         data = await img.read()
         if data:
-            item.image = store_upload(data, img.filename)
+            try:  # v0.38.4: geprüft speichern; ein eigenes Foto ersetzt ein Shopbild
+                item.image, item.image_origin = store_item_image(data, img.filename), None
+            except ImageError as e:
+                flash(request, f"Bild nicht gespeichert: {e}", "err")
     img_url = (f.get("image_url") or "").strip()
     if img_url:
-        item.image = _download_image(img_url) or item.image
+        got = _download_image(img_url)
+        if got:
+            item.image, item.image_origin = got, None
+        else:
+            flash(request, "Bild-URL nicht übernommen (kein Bild oder nicht erreichbar).", "warn")
 
 
 def _download_image(url: str) -> str | None:
@@ -261,6 +269,56 @@ def _download_image(url: str) -> str | None:
         return store_upload(bytes(buf), f"bild.{ext}")
     except Exception:  # noqa: BLE001
         return None
+
+
+# ------------------------------------------------------------------ Artikelbild (v0.38.4): eigener Speicherweg, JSON
+def _wants_json(request: Request) -> bool:
+    return "application/json" in request.headers.get("accept", "")
+
+
+def _image_json(item: Item) -> dict:
+    from ..services.items import image_url
+
+    url = image_url(item.image)
+    return {"ok": True, "image": item.image or "", "url": url or "", "thumb": (url or "").replace(".webp", ".thumb.webp") if url else ""}
+
+
+@router.post("/artikel/{item_id}/bild")
+async def item_image_upload(item_id: int, request: Request, file: UploadFile | None = File(None), db: Session = Depends(get_db),
+                            ctx=Depends(require("items", 2))):
+    """Nur das Bild – unabhängig vom übrigen Formular und vom Entwurfsspeicher. Antwort JSON (Fehler mit verständlichem Text)."""
+    from fastapi.responses import JSONResponse
+
+    item = db.get(Item, item_id)
+    if item is None:
+        return JSONResponse({"ok": False, "error": "Artikel nicht gefunden."}, status_code=404)
+    if file is None or not file.filename:
+        return JSONResponse({"ok": False, "error": "Keine Bilddatei empfangen."}, status_code=400)
+    data = await file.read(ITEM_IMAGE_MAX + 1)
+    try:
+        path = store_item_image(data, file.filename)
+    except ImageError as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=e.status)
+    replaced_shop = bool(item.image_origin)
+    item.image, item.image_origin = path, None  # eigenes Foto ersetzt ein Shopbild
+    audit.log(db, ctx.user_id, "update", "item", item.id, "Foto geändert" + (" (Shopbild ersetzt)" if replaced_shop else ""))
+    db.commit()
+    return _image_json(item)
+
+
+@router.post("/artikel/{item_id}/bild/entfernen")
+def item_image_remove(item_id: int, request: Request, db: Session = Depends(get_db), ctx=Depends(require("items", 2))):
+    item = db.get(Item, item_id)
+    if item is None:
+        raise HTTPException(404, "Artikel nicht gefunden")
+    if item.image:
+        item.image, item.image_origin = None, None
+        audit.log(db, ctx.user_id, "update", "item", item.id, "Foto entfernt")
+        db.commit()
+    if _wants_json(request):
+        return _image_json(item)
+    flash(request, "Foto entfernt.")
+    return redirect(f"/artikel/{item.id}")
 
 
 @router.post("/artikel/neu")

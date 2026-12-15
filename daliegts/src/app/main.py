@@ -275,8 +275,8 @@ def create_app(background_jobs: bool = True) -> FastAPI:
     @app.exception_handler(Forbidden)
     async def _forbidden(request: Request, exc: Forbidden):
         msg = forbidden_message(exc)
-        if request.url.path.startswith("/api/") or request.headers.get("hx-request"):
-            return JSONResponse({"detail": msg}, status_code=403)
+        if request.url.path.startswith("/api/") or request.headers.get("hx-request") or "application/json" in request.headers.get("accept", ""):
+            return JSONResponse({"detail": msg, "error": msg}, status_code=403)
         from .web import render
 
         return render(request, "error.html", {"message": msg, "admin_hint": exc.admin_mode_needed}, status=403)

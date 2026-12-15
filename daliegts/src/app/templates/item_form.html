@@ -51,10 +51,16 @@
   </div>
   <div class="card">
     <h2>Bild</h2>
-    {% if item and item.image %}<div class="thumb lg"><img src="{{ item.image|img }}" alt=""></div>{% endif %}
-    <label>Foto</label>
-    <div class="row"><button type="button" class="btn sm" data-camera="input[name=image_file]" data-camera-title="Artikelfoto">📷 Fotografieren</button>
-      <input type="file" name="image_file" accept="image/*" class="grow" title="Bild wählen"></div>
+    {% if item %}
+    <div class="thumb lg" data-item-image="{{ item.id }}">{% if item.image %}<img src="{{ item.image|img }}" alt="">{% else %}<span class="muted">📦</span>{% endif %}</div>
+    <div class="row" style="margin-top:6px"><button type="button" class="btn sm" data-image-dialog data-upload="/artikel/{{ item.id }}/bild" data-item="{{ item.id }}">📷 Foto wählen / fotografieren</button>
+      <span class="small muted">wird sofort gespeichert – zuschneiden, drehen, verkleinern im Dialog</span></div>
+    {% else %}
+    <div class="thumb lg" id="img-preview" hidden></div>
+    <div class="row" style="margin-top:6px"><button type="button" class="btn sm" data-image-dialog data-target="input[name=image_file]">📷 Foto wählen / fotografieren</button>
+      <span class="small muted">zuschneiden, drehen, verkleinern im Dialog – gespeichert wird mit „Speichern“</span></div>
+    {% endif %}
+    <input type="file" name="image_file" accept="image/*" hidden data-image-preview="#img-preview">
     <label>oder Bild-URL</label><input name="image_url" type="url" placeholder="https://…">
   </div>
   <details class="card more" {{ 'open' if item and (item.origin or item.historic_manufacturer) }}><summary>Alt-/DDR-Bauteil</summary>

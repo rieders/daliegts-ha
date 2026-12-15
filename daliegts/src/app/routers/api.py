@@ -17,7 +17,7 @@ from ..security import check, require
 from ..services import audit
 from ..services import stock as stocksvc
 from ..services.codes import CodeConflict, add_item_code, add_location_alias, add_lot_code, check_free, resolve
-from ..services.items import catalog_search, create_from_catalog, create_item, image_url, reindex, store_upload
+from ..services.items import catalog_search, create_from_catalog, create_item, image_url, reindex
 from ..services.locations import TreeCache
 from ..services.search import SearchQuery, search
 from ..services.walls import wall_of
@@ -588,7 +588,12 @@ async def api_quick_item(name: str = Form(""), catalog_key: str = Form(""), cate
     if photo is not None and photo.filename:
         data = await photo.read()
         if data:
-            item.image = store_upload(data, photo.filename)
+            from ..services.items import ImageError, store_item_image
+
+            try:
+                item.image = store_item_image(data, photo.filename)
+            except ImageError as e:  # v0.38.4: kein unlesbares Bild (z. B. HEIC) still speichern
+                raise HTTPException(e.status, f"Foto: {e}") from e
     if barcode:
         add_item_code(db, item.id, barcode, "barcode", "scan")
     try:

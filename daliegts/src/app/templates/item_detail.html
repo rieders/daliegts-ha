@@ -5,10 +5,20 @@
 {% block content %}
 <div class="breadcrumb">{% if cat_path %}<a href="/suche?kategorie={{ item.category_id }}">{{ cat_path }}</a>{% endif %}</div>
 <div class="itemhead">
-  {% set img_origin = image_origin(item) %}
-  {% if img_origin %}<div style="display:flex;flex-direction:column;align-items:center;gap:2px">{{ thumb(item, "lg") }}
-    <span class="small muted">Bild: {% if img_origin.url %}<a href="{{ img_origin.url }}" target="_blank" rel="noopener noreferrer">{{ img_origin.shop }}</a>{% else %}{{ img_origin.shop }}{% endif %}</span></div>
-  {% else %}{{ thumb(item, "lg") }}{% endif %}
+  {% set img_origin = image_origin(item) %}{% set can_img = me.can('items', 2) %}
+  <div class="itemimg">
+    {% if can_img %}{% set src = item.image|img or (item.footprint.image|img if item.footprint and item.footprint.image else None) %}
+    <button type="button" class="thumb lg imgbtn" data-image-dialog data-upload="/artikel/{{ item.id }}/bild" data-item="{{ item.id }}"
+      data-item-image="{{ item.id }}" title="{{ 'Foto ändern' if item.image else 'Foto hinzufügen' }}" aria-label="{{ 'Foto ändern' if item.image else 'Foto hinzufügen' }}">
+      {%- if src %}<img src="{{ src }}" alt="">{% else %}<span class="muted imgadd">📷<br><small>Foto hinzufügen</small></span>{% endif -%}
+    </button>
+    {% else %}{{ thumb(item, "lg") }}{% endif %}
+    {% if img_origin %}<span class="small muted" data-image-origin="{{ item.id }}">Bild: {% if img_origin.url %}<a href="{{ img_origin.url }}" target="_blank" rel="noopener noreferrer">{{ img_origin.shop }}</a>{% else %}{{ img_origin.shop }}{% endif %}</span>{% endif %}
+    {% if can_img %}<span class="small imgacts">
+      <a href="#" data-image-dialog data-upload="/artikel/{{ item.id }}/bild" data-item="{{ item.id }}" data-image-label="{{ item.id }}">{{ 'Foto ändern' if item.image else 'Foto hinzufügen' }}</a>
+      <form method="post" action="/artikel/{{ item.id }}/bild/entfernen" class="inline" data-image-remove="{{ item.id }}" {{ 'hidden' if not item.image }}>
+        · <button class="linkbtn" data-confirm="Foto von „{{ item.name }}“ entfernen?">entfernen</button></form></span>{% endif %}
+  </div>
   <div class="grow" style="min-width:0">
     <div>
       <h1 class="mb0">{{ item.name }} {% if item.favorite %}★{% endif %}</h1>
@@ -32,6 +42,7 @@
   <div class="row actions">
     {% if has_lights and me.can('wled_show') %}<button class="btn btn-led big" data-locate='{"item_id": {{ item.id }}}'>💡 Zeigen</button>{% endif %}
     {% if me.can('items', 2) %}<a class="btn" href="/artikel/{{ item.id }}/bearbeiten">Bearbeiten</a>
+    <button type="button" class="btn" data-image-dialog data-upload="/artikel/{{ item.id }}/bild" data-item="{{ item.id }}" title="Foto aufnehmen oder wählen">📷 Foto</button>
     {% if not item.catalog_key %}<a class="btn ghost" href="/artikel/{{ item.id }}/teilen" title="Freiwillig der Community vorschlagen">⇪ Teilen</a>{% endif %}
     <form method="post" action="/artikel/{{ item.id }}/favorit" class="inline"><button class="btn" title="Favorit">{{ '★' if item.favorite else '☆' }}</button></form>{% endif %}
     {% if me.can('labels') %}<a class="btn" href="/etiketten?art=item&artikel={{ item.id }}" title="Artikel-Etikett gestalten / mehrere drucken">🏷</a>{{ reprint('item', item.id, '🖨 Etikett', cls='btn') }}{% endif %}

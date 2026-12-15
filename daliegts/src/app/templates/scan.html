@@ -131,8 +131,9 @@
     <form data-draft="scan-neu" x-ref="qcForm" @submit.prevent="quickCreate()" @lwdraft="mode = 'neu'" @keydown.enter="qcEnter($event)">
     {# Enter (auch vom USB-Scanner nach jedem Code) springt ins nächste Feld; angelegt wird nur per Knopf oder Enter in „Menge“ #}
     <label>Foto</label>
-    <div class="row"><button type="button" class="btn sm" data-camera="input[name=qc_photo]" data-camera-title="Foto für den neuen Artikel" @click="stopCamera()">📷 Fotografieren</button>
-      <input type="file" name="qc_photo" accept="image/*" x-ref="photo" class="grow" title="Bild wählen"></div>
+    <div class="row"><button type="button" class="btn sm" data-image-dialog data-target="input[name=qc_photo]" data-title="Foto für den neuen Artikel" @click="stopCamera()">📷 Foto wählen / fotografieren</button>
+      <div class="thumb" id="qc-preview" hidden></div>
+      <input type="file" name="qc_photo" accept="image/*" x-ref="photo" hidden data-image-preview="#qc-preview"></div>
     <label>Barcode</label><input x-model="qc.barcode" data-qc placeholder="scannen oder eintippen">
     <label>Name oder Katalog-Suche</label>
     <input x-model="qc.name" data-qc @input.debounce.300ms="catalogSearch()" placeholder="z. B. BC547 oder Akkuschrauber">

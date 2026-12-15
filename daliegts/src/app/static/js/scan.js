@@ -357,6 +357,8 @@ function scanApp(cfg) {
         toast("✔ angelegt: " + r.item.name);
         this.qc = { name: "", key: "", catalog: [], category: this.qc.category, location: this.qc.location, locationPath: this.qc.locationPath, qty: 1, barcode: "" };
         this.$refs.photo.value = "";
+        const pv = document.getElementById("qc-preview");
+        if (pv) { pv.hidden = true; pv.textContent = ""; }
         const form = this.$refs.qcForm;
         if (form && form.lwDraft) form.lwDraft.clear();  // v0.36.3: gesicherte Eingaben/Fotos verwerfen
       } catch (e) { toast("Fehler: " + e.message, 4000); }

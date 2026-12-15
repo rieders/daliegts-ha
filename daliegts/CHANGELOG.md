@@ -1,5 +1,39 @@
 # Changelog
 
+## v0.38.4 – 2026-12-15
+
+### Artikelbild am Handy: zuschneiden, verkleinern, zuverlässig speichern
+- **Ursache des Fehlers:**
+  - Das Foto lief unverändert als Teil des ganzen Formulars zum Server. Kamerafotos hatten volle Sensorauflösung (JPEG-Qualität 0,92), Galeriefotos waren oft 5–15 MB, mit Formular-Overhead teils über 16 MB. Ab 16 MB lehnt der Home-Assistant-Ingress mit 413 ab. In der HA-App war dann nur eine leere Fehlerseite oder gar nichts zu sehen.
+  - HEIC-Fotos (iPhone) speicherte der Server ungeprüft als Rohdatei. Der Browser kann sie nicht anzeigen, deshalb sah es so aus, als fehle das Bild.
+  - Ein Zuschneiden gab es nicht.
+- **Neuer Bild-Dialog** (selbst gebaut, ohne CDN, Touch und Maus):
+  - Bild wählen oder fotografieren.
+  - Zuschnitt frei oder quadratisch, Ecken ziehen, Ausschnitt verschieben.
+  - Um 90° drehen.
+  - Zoomen mit zwei Fingern oder dem Mausrad.
+  - Die EXIF-Ausrichtung wird beachtet.
+- **Verkleinern im Browser:** höchstens 1600 px, WebP (sonst JPEG) mit Qualität 0,85, der Upload bleibt unter 2 MB. Beispiel: ein 4032×3024-Foto mit 12,5 MB wird zu rund 0,9 MB.
+- **Eigener Endpunkt `POST /artikel/{id}/bild`:**
+  - Nimmt nur die Bilddatei an und antwortet mit JSON.
+  - Das Bild erscheint sofort auf der Seite, unabhängig vom Formular und vom Entwurfsspeicher.
+  - Entfernen über `POST /artikel/{id}/bild/entfernen` (mit Rückfrage).
+- **Artikelansicht:** Das Bildfeld oben links ist antippbar („Foto hinzufügen“ bzw. „Foto ändern“). In der Knopfleiste gibt es „📷 Foto“. Das Bild lässt sich mit Rückfrage entfernen.
+- **Eigenes Foto ersetzt ein Shopbild:** Die Bildherkunft wird geleert, das Protokoll vermerkt „Shopbild ersetzt“.
+- **Neuer Artikel** (Formular und Scanner-Schnellanlage):
+  - Derselbe Dialog. Das fertige, verkleinerte Bild wird mit „Speichern“ übernommen und als Vorschau angezeigt.
+  - Die Schnellanlage-API prüft das Foto jetzt ebenfalls.
+- **Sichtbare Fehler im Dialog:**
+  - 413 (zu groß für Home Assistant).
+  - Kein Bildformat.
+  - Keine Verbindung.
+  - Keine Berechtigung (403 jetzt auch als JSON).
+  - Hinweis zu HEIC, wenn der Browser das Foto nicht öffnen kann.
+- **Prüfung am Server** (auch beim Formular-Upload):
+  - Erlaubt sind JPEG, PNG, WebP und GIF, höchstens 10 MB.
+  - Unlesbare Dateien und HEIC werden abgelehnt statt still gespeichert. Das bisherige Bild bleibt dann erhalten.
+- Ein Formular ohne neues Bild lässt das vorhandene Bild unverändert.
+
 ## v0.38.3 – 2026-12-15
 
 ### Produktbilder über die Info-Provider
