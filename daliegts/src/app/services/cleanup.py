@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..models import Item, Location, StockLot
+from ..models import ExternalId, Item, Location, LocationAlias, LocationLight, StockLot
 from . import locations as locsvc
 from .search import remove_from_index
 
@@ -33,7 +33,39 @@ def empty_import_locations(db: Session, ignore_items: set[int] | None = None) ->
     for r in roots:
         if set(tc.descendants(r)) <= {loc.id for loc in out} and r not in used:
             out.append(db.get(Location, r))
-    return sorted((o for o in out if o is not None), key=lambda x: locsvc.natural_key(x.name))
+    have = {o.id for o in out if o is not None}
+    out += [loc for loc in created_import_locations(db, ignore_items, tc) if loc.id not in have]
+    return sorted((o for o in out if o is not None), key=lambda x: locsvc.natural_key(tc.path(x.id)))
+
+
+def created_import_locations(db: Session, ignore_items: set[int] | None = None, tc: locsvc.TreeCache | None = None) -> list[Location]:
+    """v0.38.2: Orte, die der InvenTree-Import NEU angelegt hat (Markierung created_location) und die leer geblieben sind:
+    kein Bestand (auch nicht darunter), kein eigenes Etikett (nur die vom Import ergänzten InvenTree-Codes), nie gedruckt,
+    kein Raster, keine LEDs, kein Foto – und alle Unterorte erfüllen das ebenfalls. Alles andere bleibt unangetastet."""
+    ignore_items = ignore_items or set()
+    tc = tc or locsvc.TreeCache(db)
+    created = {int(e.entity_id) for e in db.scalars(select(ExternalId).where(ExternalId.source == "inventree",
+                                                                             ExternalId.ext_type == "created_location"))}
+    created &= set(tc.nodes)
+    if not created:
+        return []
+    used = {lot.location_id for lot in db.scalars(select(StockLot).where(StockLot.location_id.is_not(None))) if lot.item_id not in ignore_items}
+    labelled = {a.location_id for a in db.scalars(select(LocationAlias).where(LocationAlias.source != "inventree"))}
+    lit = {lid for (lid,) in db.execute(select(LocationLight.location_id))}
+    ok: dict[int, bool] = {}
+
+    def removable(lid: int) -> bool:
+        if lid in ok:
+            return ok[lid]
+        loc = db.get(Location, lid)
+        ok[lid] = False  # gegen Zyklen
+        res = (lid in created and loc is not None and lid not in used and lid not in labelled and lid not in lit
+               and loc.label_printed_at is None and not loc.grid_rows and not loc.led_spec and not loc.photo
+               and all(removable(c) for c in tc.children.get(lid, [])))
+        ok[lid] = res
+        return res
+
+    return [db.get(Location, lid) for lid in sorted(created) if removable(lid)]
 
 
 @dataclass
@@ -61,11 +93,13 @@ def remove_locations(db: Session, locs: list[Location]) -> int:
     ids = {loc.id for loc in locs}
     tops = [loc for loc in locs if loc.parent_id not in ids]  # ganze Teilbäume auf einmal
     tc = locsvc.TreeCache(db)
-    n = sum(1 + len(tc.descendants(t.id)) for t in tops)
+    gone = {d for t in tops for d in (t.id, *tc.descendants(t.id))}
     for t in tops:
         locsvc.delete_location(db, t)
+    for e in db.scalars(select(ExternalId).where(ExternalId.entity == "location", ExternalId.entity_id.in_(gone))):
+        db.delete(e)  # Zuordnungen auf gelöschte Orte nicht stehen lassen
     db.flush()
-    return n
+    return len(gone)
 
 
 IMPORT_ROOTS = ("Part-DB (Altbestand)", "InvenTree (unbekannte Lagerorte)")

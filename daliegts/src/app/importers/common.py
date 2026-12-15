@@ -19,6 +19,7 @@ class Report:
     notes: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     duplicates: list[str] = field(default_factory=list)
+    locations: list = field(default_factory=list)  # v0.38.2: Zuordnung je Fremd-Lagerort (InvenTree) für den Probelauf
 
     def inc(self, key: str, n: int = 1) -> None:
         self.counts[key] = self.counts.get(key, 0) + n

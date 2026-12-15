@@ -345,7 +345,7 @@ def _assistant_page(request, db, job, cfg, report=None, results=None, saved=""):
         "job": job, "table": table, "filename": filename, "cfg": cfg, "samples": samples, "targets": assistant.TARGETS, "ops": assistant.OPS,
         "actions": assistant.ACTIONS, "values": assistant.distinct_values(table, cfg), "report": report.as_text() if report else "",
         "results": results or [], "profiles": _profiles(db), "saved": saved, "fields": [t for t in assistant.TARGETS if t[0] and t[0] != "param:"],
-        "dry": report.dry_run if report else None})
+        "dry": report.dry_run if report else None, "locmatches": report.locations if report else []})
 
 
 @router.get("/admin/import/assistent/{job}")

@@ -18,8 +18,10 @@
     <label class="inline" style="font-size:1rem;color:var(--text)"><input type="checkbox" name="leere_orte" value="true" {{ 'disabled' if not locs }}>
       <b>{{ locs|length }} leere Import-Lagerorte</b> löschen</label>
     {% if locs %}
-    <p class="small muted">Hilfsorte wie „InvenTree-Lagerort 568“, die (nach dem Löschen der Platzhalter) nichts mehr enthalten. Alte Etiketten, die auf diese Orte zeigen, werden dann als unbekannt gemeldet.</p>
-    <div class="small">{% for l in locs[:40] %}{{ l.name }}{% if not loop.last %} · {% endif %}{% endfor %}{% if locs|length > 40 %} …{% endif %}</div>
+    <p class="small muted">Hilfsorte wie „InvenTree-Lagerort 568“ sowie Orte, die der InvenTree-Import neu angelegt hat und die leer geblieben sind
+      (kein Bestand, kein eigenes Etikett, kein Raster, keine LEDs). Orte, die nicht vom Import stammen, werden nie angefasst.
+      Alte Etiketten, die auf diese Orte zeigen, werden danach als unbekannt gemeldet.</p>
+    <div class="table-wrap" style="max-height:320px;overflow:auto"><table class="small">{% for l in locs %}<tr><td>{{ tc.path(l.id) or l.name }}</td></tr>{% endfor %}</table></div>
     {% else %}<p class="small muted">Keine vorhanden.</p>{% endif %}
   </div>
 </div>

@@ -25,9 +25,9 @@ from ..models import Item, ItemCode, Location, StockLot
 from ..services import stock as stocksvc
 from ..services.codes import add_item_code
 from ..services.items import (create_item, ensure_category_path, ensure_footprint, ensure_manufacturer, reindex, set_parameter)
-from ..services.locations import create_location, guess_type
+from ..services.locations import create_location, guess_type, location_path
 from .common import Report, ext_get
-from .inventree import SRC as INVENTREE, link_location, link_part, link_stockitem
+from .inventree import SRC as INVENTREE, link_part, link_stockitem
 
 MAX_ROWS = 100_000
 SAMPLE_VALUES = 3
@@ -403,33 +403,30 @@ def ensure_location_path(db: Session, path: str, create: bool, cache: dict, root
     return parent
 
 
-def _link_inventree_locations(db: Session, table: Table, cfg: dict, report: Report, create: bool, root: str, cache: dict) -> None:
-    """Alle InvenTree-Lagerorte wie beim klassischen Import verknüpfen (external_ids + Etiketten {"stocklocation": pk}).
+def _link_inventree_locations(db: Session, table: Table, cfg: dict, report: Report, create: bool, root: str, cache: dict) -> set[str]:
+    """Alle InvenTree-Lagerorte zuordnen (v0.38.2): Etikett-Code → Pfad (Zwischenorte erlaubt) → neu unter „Neue Lagerorte unter“.
 
-    Ort finden: zuerst über external_ids (auch wenn er inzwischen umbenannt/verschoben wurde), sonst über den Pfad –
-    mit denselben Ersetzungen und demselben Wurzelort wie die Zeilen. Der Cache sorgt dafür, dass die Zeilen genau
-    diesen Ort verwenden. Etiketten, die schon zu einem anderen Ort gehören, werden nicht umgehängt (Warnung)."""
-    locs = {int(r["id"]): {**r, "parent_id": int(r["parent_id"]) if r.get("parent_id") not in (None, "") else None}
-            for r in table.extra.get("inventree_locations", [])}
+    Der Cache sorgt dafür, dass die Artikelzeilen genau den zugeordneten Ort verwenden (mit denselben Ersetzungen und demselben
+    Wurzelort). Gibt die Pfad-Schlüssel zurück, die nicht zugeordnet werden konnten (mehrdeutig) – dort wird kein Bestand gebucht."""
+    from ..services.locations import natural_key
+    from .inventree_locs import match_locations
+
     lmap = (cfg.get("maps") or {}).get("location") or {}
-    for pk in sorted(locs):
-        path = split_path(_path(locs, pk))
-        if lmap.get(path):
-            path = split_path(lmap[path])
-        existing = ext_get(db, INVENTREE, "stocklocation", pk)
-        loc = db.get(Location, existing) if existing else None
-        if loc is not None:
-            cache[_location_key(path, root)] = loc.id
-            report.inc("InvenTree-Lagerorte vorhanden")
-        else:
-            loc_id = ensure_location_path(db, path, create, cache, root)
-            if loc_id is None:
-                report.inc("InvenTree-Lagerorte nicht angelegt (Neuanlage aus)")
-                continue
-            loc = db.get(Location, loc_id)
-            report.inc("InvenTree-Lagerorte verknüpft")
-        link_location(db, loc.id, pk, locs[pk].get("barcode_data") or "", strict=True, report=report)
-    db.flush()
+
+    def rename(path: str) -> str:
+        p = split_path(path)
+        return split_path(lmap[p]) if lmap.get(p) else p
+
+    root_fn = (lambda: ensure_location_path(db, root, True, cache)) if root else None
+    matches = match_locations(db, table.extra.get("inventree_locations", []), report, create, root_fn, rename)
+    unresolved = set()
+    for lm in matches.values():
+        key = _location_key(lm.inv_path, root)
+        cache[key] = lm.loc_id
+        if lm.loc_id is None and lm.how in ("mehrdeutig", "eltern"):
+            unresolved.add(key)
+    report.locations = sorted(matches.values(), key=lambda lm: natural_key(lm.inv_path))
+    return unresolved
 
 
 def _find_existing(db: Session, f: dict, by: str) -> Item | None:
@@ -466,8 +463,9 @@ def run(db: Session, table: Table, cfg: dict, user_id: int | None = None, dry_ru
     seen_in_file: dict[str, Item] = {}
     touched: set[int] = set()
     inventree = table.kind == "InvenTree"
+    unresolved: set[str] = set()
     if inventree and table.extra.get("inventree_locations"):
-        _link_inventree_locations(db, table, cfg, report, create_locs, loc_root, loc_cache)
+        unresolved = _link_inventree_locations(db, table, cfg, report, create_locs, loc_root, loc_cache)
     for n, row in enumerate(table.dicts(), start=1):
         f, skip = transform(row, cfg)
         label = f.get("name") or f"Zeile {n}"
@@ -494,7 +492,10 @@ def run(db: Session, table: Table, cfg: dict, user_id: int | None = None, dry_ru
         known = db.get(Item, known_id) if known_id else None
         existing = known or seen_in_file.get(f["name"].lower()) or _find_existing(db, f, by)
         loc_id = ensure_location_path(db, f.get("location", ""), create_locs, loc_cache, loc_root) if (f.get("location") or loc_root and qty) else None
-        if f.get("location") and loc_id is None:
+        loc_unclear = bool(f.get("location")) and _location_key(f["location"], loc_root) in unresolved
+        if loc_unclear:
+            report.warnings.append(f"Zeile {n} „{label}“: Lagerort „{f['location']}“ ist nicht eindeutig zugeordnet – Bestand nicht gebucht.")
+        elif f.get("location") and loc_id is None:
             report.warnings.append(f"Zeile {n} „{label}“: Lagerort „{f['location']}“ gibt es nicht (Neuanlage aus).")
         cat = ensure_category_path(db, f["category"], "/") if f.get("category") else None
         fp, man = ensure_footprint(db, f.get("footprint", "")), ensure_manufacturer(db, f.get("manufacturer", ""))
@@ -546,7 +547,10 @@ def run(db: Session, table: Table, cfg: dict, user_id: int | None = None, dry_ru
                 except ValueError as e:
                     report.warnings.append(f"Zeile {n} „{label}“: Code {code.strip()} nicht übernommen ({e}).")
         known_lot = ext_get(db, INVENTREE, "stockitem", stockitem_id) if stockitem_id else None
-        if qty > 0 and stock_mode != "ignore" and known_lot and db.get(StockLot, known_lot) is not None:
+        if qty > 0 and stock_mode != "ignore" and loc_unclear:
+            note.append(f"Bestand {qty:g} nicht gebucht (Lagerort mehrdeutig)")
+            report.inc("Bestände nicht gebucht (Lagerort mehrdeutig)")
+        elif qty > 0 and stock_mode != "ignore" and known_lot and db.get(StockLot, known_lot) is not None:
             note.append("Bestand schon importiert")
             report.inc("Bestände schon importiert (InvenTree)")
         elif qty > 0 and stock_mode != "ignore":
@@ -563,7 +567,8 @@ def run(db: Session, table: Table, cfg: dict, user_id: int | None = None, dry_ru
                 lot.needs_review = True
             if stockitem_id:
                 link_stockitem(db, lot.id, item.id, stockitem_id, strict=True, report=report)
-            note.append(f"Bestand {qty:g}" + (f" in {f['location']}" if f.get("location") else ""))
+            target = location_path(db, db.get(Location, loc_id)) if loc_id else ""
+            note.append(f"Bestand {qty:g}" + (f" in {target}" if target else " ohne Lagerort"))
             report.inc("Bestände gebucht")
         add(action, "; ".join(note))
     db.flush()

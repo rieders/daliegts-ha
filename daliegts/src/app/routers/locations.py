@@ -130,7 +130,39 @@ def detail(loc_id: int, request: Request, ansicht: str = "", db: Session = Depen
         "targets": targets, "controllers": controllers, "counts": (counts := _counts(db)),
         "subcounts": {c.id: sum(counts.get(i, 0) for i in [c.id, *tc.descendants(c.id)]) for c in loc.children},
         "templates": list(db.scalars(select(StorageTemplate).order_by(StorageTemplate.name))),
+        "names": _name_plans(db, loc) if grid else None,
     })
+
+
+def _name_plans(db: Session, loc: Location) -> dict:
+    from ..services import magnames
+
+    inv, inv_notes = magnames.inventree_plan(db, loc)
+    num, rule = magnames.renumber_plan(loc)
+    return {"inv": inv, "inv_notes": inv_notes, "num": num, "rule": locsvc.LABEL_RULES.get(rule, rule)}
+
+
+@router.post("/orte/{loc_id}/fachnamen")
+def fach_names(loc_id: int, request: Request, quelle: str = Form(...), db: Session = Depends(get_db), ctx=Depends(require("locations", 3))):
+    """v0.38.2: Fachnamen aus InvenTree übernehmen (quelle=inventree) oder nach Zählregel durchnummerieren (quelle=zaehlregel).
+    Nur Namen – Raster, LEDs, Codes und Bestand bleiben."""
+    from ..services import magnames
+
+    loc = _loc(db, loc_id)
+    if quelle == "inventree":
+        plan, _notes = magnames.inventree_plan(db, loc)
+        what = "Namen aus InvenTree übernommen"
+    elif quelle == "zaehlregel":
+        plan, _rule = magnames.renumber_plan(loc)
+        what = "Fächer durchnummeriert"
+    else:
+        raise HTTPException(400, "Unbekannte Quelle")
+    n = magnames.apply(plan)
+    if n:
+        audit.log(db, ctx.user_id, "update", "location", loc.id, f"{loc.name}: {what} ({n} Fächer)")
+        db.commit()
+    flash(request, f"{what}: {n} Fächer umbenannt." if n else "Nichts zu ändern.")
+    return redirect(f"/orte/{loc_id}")
 
 
 @router.post("/orte/neu")

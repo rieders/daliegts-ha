@@ -196,6 +196,19 @@
       <div><button class="btn sm" style="margin-top:8px" data-confirm="Möbel umbauen?">Umbauen</button></div>
     </form>
   </details>
+  {% if names %}
+  <details class="card more"><summary>Fachnamen (InvenTree / durchnummerieren)</summary>
+    <p class="small muted">Ändert nur die Namen der Fächer – Raster, LEDs, Etiketten und Bestand bleiben.</p>
+    <form method="post" action="/orte/{{ loc.id }}/fachnamen"><input type="hidden" name="quelle" value="inventree">
+      <button class="btn sm" {{ 'disabled' if not names.inv }} data-confirm="{{ names.inv|length }} Fächer nach InvenTree umbenennen?">Namen aus InvenTree übernehmen ({{ names.inv|length }})</button></form>
+    {% if names.inv %}<div class="small muted">{% for c, n in names.inv[:30] %}{{ c.name }} → {{ n }}{% if not loop.last %} · {% endif %}{% endfor %}{% if names.inv|length > 30 %} …{% endif %}</div>{% endif %}
+    {% for t in names.inv_notes[:10] %}<div class="small warn">{{ t }}</div>{% endfor %}
+    <form method="post" action="/orte/{{ loc.id }}/fachnamen" style="margin-top:8px"><input type="hidden" name="quelle" value="zaehlregel">
+      <button class="btn sm" {{ 'disabled' if not names.num }} data-confirm="{{ names.num|length }} Fächer als Fach1…n durchnummerieren?">Fächer durchnummerieren ({{ names.num|length }})</button>
+      <span class="small muted">Zählregel: {{ names.rule }}</span></form>
+    {% if names.num %}<div class="small muted">{% for c, n in names.num[:30] %}{{ c.name }} → {{ n }}{% if not loop.last %} · {% endif %}{% endfor %}{% if names.num|length > 30 %} …{% endif %}</div>{% endif %}
+  </details>
+  {% endif %}
   <details class="card more"><summary>Vorlage / Duplizieren</summary>
     <form method="post" action="/orte/{{ loc.id }}/als-vorlage" class="row"><input name="name" placeholder="Vorlagenname" class="grow" required><button class="btn sm">Als Vorlage speichern</button></form>
     <form method="post" action="/orte/{{ loc.id }}/duplizieren" class="row" style="margin-top:8px"><input name="name" value="{{ loc.name }} (2)" class="grow" required><button class="btn sm">Duplizieren (LEDs dahinter)</button></form>

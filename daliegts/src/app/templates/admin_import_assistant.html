@@ -84,6 +84,13 @@ Lege fest, welche Spalte wohin kommt, benenne Werte um, ergänze Regeln – und 
 
 {% if report %}<div class="card"><h2 class="mt0">{{ 'Probelauf – nichts gespeichert' if dry else 'Ergebnis' }}</h2>
   <pre class="small" style="white-space:pre-wrap">{{ report }}</pre>
+  {% if locmatches %}{% set lsum = {} %}{% for m in locmatches %}{% set _ = lsum.update({m.how_label: lsum.get(m.how_label, 0) + 1}) %}{% endfor %}
+  <details class="card" style="margin:8px 0" {{ 'open' if dry }}><summary><b>Lagerorte ({{ locmatches|length }})</b> –
+    {% for k, v in lsum.items() %}{{ k }}: {{ v }}{% if not loop.last %} · {% endif %}{% endfor %}
+    {% set nw = locmatches|selectattr('note')|list|length %}{% if nw %} · <span class="warn">Hinweise: {{ nw }}</span>{% endif %}</summary>
+    <div class="table-wrap" style="max-height:420px;overflow:auto"><table class="small"><tr><th>InvenTree</th><th>Zuordnung</th><th>Ziel in {{ APP_NAME }}</th><th>Hinweis</th></tr>
+    {% for m in locmatches %}<tr><td><span class="muted">#{{ m.pk }}</span> {{ m.inv_path }}</td><td>{{ m.how_label }}</td><td>{{ m.target or '–' }}</td><td class="muted">{{ m.note }}</td></tr>{% endfor %}
+    </table></div></details>{% endif %}
   {% if results %}<div class="table-wrap" style="max-height:420px;overflow:auto"><table><tr><th>Zeile</th><th>Artikel</th><th>Ergebnis</th><th>Details</th></tr>
     {% for r in results %}<tr><td>{{ r.no }}</td><td>{{ r.name }}</td><td>{{ r.action }}</td><td class="small muted">{{ r.note }}</td></tr>{% endfor %}</table></div>{% endif %}
 </div>{% endif %}

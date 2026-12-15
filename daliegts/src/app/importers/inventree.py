@@ -2,6 +2,7 @@
 
 Besonderheiten:
 - Lagerorte bekommen den Alias {"stocklocation": <id>} → vorhandene InvenTree-Etiketten funktionieren sofort.
+- v0.38.2: Lagerorte werden zuerst über den Etikett-Code, dann über den Pfad vorhandenen Orten zugeordnet (inventree_locs).
 - Liegt nur die Tracking-CSV vor, wird der letzte Stand je Lagerartikel rekonstruiert. Unbekannte Artikel werden als
   „Unbenannter Lagerartikel #<id>“ angelegt, unbekannte Lagerorte als Platzhalter „InvenTree-Lagerort <id>“ –
   beides zur Klärung per Inventur (Etikett scannen → umbenennen / zusammenführen).
@@ -19,10 +20,10 @@ from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..models import Category, Item, Location, StockLot, StockMovement
+from ..models import Category, Item, Location, LocationAlias, StockLot, StockMovement
 from ..services.codes import CodeConflict, add_item_code, add_location_alias, check_free, next_code, normalize
 from ..services.items import store_upload
-from ..services.locations import create_location, guess_type
+from ..services.locations import create_location
 from ..services.search import index_item
 from .common import Report, clean_html, ext_get, ext_set
 
@@ -150,29 +151,21 @@ def import_inventree(db: Session, sqlite_path: Path | None = None, tracking_csv:
     con = _open_sources(sqlite_path, csv_dir)
     get_media = _media(media_archive)
 
-    # ---------------- Lagerorte
-    locs = {int(r["id"]): r for r in _rows(con, "stock_stocklocation")}
-    loc_map: dict[int, int] = {}
+    # ---------------- Lagerorte (v0.38.2: zuerst über Etikett-Code, dann über Pfad zuordnen, sonst neu)
+    from .inventree_locs import match_locations
 
-    def ensure_loc(inv_id: int) -> int:
+    locs = {int(r["id"]): r for r in _rows(con, "stock_stocklocation")}
+    matches = match_locations(db, [dict(r) for r in locs.values()], report)
+    report.locations = sorted(matches.values(), key=lambda lm: lm.inv_path.lower())
+    loc_map: dict[int, int | None] = {pk: lm.loc_id for pk, lm in matches.items()}
+
+    def ensure_loc(inv_id: int) -> int | None:
         if inv_id in loc_map:
             return loc_map[inv_id]
-        existing = ext_get(db, SRC, "stocklocation", inv_id)
+        alias = db.scalar(select(LocationAlias).where(LocationAlias.code == f"inventree:stocklocation:{inv_id}"))
+        existing = alias.location_id if alias else ext_get(db, SRC, "stocklocation", inv_id)
         loc = db.get(Location, existing) if existing else None
-        r = locs.get(inv_id)
-        if r is not None:
-            parent = ensure_loc(int(r["parent_id"])) if r["parent_id"] not in (None, "") else None
-            if loc is None:
-                loc = create_location(db, r["name"], parent, guess_type(r["name"]), description=clean_html(r["description"] if "description" in r.keys() else ""))
-                if "structural" in r.keys() and str(r["structural"]) in ("1", "True", "true"):
-                    loc.structural = True
-                report.inc("Lagerorte neu")
-            elif loc.name.startswith("InvenTree-Lagerort ") and loc.name != r["name"]:
-                loc.name = r["name"]  # Platzhalter bekommt jetzt den echten Namen
-                report.inc("Platzhalter-Lagerorte benannt")
-            else:
-                report.inc("Lagerorte vorhanden (unverändert)")
-        elif loc is None:
+        if loc is None:  # nur aus der Tracking-Historie bekannt -> Platzhalter
             root_id = ext_get(db, SRC, "unknown_root", 0)
             root = db.get(Location, root_id) if root_id else None
             if root is None:
@@ -183,11 +176,9 @@ def import_inventree(db: Session, sqlite_path: Path | None = None, tracking_csv:
             loc = create_location(db, f"InvenTree-Lagerort {inv_id}", root.id, "fach")
             report.inc("Lagerorte als Platzhalter")
         loc_map[inv_id] = loc.id
-        link_location(db, loc.id, inv_id, (r["barcode_data"] or "") if r is not None and "barcode_data" in r.keys() else "")
+        link_location(db, loc.id, inv_id)
         return loc.id
 
-    for inv_id in sorted(locs):
-        ensure_loc(inv_id)
     db.flush()
 
     # ---------------- Kategorien
@@ -278,6 +269,10 @@ def import_inventree(db: Session, sqlite_path: Path | None = None, tracking_csv:
         else:
             part_item, loc_inv = None, st.get("location")
             qty, status, serial, batch, notes = float(st.get("quantity") or 0), int(st.get("status") or 10), "", "", ""
+        if loc_inv not in (None, "") and int(loc_inv) in loc_map and loc_map[int(loc_inv)] is None:
+            report.warnings.append(f"Lagerartikel #{sid}: Lagerort #{loc_inv} nicht eindeutig zugeordnet – Bestand nicht übernommen.")
+            report.inc("Lagerartikel übersprungen (Lagerort mehrdeutig)")
+            continue
         if STATUS.get(status) in ("lost",) or (status == 60):
             report.inc("Lagerartikel übersprungen (zerstört/verloren)")
             continue

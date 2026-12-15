@@ -1,5 +1,31 @@
 # Changelog
 
+## v0.38.2 – 2026-12-15
+
+### InvenTree-Import: Lagerorte zuerst über Etikett-Code, dann über Pfad finden
+- **Bisher:** Der Import legte alle InvenTree-Lagerorte neu an (bei 339 Orten also doppelt) und buchte den Bestand in den neuen Doppel-Ort – auch wenn der Ort in DaLiegt's schon existierte, etwa mit dem Zwischenort „Arbeitsplatz“ oder mit zugeordnetem Etikett.
+- **Zuordnung je InvenTree-Ort, in dieser Reihenfolge** (Import-Assistent und klassischer InvenTree-Import):
+  1. **Etikett-Code:** Trägt ein Ort schon `inventree:stocklocation:<Nummer>` (QR `{"stocklocation": n}`), ist er der Zielort.
+  2. **Pfad:** Groß/Klein, Leerzeichen, „/“ und „>“ sind egal. Zusätzliche Zwischenorte in DaLiegt's sind erlaubt, solange alle InvenTree-Teile in derselben Reihenfolge vorkommen und der letzte übereinstimmt. „Zuhause / Hobbyraum / Kleinteilemagazin1 / Fach1“ findet also „Zuhause / Hobbyraum / Arbeitsplatz / Kleinteilemagazin1 / Fach1“. Ein exakt gleicher Pfad hat Vorrang, sonst zählt nur ein eindeutiger Treffer.
+  3. **Neu:** Nur wenn nichts passt, wird der Ort angelegt (unter dem zugeordneten Elternort bzw. unter „Neue Lagerorte unter“).
+- **Mehrdeutig:** Passen mehrere Orte, gibt es eine Warnung mit den Kandidaten. Es wird nichts angelegt, und der Bestand dort wird nicht gebucht (statt ohne Lagerort).
+- **Etiketten:** Bei Treffern per Code oder Pfad wird der InvenTree-Code als Etikett ergänzt, wenn er frei ist. Hat der Zielort schon einen anderen InvenTree-Code, kommt die Warnung **„Doppel-Etikett“** mit beiden Nummern und dem Ortspfad. Es wird nichts überschrieben (Korrektur im Etiketten-Modus).
+- **Bestand** landet im zugeordneten Fach.
+- **Probelauf:** Eine Liste je Lagerort mit InvenTree-Pfad, Art der Zuordnung (per Etikett-Code / per Pfad / neu / mehrdeutig) und echtem Zielpfad, dazu die Zusammenfassung mit Warnungen. Die Artikelzeilen zeigen den echten Zielort („Bestand 50 in Zuhause / Hobbyraum / Arbeitsplatz / Kleinteilemagazin1 / Fach1“).
+- **Mehrfacher Import** verdoppelt nichts: Beim zweiten Lauf werden die Orte über ihre Codes gefunden, Etiketten werden nicht doppelt angelegt.
+
+### Nach dem Import aufräumen
+- Vom InvenTree-Import neu angelegte Orte werden jetzt markiert.
+- „Verwaltung › Import › Aufräumen“ zeigt zusätzlich die markierten Orte, die leer geblieben sind: kein Bestand (auch nicht darunter), kein eigenes Etikett, nie gedruckt, kein Raster, keine LEDs, kein Foto. Die Liste zeigt den vollen Pfad.
+- Vor dem Löschen wird wie bisher eine Sicherung angelegt.
+- Orte, die nicht vom Import stammen, werden nie angefasst.
+
+### Magazin-Seite: Fachnamen
+- Neuer Abschnitt „Fachnamen (InvenTree / durchnummerieren)“ mit Vorschau „alt → neu“:
+  - **Namen aus InvenTree übernehmen:** Benennt Fächer nach dem InvenTree-Namen ihres Etiketts. Fächer mit Doppel-Etikett werden übersprungen. Die Namen merkt sich DaLiegt's beim echten Import.
+  - **Fächer durchnummerieren:** Fach1…n nach der Zählregel des Magazins.
+- Beide ändern nur Namen; Raster, LEDs, Codes und Bestand bleiben.
+
 ## v0.38.1 – 2026-12-14
 
 ### Scanner „Vorhandene Etiketten zuordnen“ ausgebaut (kein neuer Modus)
