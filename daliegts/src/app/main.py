@@ -103,6 +103,12 @@ async def _provider_loop() -> None:
         except Exception:  # noqa: BLE001
             log.exception("Datenblätter-Nachtlauf fehlgeschlagen")
         try:
+            from .services import product_images
+
+            log.info("Produktbilder: %s", await product_images.nightly())
+        except Exception:  # noqa: BLE001
+            log.exception("Produktbilder-Nachtlauf fehlgeschlagen")
+        try:
             from .services import collection_market
 
             summary = await collection_market.nightly()

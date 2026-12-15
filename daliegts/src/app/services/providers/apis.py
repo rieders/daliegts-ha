@@ -151,7 +151,8 @@ class DigiKeyProvider(Provider):
         base = dict(mpn=str(p.get("ManufacturerProductNumber") or ""), manufacturer=str((p.get("Manufacturer") or {}).get("Name") or ""),
                     name=str(p.get("ManufacturerProductNumber") or ""),
                     description=str(desc.get("DetailedDescription") or desc.get("ProductDescription") or "")[:500],
-                    url=str(p.get("ProductUrl") or ""), image=str(p.get("PhotoUrl") or ""), datasheet=str(p.get("DatasheetUrl") or ""),
+                    url=str(p.get("ProductUrl") or ""), image=str(p.get("PhotoUrl") or p.get("PrimaryPhoto") or ""),
+                    datasheet=str(p.get("DatasheetUrl") or ""),
                     stock=parse_int(p.get("QuantityAvailable")))
         out = []
         for v in p.get("ProductVariations") or []:
@@ -233,7 +234,8 @@ class TmeProvider(Provider):
         sym = str(el.get("symbol") or "")
         mans = el.get("manufacturer_symbols") or el.get("original_symbol") or ""
         mpn = mans[0] if isinstance(mans, list) and mans else str(mans or "")
-        photo = ((el.get("assets") or {}).get("primary_photo") or {}).get("prime") or el.get("photo") or ""
+        photo = ((el.get("assets") or {}).get("primary_photo") or {}).get("prime") or el.get("photo") or el.get("Photo") \
+            or el.get("thumbnail") or el.get("Thumbnail") or ""
         h = Hit(self.key, sku=sym, mpn=mpn, manufacturer=str((el.get("manufacturer") or {}).get("name") or el.get("producer") or ""),
                 name=mpn or sym, description=str(el.get("description") or "")[:500],
                 url=f"https://www.tme.eu/de/details/{quote(sym.lower(), safe='')}/" if sym else "",

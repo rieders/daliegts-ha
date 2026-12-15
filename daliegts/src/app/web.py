@@ -157,6 +157,16 @@ def buy_state(item_id):
 env.globals["buy_state"] = buy_state
 
 
+def image_origin(item):
+    """Im Template: Herkunft des Produktbilds (Shop + Link), solange es noch das übernommene Bild ist (v0.38.3)."""
+    from .services.product_images import origin_of
+
+    return origin_of(item)
+
+
+env.globals["image_origin"] = image_origin
+
+
 def flash(request: Request, msg: str, kind: str = "ok") -> None:
     request.session.setdefault("flash", []).append([kind, msg])
 

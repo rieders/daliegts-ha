@@ -5,7 +5,10 @@
 {% block content %}
 <div class="breadcrumb">{% if cat_path %}<a href="/suche?kategorie={{ item.category_id }}">{{ cat_path }}</a>{% endif %}</div>
 <div class="itemhead">
-  {{ thumb(item, "lg") }}
+  {% set img_origin = image_origin(item) %}
+  {% if img_origin %}<div style="display:flex;flex-direction:column;align-items:center;gap:2px">{{ thumb(item, "lg") }}
+    <span class="small muted">Bild: {% if img_origin.url %}<a href="{{ img_origin.url }}" target="_blank" rel="noopener noreferrer">{{ img_origin.shop }}</a>{% else %}{{ img_origin.shop }}{% endif %}</span></div>
+  {% else %}{{ thumb(item, "lg") }}{% endif %}
   <div class="grow" style="min-width:0">
     <div>
       <h1 class="mb0">{{ item.name }} {% if item.favorite %}★{% endif %}</h1>

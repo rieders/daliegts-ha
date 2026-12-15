@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..models import CANDIDATE_REASONS, Item, ProviderCandidate, SupplierPart
 from ..security import check, get_setting, require, set_setting
-from ..services import audit, infosync
+from ..services import audit, infosync, product_images
 from ..services import purchasing as pur
 from ..services.items import reindex, safe_url
 from ..services.providers import DEFAULT_OPTIONS, Hit, active_providers, load_config, normalize_mpn, registry
@@ -43,7 +43,9 @@ def settings_page(request: Request, db: Session = Depends(get_db), ctx=Depends(r
 
     ds = {"todo": len(dsh.candidates(db, force=True)), "offline": bool(get_setting(db, "datasheets.offline", True)),
           "job": request.query_params.get("job", "")}
-    return render(request, "admin_providers.html", {"ds": ds, "rows": rows, "opts": opts, "last_run": get_setting(db, "providers.last_run"),
+    imgs = {"todo": len(product_images.missing(db, force=True)), "job": request.query_params.get("bildjob", "")}
+    return render(request, "admin_providers.html", {"imgs": imgs, "ds": ds, "rows": rows, "opts": opts,
+                                                    "last_run": get_setting(db, "providers.last_run"),
                                                     "vision": {"enabled": vconf.get("enabled"), "provider": vconf["provider"],
                                                                "providers": vision.PROVIDERS,
                                                                "model": vconf["anthropic"]["model"],
@@ -71,6 +73,7 @@ async def settings_save(request: Request, db: Session = Depends(get_db), ctx=Dep
     opts["nightly"] = bool(f.get("nightly"))
     opts["cross_check"] = bool(f.get("cross_check"))
     opts["auto_on_create"] = bool(f.get("auto_on_create"))
+    opts["images"] = bool(f.get("images"))
     try:
         opts["budget"] = max(10, min(int(f.get("budget") or 150), 2000))
         opts["cross_check_days"] = max(1, min(int(f.get("cross_check_days") or 30), 365))
@@ -239,6 +242,8 @@ async def online_apply(item_id: int, request: Request, db: Session = Depends(get
         h = _clean_hit(raw)
         if h is not None:
             infosync.apply_hit(db, item, h, origin="manuell", fill=fill, rate=opts["usd_eur"])
+            if "image" in fill:  # ausdrücklich angehakt
+                await product_images.take(db, item, h, force=True)
             n += 1
     if not n:
         flash(request, "Nichts ausgewählt.", "warn")
@@ -313,7 +318,7 @@ def _cand(db: Session, cid: int) -> ProviderCandidate:
 
 
 @router.post("/entscheidungen/{cid}/uebernehmen/{idx}")
-def candidate_take(cid: int, idx: int, request: Request, db: Session = Depends(get_db), ctx=Depends(require("items", 2))):
+async def candidate_take(cid: int, idx: int, request: Request, db: Session = Depends(get_db), ctx=Depends(require("items", 2))):
     c = _cand(db, cid)
     data = c.data or []
     if not 0 <= idx < len(data):
@@ -323,6 +328,7 @@ def candidate_take(cid: int, idx: int, request: Request, db: Session = Depends(g
         raise HTTPException(400, "Ungültiger Treffer")
     _, opts = load_config(db)
     infosync.apply_hit(db, c.item, h, origin="manuell", fill={"mpn", "manufacturer", "datasheet"}, rate=opts["usd_eur"])
+    await product_images.take(db, c.item, h)  # v0.38.3: Entscheidung bestätigt -> Bild, wenn eingeschaltet und noch keins da
     c.status = "done"
     audit.log(db, ctx.user_id, "update", "item", c.item_id, f"Bezugsquelle {h.sku} bei {registry()[h.provider].name} bestätigt")
     db.commit()
@@ -370,6 +376,19 @@ def schedule_after_save(db: Session, item: Item, ctx) -> None:
             infosync.start_job([item.id], cross=True, label=item.name)
         except Exception:  # noqa: BLE001 – ohne Recht oder ohne laufende Schleife einfach nichts tun
             pass
+
+
+# ------------------------------------------------------------------ Produktbilder nachholen (v0.38.3)
+@router.post("/admin/produktbilder")
+async def product_images_all(request: Request, db: Session = Depends(get_db), ctx=Depends(require("system", 2))):
+    ids = product_images.missing(db, force=True)
+    if not ids:
+        flash(request, "Alle Artikel mit Shop-Zuordnung haben schon ein Bild.")
+        return redirect("/admin/info-provider")
+    if not active_providers(db):
+        flash(request, "Kein Info-Provider aktiv – oben einschalten.", "warn")
+        return redirect("/admin/info-provider")
+    return redirect(f"/admin/info-provider?bildjob={product_images.start_job(ids)}#produktbilder")
 
 
 # ------------------------------------------------------------------ Datenblätter offline (v0.16)

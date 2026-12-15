@@ -19,6 +19,13 @@ def _meta(soup, **attrs) -> str:
     return (el.get("content") or "").strip() if el else ""
 
 
+def _main_image(soup, page_url: str) -> str:
+    """Hauptbild der Artikelseite, falls kein og:image da ist (itemprop=image bzw. das erste Produktbild)."""
+    el = soup.select_one('[itemprop="image"]')
+    src = (el.get("content") or el.get("src") or el.get("href") or "") if el else ""
+    return urljoin(page_url, src) if src else ""
+
+
 def _text(el) -> str:
     return el.get_text(" ", strip=True) if el else ""
 
@@ -119,10 +126,10 @@ class ReicheltProvider(Provider):
 
     def parse_product(self, html: str, page_url: str = "") -> Hit | None:
         soup = BeautifulSoup(html, "html.parser")
-        h = Hit(self.key, sku=_meta(soup, itemprop="sku"), url=page_url)
+        h = Hit(self.key, sku=_meta(soup, itemprop="sku"), url=page_url, from_page=True)
         h.name = _meta(soup, itemprop="name") or _meta(soup, property="og:title")
         h.description = _text(soup.select_one('p[itemprop="description"]'))[:500]
-        h.image = _meta(soup, property="og:image")
+        h.image = _meta(soup, property="og:image") or _main_image(soup, page_url)
         price = parse_price(_meta(soup, itemprop="price"))
         if price is not None:
             h.prices = [(1.0, price)]
@@ -204,11 +211,12 @@ class PollinProvider(Provider):
 
     def parse_product(self, html: str, page_url: str = "") -> Hit | None:
         soup = BeautifulSoup(html, "html.parser")
-        h = Hit(self.key, sku=_text(soup.select_one('span[itemprop="sku"]')), url=_meta(soup, property="product:product_link") or page_url)
+        h = Hit(self.key, sku=_text(soup.select_one('span[itemprop="sku"]')), url=_meta(soup, property="product:product_link") or page_url,
+                from_page=True)
         h.name = _meta(soup, property="og:title")
         h.description = _meta(soup, property="og:description")[:500]
         h.manufacturer = _meta(soup, property="product:brand")
-        h.image = _meta(soup, property="og:image")
+        h.image = _meta(soup, property="og:image") or _main_image(soup, page_url)
         price = parse_price(_meta(soup, itemprop="highPrice") or _meta(soup, property="product:price:amount"))
         if price is not None:
             h.prices = [(1.0, price)]

@@ -1,5 +1,34 @@
 # Changelog
 
+## v0.38.3 – 2026-12-15
+
+### Produktbilder über die Info-Provider
+- **Bisher:** Bestellnummer, Preisstaffel und Datenblatt kamen automatisch vom Shop. Das Produktbild gab es nur, wenn man beim manuellen Übernehmen „Bild“ anhakte. Dann wurde es ohne Größenprüfung bis 10 MB geladen, und die Herkunft wurde nicht gemerkt.
+- **Wann ein Bild übernommen wird:**
+  - Nur bei sicherem Treffer (dieselbe Regel wie für Preise: gleiche Hersteller-Nr., passender Hersteller), nach einer bestätigten Entscheidung oder bei ausdrücklich angehaktem „Bild“. Nie bei mehrdeutigen oder unsicheren Treffern.
+  - Nur, wenn der Artikel noch **kein** Bild hat. Eigene Fotos werden nie überschrieben.
+- **Quellen je Shop:**
+  - LCSC: `productImageUrl` bzw. erstes `productImages`.
+  - Mouser: `ImagePath`.
+  - DigiKey: `PhotoUrl` (ersatzweise `PrimaryPhoto`).
+  - TME: Hauptfoto (`primary_photo`/`photo`, ersatzweise Vorschaubild).
+  - Reichelt/Pollin: `og:image` bzw. Hauptbild **genau der zugeordneten Artikelseite**. Vorschaubilder aus der Suchliste werden nie übernommen.
+- **Download:**
+  - Nur http/https und Content-Type `image/*` (kein SVG), höchstens 5 MB, Zeitlimit 15 s.
+  - Das Bild muss lesbar sein. Es wird auf 800 px Kantenlänge verkleinert und als WebP im normalen Bildspeicher abgelegt.
+  - Fehler werden protokolliert und brechen nichts ab.
+- **Herkunft:**
+  - Shop und Produktlink werden am Artikel gemerkt.
+  - In der Artikelansicht steht klein „Bild: Reichelt“ mit Link. Ersetzt man das Bild durch ein eigenes Foto, verschwindet der Hinweis von selbst.
+- **Einstellung:** Unter Verwaltung › Info-Provider › Automatik gibt es „Produktbilder übernehmen (nur wenn der Artikel noch kein Bild hat)“, Standard: an.
+- **Nachholen:**
+  - Knopf „Fehlende Bilder jetzt holen (n)“ mit Fortschritt.
+  - Im Nachtlauf bis zu 40 Artikel pro Nacht, nur wenn die Einstellung an ist.
+  - Artikel mit vorhandener Shop-Zuordnung werden nicht neu gesucht; das Bild kommt über Bestellnummer bzw. Produktlink.
+  - Fehlschläge werden 30 Tage lang nicht wiederholt.
+  - Auch die normale Preisaktualisierung holt bei zugeordneten Artikeln ohne Bild das Bild mit.
+- **Sicherung/Export:** Shop-Bilder liegen wie eigene Fotos im Medienordner und sind in Backup und Export enthalten. Die neue Spalte `image_origin` ist dokumentiert (Migration 0021, nur additiv).
+
 ## v0.38.2 – 2026-12-15
 
 ### InvenTree-Import: Lagerorte zuerst über Etikett-Code, dann über Pfad finden

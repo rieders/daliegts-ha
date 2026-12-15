@@ -16,6 +16,9 @@ USER_AGENT = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like G
               "Chrome/128.0 Safari/537.36 DaLiegts-Heimlager")
 
 
+WEBSHOPS = {"reichelt", "pollin"}  # Shops ohne API: Bild nur von der zugeordneten Artikelseite
+
+
 class ProviderError(Exception):
     """Verständliche Fehlermeldung eines Providers (wird dem Benutzer angezeigt)."""
 
@@ -36,6 +39,18 @@ class Hit:
     stock: int | None = None
     pack_qty: float = 1
     footprint: str = ""
+    from_page: bool = False  # v0.38.3: Angaben stammen von genau der Artikelseite (Webshops), nicht aus der Trefferliste
+
+    @property
+    def image_url(self) -> str:
+        """Produktbild, das übernommen werden darf: nur http(s); bei Webshops (Reichelt, Pollin) nur von der Artikelseite selbst,
+        nicht das Vorschaubild aus der Suchliste."""
+        url = (self.image or "").strip()
+        if not url.lower().startswith(("http://", "https://")):
+            return ""
+        if self.provider in WEBSHOPS and not self.from_page:
+            return ""
+        return url
 
     def to_dict(self) -> dict:
         d = asdict(self)
@@ -163,7 +178,8 @@ def registry() -> dict[str, type[Provider]]:
 
 DEFAULT_CONFIG = {"reichelt": {"enabled": False}, "pollin": {"enabled": False}, "lcsc": {"enabled": False},
                   "mouser": {"enabled": False}, "digikey": {"enabled": False}, "tme": {"enabled": False}}
-DEFAULT_OPTIONS = {"nightly": False, "budget": 150, "cross_check": True, "cross_check_days": 30, "usd_eur": 0.9, "auto_on_create": True}
+DEFAULT_OPTIONS = {"nightly": False, "budget": 150, "cross_check": True, "cross_check_days": 30, "usd_eur": 0.9, "auto_on_create": True,
+                   "images": True}
 
 
 def load_config(db) -> tuple[dict, dict]:

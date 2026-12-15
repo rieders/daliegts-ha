@@ -103,6 +103,7 @@
   <div class="card"><h2 class="mt0">Automatik</h2>
     <label class="inline"><input type="checkbox" name="auto_on_create" value="1" {{ 'checked' if opts.auto_on_create }} {{ 'disabled' if not can_edit }}> Beim Anlegen/Ändern eines Artikels mit Hersteller-Nr. sofort Bestellnummern und Preise suchen</label><br>
     <label class="inline"><input type="checkbox" name="cross_check" value="1" {{ 'checked' if opts.cross_check }} {{ 'disabled' if not can_edit }}> Bei anderen Shops nachsehen, ob es günstiger geht</label><br>
+    <label class="inline"><input type="checkbox" name="images" value="1" {{ 'checked' if opts.get('images', True) }} {{ 'disabled' if not can_edit }}> Produktbilder übernehmen (nur wenn der Artikel noch kein Bild hat)</label><br>
     <label class="inline"><input type="checkbox" name="nightly" value="1" {{ 'checked' if opts.nightly }} {{ 'disabled' if not can_edit }}> Jede Nacht um 03:47 Uhr Preise aktualisieren</label>
     <div class="fields" style="margin-top:8px">
       <div><label>Artikel pro Nacht (Einkaufsliste und Mindestbestand zuerst)</label><input type="number" name="budget" value="{{ opts.budget }}" min="10" max="2000" {{ 'disabled' if not can_edit }}></div>
@@ -113,6 +114,20 @@
     {% if can_edit %}<button class="btn primary" style="margin-top:8px">Speichern</button>{% else %}<p class="small muted">Zum Ändern den Admin-Modus einschalten.</p>{% endif %}
   </div>
 </form>
+
+<div class="card" id="produktbilder"><h2 class="mt0">🖼 Produktbilder</h2>
+  <p class="small muted">Bei sicherer Shop-Zuordnung (oder bestätigter Entscheidung) übernimmt {{ APP_NAME }} das Produktbild des Shops – nur, wenn der Artikel noch kein Bild hat. Eigene Fotos werden nie ersetzt. Bilder werden auf 800 px verkleinert und wie eigene Fotos gesichert. Nachts werden jeweils bis zu 40 fehlende nachgeholt{% if not opts.get('images', True) %} (zurzeit ausgeschaltet){% endif %}.</p>
+  {% if imgs.job %}
+  <div x-data="{st: null}" x-init="const tick = async () => { const r = await fetch('/jobs/{{ imgs.job }}', {credentials: 'same-origin'}); if (!r.ok) return; st = await r.json(); if (!st.finished) setTimeout(tick, 1500) }; tick()">
+    <div class="small" x-text="st && (st.done + ' von ' + st.total + ' · ' + st.linked + ' Bilder übernommen' + (st.finished ? ' – fertig' : ' …'))"></div>
+    <progress style="width:100%" :max="st ? st.total : 1" :value="st ? st.done : 0"></progress>
+    <template x-if="st && st.messages.length"><ul class="small muted"><template x-for="m in st.messages.slice(-8)"><li x-text="m"></li></template></ul></template>
+  </div>{% endif %}
+  <form method="post" action="/admin/produktbilder" class="row">
+    <span class="small">{{ imgs.todo }} Artikel mit Shop-Zuordnung haben noch kein Bild.</span>
+    {% if can_edit %}<button class="btn sm primary" {{ 'disabled' if not imgs.todo }}>Fehlende Bilder jetzt holen ({{ imgs.todo }})</button>{% endif %}
+  </form>
+</div>
 
 <div class="card" id="datenblaetter"><h2 class="mt0">📄 Datenblätter offline</h2>
   <p class="small muted">Verlinkte Datenblätter (von den Shops oder von Hand eingetragen) werden als PDF heruntergeladen und beim Artikel gespeichert – sie bleiben erhalten, auch wenn der Hersteller die Seite löscht. Nachts laufen jeweils bis zu 40 neue.</p>

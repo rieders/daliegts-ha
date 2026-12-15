@@ -300,6 +300,9 @@ class Item(Base, TimestampMixin):
     warranty_until: Mapped[date | None] = mapped_column(Date, nullable=True)
     reorder_qty: Mapped[float] = mapped_column(Float, default=0, server_default="0")  # v0.2: übliche Nachbestellmenge
     online_checked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # v0.3: letzter Vergleich bei anderen Shops
+    # v0.38.3: Produktbild vom Info-Provider: {"provider", "shop", "url" (Produktlink), "image" (gespeicherter Pfad)};
+    # angezeigt nur, solange item.image noch genau dieses Bild ist (eigenes Foto -> Quelle entfällt von selbst)
+    image_origin: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
 
     category: Mapped[Category | None] = relationship(lazy="joined")

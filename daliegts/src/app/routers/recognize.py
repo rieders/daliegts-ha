@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..models import ITEM_KINDS
 from ..security import require
-from ..services import audit, infosync, recognize, vision
+from ..services import audit, infosync, product_images, recognize, vision
 from ..services import stock as stocksvc
 from ..services.items import create_item, ensure_category_path, ensure_footprint, ensure_manufacturer, reindex, set_parameters_from_form, store_upload
 from ..services.labelparse import parse_label
@@ -117,7 +117,9 @@ async def create(request: Request, db: Session = Depends(get_db), ctx=Depends(re
     for raw in f.getlist("hit"):
         h = _clean_hit(raw)
         if h is not None:
-            infosync.apply_hit(db, item, h, origin="manuell", fill={"datasheet"} | ({"image"} if not item.image else set()), rate=opts["usd_eur"])
+            infosync.apply_hit(db, item, h, origin="manuell", fill={"datasheet"}, rate=opts["usd_eur"])
+            if not item.image:  # ausgewählter Treffer, kein eigenes Foto: Produktbild übernehmen
+                await product_images.take(db, item, h, force=True)
             n_hits += 1
     try:
         qty = float(str(f.get("quantity") or "0").replace(",", ".") or 0)

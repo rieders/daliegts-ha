@@ -18,6 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..models import Attachment, Item, ProviderCandidate, ShoppingItem, Supplier, SupplierPart
+from . import product_images
 from . import purchasing as pur
 from .providers import USER_AGENT, Hit, Provider, ProviderError, active_providers, load_config, normalize_mpn, provider_for_supplier_name, registry
 
@@ -138,10 +139,7 @@ def apply_hit(db: Session, item: Item, hit: Hit, origin: str = "manuell", fill: 
         exists = db.scalar(select(Attachment).where(Attachment.owner_type == "item", Attachment.owner_id == item.id, Attachment.url == hit.datasheet))
         if not exists:
             db.add(Attachment(owner_type="item", owner_id=item.id, kind="datasheet", title=f"Datenblatt ({supplier.name})", url=hit.datasheet[:1000]))
-    if "image" in fill and not item.image and hit.image.startswith(("http://", "https://")):
-        from ..routers.items import _download_image
-
-        item.image = _download_image(hit.image) or item.image
+    # Bild: seit v0.38.3 asynchron über product_images.take (Aufrufer), nicht mehr hier
     db.flush()
     return sp
 
@@ -208,6 +206,8 @@ async def refresh_item(db: Session, item: Item, providers: dict[str, Provider], 
             msgs.append(f"{p.name}: {sp.sku} nicht gefunden")
             continue
         update_part(db, sp, hit, rate)
+        if not item.image:  # v0.38.3: Bezugsquelle ist gesichert (automatisch eindeutig oder bestätigt) -> Bild übernehmen
+            await product_images.take(db, item, hit)
         if not item.mpn and hit.mpn:  # Hersteller-Nr. nachtragen, wenn sie eindeutig vom Shop kommt
             item.mpn = hit.mpn[:120]
         msgs.append(f"{p.name}: {sp.sku} aktualisiert")
@@ -243,6 +243,7 @@ async def cross_check(db: Session, item: Item, providers: dict[str, Provider], r
         if exact and not unsure:
             best = min(exact, key=lambda h: (h.total_for(need) is None, h.total_for(need) or 0, h.pack_qty))
             apply_hit(db, item, best, origin="automatisch", rate=rate)
+            await product_images.take(db, item, best)  # v0.38.3: nur bei sicherem Treffer, nur ohne eigenes Bild
             result["linked"].append(key)
         elif item.mpn:
             if add_candidate(db, item, key, "unsicher" if exact else "mehrdeutig", exact or hits):
