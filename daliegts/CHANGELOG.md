@@ -1,5 +1,24 @@
 # Changelog
 
+## v0.38.9 – 2026-12-16
+
+### Kamera-Scan direkt im Lagerort-Feld
+- **Knopf „📷“ neben jedem Lagerort-Feld:**
+  - Gilt für Einlagern und Umlagern in der Artikelansicht, Neuer Artikel, Scanner-Schnellanlage, Platten/Bücher und alle weiteren Lagerort-Felder.
+  - Öffnet den Scanner direkt in der Seite (Rückkamera bevorzugt).
+  - Bei mehreren Kameras gibt es eine Auswahl; die zuletzt gewählte wird gemerkt und gilt auch für die anderen Scanner.
+  - Läuft auf der Scan-Seite schon die Kamera, übergibt sie kurz und läuft danach weiter.
+- **Erkannte Codes:**
+  - DaLiegt’s-Ortscodes (L-…), InvenTree-Etiketten (`{"stocklocation": n}`) und Alias-Codes.
+  - Ein gefundener Ort wird ins Feld eingetragen, der volle Pfad steht darunter.
+  - Unbekannte Codes oder Artikel-/Bestandscodes ergeben eine Meldung; das Feld bleibt unverändert.
+- **Option „Nach dem Scan gleich einlagern“** (gemerkt) bei Einlagern und Umlagern:
+  - Die Menge kommt aus dem Mengenfeld; beim Umlagern ohne Menge wird der ganze Bestand gebucht, z. B. „ohne Ort“ → Fach.
+  - Die Meldung danach hat „Rückgängig“.
+  - Nur mit Buchungsrecht.
+- **Am Handy** öffnet sich die Tastatur nicht, wenn man über den Kamera-Knopf kommt. Das Lagerort-Feld bekommt am Handy eine eigene volle Zeile.
+- **Artikelansicht:** Der breite Knopf mit nur „🏷“ heißt jetzt „🏷 Codes & Etikett“.
+
 ## v0.38.8 – 2026-12-16
 
 ### In der Home-Assistant-App geöffnet bleiben (nicht mehr zur Startseite zurückspringen)

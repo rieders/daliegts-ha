@@ -34,6 +34,18 @@ function beep() {
   if (navigator.vibrate) navigator.vibrate(60);
 }
 
+// v0.38.9: gewählte Kamera merken (leer = Rückkamera bevorzugt)
+function lwCamDevice(id) {
+  try {
+    if (id === undefined) return localStorage.getItem("lw-cam-device") || "";
+    if (id) localStorage.setItem("lw-cam-device", id); else localStorage.removeItem("lw-cam-device");
+  } catch (_) { /* privat */ }
+  return id || "";
+}
+async function lwCameraList() {
+  try { return (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "videoinput"); } catch (_) { return []; }
+}
+
 // Rückkamera: lwOpenCamera/lwStopStream aus camera.js (v0.36.3, auf allen Seiten eingebunden).
 // Kamera-Scan (BarcodeDetector bzw. zxing) – gemeinsam für Scanner- und Buchen-Seite. Erwartet this.handle(code) und $refs.video.
 function cameraMixin() {
@@ -62,12 +74,25 @@ function cameraMixin() {
         }
       });
       window.addEventListener("pagehide", () => { this.camResume = false; this.stopCamera(); });
+      // v0.38.9: Lagerort-Scan (📷 am Feld) braucht die Kamera kurz für sich
+      window.addEventListener("lw:locscan", (e) => {
+        if (e.detail === "open") { if (this.camOn || this.camStarting) { this.camHanded = true; this.stopCamera(); } }
+        else if (this.camHanded) { this.camHanded = false; this.startCamera(); }
+      });
     },
     async startCamera() {
       this.camError = "";
       this.camStarting = true;
       try {
-        this.stream = await lwOpenCamera({ width: { ideal: 1280 }, height: { ideal: 720 } });
+        // v0.38.9: zuletzt gewählte Kamera (Kamera-Auswahl im Lagerort-Scan) – sonst Rückkamera
+        const dev = lwCamDevice();
+        try {
+          this.stream = await lwOpenCamera({ width: { ideal: 1280 }, height: { ideal: 720 }, ...(dev ? { deviceId: { exact: dev } } : {}) });
+        } catch (e) {
+          if (!dev) throw e;
+          lwCamDevice(null);  // Kamera gibt es nicht mehr -> Rückkamera
+          this.stream = await lwOpenCamera({ width: { ideal: 1280 }, height: { ideal: 720 } });
+        }
       } catch (e) { this.camError = e.message; return false; } finally { this.camStarting = false; }
       if (typeof document !== "undefined" && document.visibilityState === "hidden") {  // während des Startens weggewechselt
         lwStopStream(this.stream); this.stream = null; this.camResume = true; return false;

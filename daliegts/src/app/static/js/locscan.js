@@ -1,0 +1,225 @@
+// v0.38.9: Kamera-Scan direkt im Lagerort-Feld.
+// Neben jedem <input data-locpicker> ein Knopf „📷“: öffnet den Scanner in der Seite (BarcodeDetector/ZXing aus scan.js,
+// Rückkamera bevorzugt, Kamera-Auswahl bei mehreren – gemerkt). Erkannt werden DaLiegt’s-Ortscodes (L-…),
+// InvenTree-Etiketten ({"stocklocation": n}) und Alias-Codes. Gefundener Ort -> ins Feld, voller Pfad darunter.
+// Formulare mit data-scan-book="add|move" bieten „Nach dem Scan gleich einlagern“ (gemerkt) – mit Rückgängig.
+"use strict";
+
+const LW_SCAN_BOOK = "lw-scan-book";
+const LW_SCAN_UNDO = "lw-scan-undo";
+
+function lwLoadScanJs() {
+  if (typeof cameraMixin === "function") return Promise.resolve();
+  if (window._lwScanJs) return window._lwScanJs;
+  window._lwScanJs = new Promise((resolve, reject) => {
+    const s = document.createElement("script");
+    s.src = lwUrl("/static/js/scan.js?v=" + (window.LW_VERSION || ""));
+    s.onload = resolve; s.onerror = () => { window._lwScanJs = null; reject(new Error("Scanner konnte nicht geladen werden")); };
+    document.head.appendChild(s);
+  });
+  return window._lwScanJs;
+}
+
+function lwScanBookOn() { try { return localStorage.getItem(LW_SCAN_BOOK) === "1"; } catch (_) { return false; } }
+
+// --------------------------------------------------------------- Knopf an jedes Lagerort-Feld
+function initLocScan(root = document) {
+  root.querySelectorAll("input[data-locpicker]").forEach((inp) => {
+    if (inp._ls || inp.hasAttribute("data-noscan")) return;
+    inp._ls = true;
+    const wrap = document.createElement("span");
+    wrap.className = "lp-wrap" + (inp.classList.contains("grow") ? " grow" : "");
+    inp.before(wrap);
+    wrap.append(inp);
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "btn lp-scan";
+    btn.textContent = "📷";
+    btn.title = "Lagerort-Etikett mit der Kamera scannen";
+    btn.setAttribute("aria-label", "Lagerort per Kamera scannen");
+    btn.addEventListener("click", (e) => { e.preventDefault(); lwLocScan.open(inp); });
+    wrap.append(btn);
+    // datalist (aus initLocPickers) bleibt beim Feld
+    const dl = inp.getAttribute("list") && document.getElementById(inp.getAttribute("list"));
+    if (dl) wrap.append(dl);
+    inp.addEventListener("input", (e) => { if (e.isTrusted) lwLocScan.showPath(inp, ""); });
+  });
+}
+
+const lwLocScan = {
+  ui: null, input: null, scanner: null, busy: false,
+
+  showPath(inp, path) {
+    const wrap = inp.closest(".lp-wrap") || inp;
+    let p = wrap.nextElementSibling;
+    if (!p || !p.classList.contains("lp-path")) {
+      if (!path) return;
+      p = document.createElement("div");
+      p.className = "lp-path small";
+      wrap.after(p);
+    }
+    p.textContent = path ? "📍 " + path : "";
+    p.hidden = !path;
+  },
+
+  build() {
+    const bg = document.createElement("div");
+    bg.className = "ls-bg";
+    bg.setAttribute("role", "dialog");
+    bg.setAttribute("aria-modal", "true");
+    bg.setAttribute("aria-label", "Lagerort scannen");
+    bg.innerHTML = `
+      <div class="ls-box">
+        <div class="ls-head"><b>Lagerort scannen</b><button type="button" class="btn ghost sm ls-close" aria-label="Schließen">✕</button></div>
+        <div class="ls-video"><video playsinline muted></video><div class="ls-frame"></div></div>
+        <div class="ls-msg small muted">Etikett des Fachs/Lagerorts in den Rahmen halten.</div>
+        <div class="ls-row">
+          <select class="ls-cams" hidden aria-label="Kamera"></select>
+          <button type="button" class="btn ghost sm ls-torch" hidden>🔦</button>
+        </div>
+        <label class="inline small ls-book" hidden><input type="checkbox"> Nach dem Scan gleich einlagern</label>
+      </div>`;
+    document.body.append(bg);
+    const q = (s) => bg.querySelector(s);
+    this.ui = { bg, video: q("video"), msg: q(".ls-msg"), cams: q(".ls-cams"), torch: q(".ls-torch"), book: q(".ls-book"), bookCb: q(".ls-book input") };
+    q(".ls-close").addEventListener("click", () => this.close());
+    bg.addEventListener("click", (e) => { if (e.target === bg) this.close(); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && this.input) this.close(); });
+    this.ui.torch.addEventListener("click", () => this.scanner && this.scanner.toggleTorch());
+    this.ui.bookCb.addEventListener("change", () => { try { localStorage.setItem(LW_SCAN_BOOK, this.ui.bookCb.checked ? "1" : "0"); } catch (_) { /* egal */ } });
+    this.ui.cams.addEventListener("change", async () => {
+      lwCamDevice(this.ui.cams.value);
+      if (this.scanner) { this.scanner.stopCamera(); await this.start(); }
+    });
+  },
+
+  msg(text, cls) { this.ui.msg.textContent = text; this.ui.msg.className = "ls-msg small " + (cls || "muted"); },
+
+  async open(inp) {
+    if (!this.ui) this.build();
+    this.input = inp;
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();  // Handy: keine Tastatur
+    const form = inp.form;
+    const canBook = !!(form && form.dataset.scanBook);
+    this.ui.book.hidden = !canBook;
+    this.ui.bookCb.checked = canBook && lwScanBookOn();
+    this.ui.bg.classList.add("open");
+    document.body.classList.add("ls-open");
+    window.dispatchEvent(new CustomEvent("lw:locscan", { detail: "open" }));
+    this.msg("Etikett des Fachs/Lagerorts in den Rahmen halten.");
+    try { await lwLoadScanJs(); } catch (e) { this.msg(e.message, "err"); return; }
+    await this.start();
+  },
+
+  async start() {
+    const self = this;
+    const ui = this.ui;
+    this.scanner = Object.assign(cameraMixin(), {
+      $refs: { video: ui.video },
+      $nextTick: () => Promise.resolve(),
+      handle: (code) => self.handle(code),
+    });
+    const ok = await this.scanner.startCamera();
+    if (!ok) { this.msg(this.scanner.camError || "Kamera nicht verfügbar.", "err"); return; }
+    if (!this.input) { this.scanner.stopCamera(); return; }  // inzwischen geschlossen
+    ui.torch.hidden = !this.scanner.torchAvailable;
+    const cams = await lwCameraList();
+    ui.cams.hidden = cams.length < 2;
+    if (cams.length > 1) {
+      const cur = (this.scanner.stream && this.scanner.stream.getVideoTracks()[0].getSettings().deviceId) || lwCamDevice();
+      ui.cams.innerHTML = "";
+      cams.forEach((c, i) => {
+        const o = document.createElement("option");
+        o.value = c.deviceId; o.textContent = c.label || "Kamera " + (i + 1);
+        if (c.deviceId === cur) o.selected = true;
+        ui.cams.append(o);
+      });
+    }
+  },
+
+  close() {
+    if (this.scanner) { this.scanner.stopCamera(); this.scanner = null; }
+    if (this.ui) { this.ui.bg.classList.remove("open"); this.ui.video.srcObject = null; }
+    if (this.input) window.dispatchEvent(new CustomEvent("lw:locscan", { detail: "close" }));
+    document.body.classList.remove("ls-open");
+    this.input = null;
+  },
+
+  // Code -> Lagerort (auch von außen nutzbar, z. B. Tests oder Handscanner)
+  async handle(code) {
+    if (this.busy || !this.input) return;
+    this.busy = true;
+    const inp = this.input;
+    try {
+      const r = await fetch("/api/v1/ort-code?code=" + encodeURIComponent(code), { credentials: "same-origin", headers: { "X-Lagerwerk": "1" } });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) {  // unbekannt: Meldung, Feld bleibt, Scanner bleibt offen
+        this.msg(j.detail || "Unbekannter Code.", "err");
+        toast(j.detail || "Unbekannter Code.", 3500);
+        if (this.scanner) { this.scanner.lastCode = ""; }
+        return;
+      }
+      inp.value = j.code;
+      inp.dispatchEvent(new Event("input", { bubbles: true }));  // x-model; kein „change“ (würde fokussieren -> Tastatur)
+      this.showPath(inp, j.path);
+      const form = inp.form;
+      const book = form && form.dataset.scanBook && this.ui.bookCb.checked;
+      this.close();
+      inp.blur();
+      if (book) await this.book(form, j);
+      else toast("📍 " + j.path, 2500);
+    } catch (e) {
+      this.msg("Fehler: " + e.message, "err");
+    } finally { this.busy = false; }
+  },
+
+  // Sofort einlagern: Menge aus dem Mengenfeld; bei „Umlagern“ ohne Menge der ganze Bestand
+  async book(form, loc) {
+    const d = form.dataset;
+    const qf = form.querySelector('[name="quantity"]');
+    const raw = qf ? String(qf.value || "").trim().replace(",", ".") : "";
+    const qty = raw === "" ? null : Number(raw);
+    if (qty !== null && !(qty > 0)) { toast("Menge prüfen.", 3000); return; }
+    let res, undo;
+    try {
+      if (d.scanBook === "add") {
+        res = await api("/api/v1/stock/add", { item_id: Number(d.item), location: loc.id, quantity: qty || 1 });
+        undo = { kind: "add", lot_id: res.lot.id, quantity: qty || 1 };
+      } else {
+        const moved = qty || Number(d.lotQty || 0);
+        res = await api("/api/v1/stock/move", { lot_id: Number(d.lot), location: loc.id, quantity: qty });
+        undo = { kind: "move", lot_id: res.lot.id, quantity: moved, location_id: d.lotLoc ? Number(d.lotLoc) : null };
+      }
+    } catch (e) { toast("Nicht eingelagert: " + e.message, 5000); return; }
+    const amount = undo.quantity ? String(+undo.quantity.toFixed(3)).replace(".", ",") + " " : "";
+    try { sessionStorage.setItem(LW_SCAN_UNDO, JSON.stringify({ undo, text: `${amount}eingelagert in ${loc.path}`, t: Date.now() })); } catch (_) { /* egal */ }
+    location.reload();
+  },
+};
+window.lwLocScan = lwLocScan;
+
+// Meldung nach dem Sofort-Einlagern (über das Neuladen hinweg) mit „Rückgängig“
+function lwScanUndoSnack() {
+  let info = null;
+  try { info = JSON.parse(sessionStorage.getItem(LW_SCAN_UNDO) || "null"); sessionStorage.removeItem(LW_SCAN_UNDO); } catch (_) { return; }
+  if (!info || Date.now() - (info.t || 0) > 60000) return;
+  const bar = document.createElement("div");
+  bar.className = "up-snack ls-snack";
+  bar.setAttribute("role", "status");
+  bar.innerHTML = '<span></span><button type="button" class="btn sm ghost">Rückgängig</button>';
+  bar.querySelector("span").textContent = "✔ " + info.text;
+  document.body.append(bar);
+  const timer = setTimeout(() => bar.remove(), 15000);
+  bar.querySelector("button").addEventListener("click", async () => {
+    clearTimeout(timer);
+    try {
+      await api("/api/v1/stock/undo", info.undo);
+      toast("Rückgängig gemacht.");
+      setTimeout(() => location.reload(), 500);
+    } catch (e) { toast("Rückgängig nicht möglich: " + e.message, 5000); }
+    bar.remove();
+  });
+}
+
+document.addEventListener("DOMContentLoaded", () => { initLocScan(); lwScanUndoSnack(); });
+document.addEventListener("htmx:afterSwap", (e) => initLocScan(e.target));

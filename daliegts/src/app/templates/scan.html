@@ -142,7 +142,7 @@
     </div>
     <label>Kategorie (wenn nicht aus Katalog)</label>
     <select x-model="qc.category" data-qc><option value="">–</option>{% for id, p in cats %}<option value="{{ id }}">{{ p }}</option>{% endfor %}</select>
-    <label>Lagerort</label><div class="row"><input x-model="qc.location" data-qc placeholder="Etikett scannen oder Code" class="grow"><span class="small muted" x-text="qc.locationPath"></span></div>
+    <label>Lagerort</label><div class="row"><input x-model="qc.location" data-qc data-locpicker placeholder="Lagerort: Code scannen oder Name tippen" class="grow"><span class="small muted" x-text="qc.locationPath"></span></div>
     <label>Menge</label><input type="number" x-model="qc.qty" step="any" min="0" data-qc>
     <button class="btn primary big" style="margin-top:10px;width:100%">Anlegen</button>
     </form>

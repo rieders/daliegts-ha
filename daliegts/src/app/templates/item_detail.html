@@ -60,7 +60,7 @@
     <button type="button" class="btn" data-image-dialog data-upload="/artikel/{{ item.id }}/bild" data-item="{{ item.id }}" title="Foto aufnehmen oder wählen">📷 Foto</button>
     {% if not item.catalog_key %}<a class="btn ghost" href="/artikel/{{ item.id }}/teilen" title="Freiwillig der Community vorschlagen">⇪ Teilen</a>{% endif %}
     <form method="post" action="/artikel/{{ item.id }}/favorit" class="inline"><button class="btn" title="Favorit">{{ '★' if item.favorite else '☆' }}</button></form>{% endif %}
-    {% if me.can('labels') %}<a class="btn" href="/etiketten?art=item&artikel={{ item.id }}" title="Artikel-Etikett gestalten / mehrere drucken">🏷</a>{{ reprint('item', item.id, '🖨 Etikett', cls='btn') }}{% endif %}
+    {% if me.can('labels') %}<a class="btn" href="/etiketten?art=item&artikel={{ item.id }}" title="Artikel-Etikett gestalten / mehrere drucken">🏷 Codes &amp; Etikett</a>{{ reprint('item', item.id, '🖨 Etikett', cls='btn') }}{% endif %}
   </div>
 </div>
 
@@ -104,7 +104,8 @@
           {% else %}{{ reprint('lot', lot.id, '🖨 Nachdrucken') }}{% endif %}{% endif %}
         </div>
         {% if me.can('stock', 2) %}
-        <form method="post" action="/lot/{{ lot.id }}/umlagern" class="row" style="margin-top:6px">
+        <form method="post" action="/lot/{{ lot.id }}/umlagern" class="row" style="margin-top:6px"
+              data-scan-book="move" data-lot="{{ lot.id }}" data-lot-qty="{{ lot.quantity or 0 }}" data-lot-loc="{{ lot.location_id or '' }}">
           <div class="grow">{{ locpicker(placeholder="Umlagern nach …", required=True) }}</div>
           <input name="quantity" placeholder="Menge (leer = alles)" style="width:150px"><button class="btn sm">Umlagern</button>
         </form>
@@ -124,7 +125,7 @@
     </div>
     {% else %}<p class="muted">Noch kein Bestand.</p>{% endfor %}
     {% if me.can('stock', 2) %}
-    <form method="post" action="/artikel/{{ item.id }}/einlagern" class="row" style="margin-top:10px">
+    <form method="post" action="/artikel/{{ item.id }}/einlagern" class="row" style="margin-top:10px" data-scan-book="add" data-item="{{ item.id }}">
       <div class="grow" style="min-width:220px">{{ locpicker() }}</div>
       <input type="number" name="quantity" value="1" step="any" min="0" style="width:90px">
       <button class="btn primary">Einlagern</button>

@@ -94,6 +94,18 @@ def api_resolve(code: str, db: Session = Depends(get_db), ctx=Depends(require("i
     return {"kind": "unknown", "code": r.code, "raw": code}
 
 
+@router.get("/ort-code")
+def api_location_code(code: str, db: Session = Depends(get_db), ctx=Depends(require("locations", 1))):
+    """v0.38.9: gescannten Code im Lagerort-Feld auflösen – DaLiegt’s-Ortscode (L-…), InvenTree-Etikett
+    ({"stocklocation": n}) oder Alias-Code. Nur Lagerorte; alles andere -> 404 mit Meldung (das Feld bleibt)."""
+    r = resolve(db, code)
+    loc = db.get(Location, r.id) if r.kind == "location" and r.id else None
+    if loc is None:
+        what = {"item": "ein Artikel-Code", "lot": "ein Bestands-Code", "project": "ein Projekt-Code", "order": "ein Auftrags-Code"}.get(r.kind)
+        raise HTTPException(404, f"„{code[:60]}“ ist {what}, kein Lagerort." if what else f"Unbekannter Code „{code[:60]}“ – kein Lagerort gefunden.")
+    return {"ok": True, "id": loc.id, "code": loc.code, "name": loc.name, "path": TreeCache(db).path(loc.id)}
+
+
 @router.get("/search")
 def api_search(q: str = "", limit: int = 30, db: Session = Depends(get_db), ctx=Depends(require("items", 1))):
     items, total = search(db, SearchQuery(q=q, limit=limit))
