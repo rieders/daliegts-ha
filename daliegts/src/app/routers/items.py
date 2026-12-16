@@ -370,6 +370,13 @@ def item_detail(item_id: int, request: Request, db: Session = Depends(get_db), c
     users = list(db.scalars(select(User).where(User.active.is_(True)).order_by(User.display_name)))
     query = item.mpn or item.name
     web_links = [(w["name"], w["url"].replace("{query}", query.replace(" ", "+"))) for w in get_setting(db, "web_search_urls", [])]
+    from ..services.providers import active_providers, load_config
+
+    have_links = {n.lower() for n, _ in web_links}
+    for lp in active_providers(db, links=True):  # v0.38.5: Shops „nur Suchlink“ als zusätzliche Knöpfe
+        if lp.name.lower() not in have_links:
+            web_links.append((lp.name + (" (Marktplatz)" if lp.marketplace else ""), lp.link(query)))
+    _, popts = load_config(db)
     catalog = catalog_part(item.catalog_key) if item.catalog_key else None
     from ..services.labeldesign import spool_templates
 
@@ -379,7 +386,8 @@ def item_detail(item_id: int, request: Request, db: Session = Depends(get_db), c
         "loans": loans, "users": users, "web_links": web_links, "cat_path": category_path(item.category), "catalog": catalog,
         "lit": (lit := _lit_locations(db, item)), "has_lights": bool(lit),
         "walls_of": {lot.id: w.id for lot in item.lots if (w := walls.wall_of(lot.location)) is not None},
-        "need": need, "offers": pur.offers_for(item, need, sparts), "shop_link": pur.shop_link, "format_tiers": pur.format_tiers,
+        "need": need, "offers": (offers := pur.offers_for(item, need, sparts)), "shop_link": pur.shop_link, "format_tiers": pur.format_tiers,
+        "price": pur.price_summary(item, offers), "ship_for": pur.shipping_for, "price_basis": popts.get("price_basis") or "netto", "is_marketplace": pur.is_marketplace,
         "search_link": pur.search_link, "suppliers": list(db.scalars(select(Supplier).where(Supplier.active.is_(True)).order_by(Supplier.name))),
         "on_list": db.scalar(select(ShoppingItem).where(ShoppingItem.item_id == item.id, ShoppingItem.status.in_(("open", "ordered"))).limit(1)),
         "online_active": bool(_active_providers(db)),

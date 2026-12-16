@@ -269,3 +269,58 @@ class TmeProvider(Provider):
             return None
         extra = await self._data([str(els[0]["symbol"])])
         return self.to_hit(els[0], extra.get(str(els[0]["symbol"])))
+
+
+# ------------------------------------------------------------------ Farnell / element14 (Product Search API, kostenloser Schlüssel) – v0.38.5
+class FarnellProvider(Provider):
+    key = "farnell"
+    name = "Farnell"
+    supplier_name = "Farnell"
+    fields = (("api_key", "API-Schlüssel (element14)"),)
+    signup_url = "https://partner.element14.com/"
+    website = "https://de.farnell.com"
+    base = "https://api.element14.com/catalog/products"
+    store = "de.farnell.com"
+    note = "Offizielle Product Search API (element14); Preise netto."
+
+    def _params(self, term: str, count: int) -> dict:
+        return {"term": term, "storeInfo.id": self.store, "resultsSettings.offset": 0, "resultsSettings.numberOfResults": count,
+                "resultsSettings.responseGroup": "large", "callInfo.responseDataFormat": "json", "callInfo.apiKey": self.conf.get("api_key", "")}
+
+    async def _query(self, term: str, count: int) -> list[dict]:
+        http = await self._http()
+        r = await http.get(self.base, params=self._params(term, count))
+        self.check(r, "Farnell")
+        try:
+            data = r.json()
+        except ValueError:
+            raise ProviderError("Farnell: unerwartete Antwort (kein JSON).")
+        if isinstance(data, dict) and data.get("Fault"):
+            raise ProviderError("Farnell: " + str((data["Fault"] or {}).get("Description") or data["Fault"])[:200])
+        return [p for p in _find_lists(data, "sku") if p.get("sku") and ("prices" in p or "displayName" in p)]
+
+    def to_hit(self, p: dict) -> Hit:
+        sku = str(p.get("sku") or "")
+        prices = []
+        for b in p.get("prices") or []:
+            q, pr = parse_int(b.get("from")), parse_price(b.get("cost"))
+            if q and pr is not None:
+                prices.append((float(q), pr))
+        img = p.get("image") or {}
+        image = f"https://{self.store}/productimages/standard/de_DE{img.get('baseName')}" if isinstance(img, dict) and img.get("baseName") else ""
+        sheets = p.get("datasheets") or []
+        stock = p.get("stock") or {}
+        return Hit(self.key, sku=sku, mpn=str(p.get("translatedManufacturerPartNumber") or p.get("manufacturerPartNumber") or ""),
+                   manufacturer=str(p.get("brandName") or p.get("vendorName") or ""), name=str(p.get("displayName") or sku),
+                   description=str(p.get("displayName") or "")[:500], url=f"https://{self.store}/{sku}" if sku else "", image=image,
+                   datasheet=str(sheets[0].get("url") or "") if sheets and isinstance(sheets[0], dict) else "", prices=sorted(prices), currency="EUR",
+                   stock=parse_int(stock.get("level")) if isinstance(stock, dict) else None,
+                   pack_qty=float(parse_int(p.get("translatedMinimumOrderQuality")) or 1) if prices and prices[0][0] > 1 else 1)
+
+    async def search(self, query: str, limit: int = 8) -> list[Hit]:
+        return [self.to_hit(p) for p in await self._query(f"any:{query.strip()}", limit)][:limit]
+
+    async def get(self, sku: str, url: str = "") -> Hit | None:
+        want = normalize_mpn(sku)
+        found = [self.to_hit(p) for p in await self._query(f"id:{sku.strip()}", 1)]
+        return next((h for h in found if normalize_mpn(h.sku) == want), None)

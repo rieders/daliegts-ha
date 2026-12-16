@@ -19,17 +19,24 @@
     <a class="btn sm" href="/artikel/{{ item.id }}/online">selbst suchen</a>
   </form>{% endif %}
   {% else %}
-  <div class="table-wrap"><table>
-    <tr><th>Bestellnr.</th><th>Hersteller-Nr. / Hersteller</th><th>Beschreibung</th><th class="num">Lager</th><th class="num">Kosten für {{ need[c.id]|qty }}</th><th></th></tr>
+  {% if c.reason == 'gleichwertig' %}<p class="small">Kein Teil mit exakt gleicher Nummer gefunden. Diese Vorschläge passen nach <b>Wert und Bauform</b>
+    (<span class="badge warn">gleichwertig</span>) – bitte prüfen und mit einem Tipp übernehmen. Die Zuordnung wird gemerkt und nachts aktualisiert.</p>{% endif %}
+  <div class="hitlist">
     {% for h in hits[c.id] %}
-    <tr><td class="mono small">{% if h.url|safe_url %}<a href="{{ h.url|safe_url }}" target="_blank" rel="noopener noreferrer">{{ h.sku }}</a>{% else %}{{ h.sku }}{% endif %}</td>
-      <td class="small"><b>{{ h.mpn or h.name }}</b><div class="muted">{{ h.manufacturer }}</div></td>
-      <td class="small">{{ h.description[:120] }}</td>
-      <td class="num small">{{ h.stock if h.stock is not none else '–' }}</td>
-      <td class="num">{% set tot = h.total_for(need[c.id]) %}{{ tot|euro if tot is not none else '–' }}</td>
-      <td>{% if me.can('items', 2) %}<form method="post" action="/entscheidungen/{{ c.id }}/uebernehmen/{{ loop.index0 }}" class="inline"><button class="btn sm primary">Das ist es</button></form>{% endif %}</td></tr>
+    <div class="hitrow">
+      <div class="hitimg">{% if h.image|safe_url %}<img src="{{ h.image|safe_url }}" alt="" loading="lazy" referrerpolicy="no-referrer">{% endif %}</div>
+      <div class="hittext">
+        <b>{{ h.name or h.mpn }}</b>{% if c.reason == 'gleichwertig' %} <span class="badge warn">gleichwertig</span>{% endif %}
+        <div class="small"><span class="muted">Best.-Nr.</span> {% if h.url|safe_url %}<a class="mono" href="{{ h.url|safe_url }}" target="_blank" rel="noopener noreferrer">{{ h.sku }} ↗</a>{% else %}<span class="mono">{{ h.sku }}</span>{% endif %}
+          {% if h.mpn %} · <span class="muted">Hst.-Nr.</span> <span class="mono">{{ h.mpn }}</span>{% endif %}{% if h.manufacturer %} · {{ h.manufacturer }}{% endif %}</div>
+        <div class="small">{% set tot = h.total_for(need[c.id]) %}{% if h.prices %}{{ h.prices[0][1]|price }} {{ 'inkl. MwSt.' if h.vat_included else 'netto' }}{% if h.currency != 'EUR' %} ({{ h.currency }}){% endif %} · für {{ need[c.id]|qty }}: <b>{{ tot|euro if tot is not none else '–' }}</b>{% else %}<span class="muted">ohne Preis</span>{% endif %}
+          {% if h.availability %} · {{ h.availability }}{% elif h.stock is not none %} · Lager {{ h.stock }}{% endif %}</div>
+        {% if h.description and h.description != h.name %}<div class="small muted">{{ h.description[:140] }}</div>{% endif %}
+      </div>
+      <div>{% if me.can('items', 2) %}<form method="post" action="/entscheidungen/{{ c.id }}/uebernehmen/{{ loop.index0 }}" class="inline"><button class="btn sm primary">{{ 'Übernehmen' if c.reason == 'gleichwertig' else 'Das ist es' }}</button></form>{% endif %}</div>
+    </div>
     {% endfor %}
-  </table></div>
+  </div>
   {% endif %}
 </div>
 {% else %}<p class="muted">Keine offenen Fragen.</p>{% endfor %}

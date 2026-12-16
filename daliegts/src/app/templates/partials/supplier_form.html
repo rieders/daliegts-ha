@@ -8,9 +8,14 @@
     <div><label>Versandkosten (€)</label><input name="shipping_cost" inputmode="decimal" value="{{ ('%g'|format(s.shipping_cost))|replace('.', ',') if s and s.shipping_cost is not none else '' }}"></div>
     <div><label>versandkostenfrei ab (€)</label><input name="free_shipping_from" inputmode="decimal" value="{{ ('%g'|format(s.free_shipping_from))|replace('.', ',') if s and s.free_shipping_from else '' }}"></div>
     <div><label>Mindestbestellwert (€)</label><input name="min_order_value" inputmode="decimal" value="{{ ('%g'|format(s.min_order_value))|replace('.', ',') if s and s.min_order_value else '' }}"></div>
+    <div><label>Mindermengenzuschlag (€)</label><input name="small_order_fee" inputmode="decimal" value="{{ ('%g'|format(s.small_order_fee))|replace('.', ',') if s and s.small_order_fee else '' }}"></div>
+    <div><label>… bei Warenwert unter (€)</label><input name="small_order_below" inputmode="decimal" value="{{ ('%g'|format(s.small_order_below))|replace('.', ',') if s and s.small_order_below else '' }}"></div>
+    <div><label>Übliche Lieferzeit</label><input name="delivery_time" value="{{ s.delivery_time if s else '' }}" placeholder="z. B. 1–2 Werktage"></div>
     <div><label>Kundennummer</label><input name="customer_no" value="{{ s.customer_no if s else '' }}"></div>
     <div style="grid-column:1/-1"><label>Notiz</label><input name="notes" value="{{ s.notes if s else '' }}"></div>
   </div>
+  {% if s and s.shipping_unchecked %}<p class="small" style="color:var(--warn)">⚠ Versandkosten sind vorbelegte Standardwerte (ohne Gewähr) – bitte mit dem Shop vergleichen.</p>
+  <label class="inline"><input type="checkbox" name="shipping_checked" value="1"> Versandkosten geprüft</label><br>{% endif %}
   <label class="inline"><input type="checkbox" name="active" value="1" {{ 'checked' if not s or s.active }}> aktiv (wird beim Preisvergleich berücksichtigt)</label>
   <div><button class="btn primary sm" style="margin-top:8px">{{ 'Speichern' if s else 'Anlegen' }}</button></div>
 </form>

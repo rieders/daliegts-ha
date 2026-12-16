@@ -68,6 +68,11 @@ def _apply_supplier(s: Supplier, f) -> None:
     s.shipping_cost = _num(f.get("shipping_cost"))
     s.free_shipping_from = _num(f.get("free_shipping_from"))
     s.min_order_value = _num(f.get("min_order_value"))
+    s.small_order_fee = _num(f.get("small_order_fee"))  # v0.38.5
+    s.small_order_below = _num(f.get("small_order_below"))
+    s.delivery_time = (f.get("delivery_time") or "").strip()[:60]
+    if f.get("shipping_checked"):
+        s.shipping_unchecked = False
     s.customer_no = (f.get("customer_no") or "").strip()[:80]
     s.notes = f.get("notes") or ""
     s.active = bool(f.get("active"))
@@ -258,6 +263,26 @@ def supplier_part_delete(spid: int, request: Request, db: Session = Depends(get_
     return redirect(f"/artikel/{item_id}#bezug")
 
 
+@router.post("/artikel/{item_id}/einkaufspreis")
+def item_purchase_price(item_id: int, request: Request, price: str = Form(""), db: Session = Depends(get_db), ctx=Depends(require("items", 2))):
+    """v0.38.5: vorgeschlagenen Shop-Preis als Einkaufspreis übernehmen – nur auf Knopfdruck, nie stillschweigend."""
+    item = _get(db, Item, item_id)
+    check(ctx, "prices", 2)
+    try:
+        val = _num(price)
+    except ValueError:
+        val = None
+    if val is None or val < 0:
+        flash(request, "Kein gültiger Preis.", "err")
+        return redirect(f"/artikel/{item.id}")
+    old = item.purchase_price
+    item.purchase_price = round(val, 4)
+    audit.log(db, ctx.user_id, "update", "item", item.id, f"Einkaufspreis {old} -> {item.purchase_price} (Vorschlag aus Shop-Preis)")
+    db.commit()
+    flash(request, f"Einkaufspreis {item.purchase_price:.4g} € übernommen.".replace(".", ",", 1))
+    return redirect(f"/artikel/{item.id}")
+
+
 @router.post("/artikel/{item_id}/mindestbestand")
 def item_reorder_settings(item_id: int, request: Request, min_stock: str = Form(""), reorder_qty: str = Form(""),
                           db: Session = Depends(get_db), ctx=Depends(require("items", 2))):
@@ -279,19 +304,128 @@ def _open_entries(db: Session) -> list[ShoppingItem]:
 
 
 @router.get("/einkauf")
-def shopping_page(request: Request, opt: int = 1, job: str = "", db: Session = Depends(get_db), ctx=Depends(require("purchasing", 1))):
-    plan = pur.make_plan(db, _open_entries(db), optimize_shipping=bool(opt))
+def shopping_page(request: Request, opt: int = 1, job: str = "", ansicht: str = "", shop: int = 0, suchjob: str = "",
+                  db: Session = Depends(get_db), ctx=Depends(require("purchasing", 1))):
+    from ..services.providers import load_config, registry
+
+    entries = _open_entries(db)
+    plan = pur.make_plan(db, entries, optimize_shipping=bool(opt))
     ordered = list(db.scalars(select(ShoppingItem).where(ShoppingItem.status == "ordered").order_by(ShoppingItem.ordered_at, ShoppingItem.id)))
     done = list(db.scalars(select(ShoppingItem).where(ShoppingItem.status.in_(("received", "cancelled")))
                            .order_by(ShoppingItem.id.desc()).limit(30)))
     tc = TreeCache(db)
     default_locs = {e.id: pur.default_location(db, e.item) for e in ordered if e.item}
+    # v0.38.5: Ansicht „Ein Shop“ – Abdeckung/Summe je Shop, bevorzugter Shop vorausgewählt
+    _, opts = load_config(db)
+    single = None
+    if ansicht == "ein-shop":
+        single = _single_shop_view(db, entries, shop, opts.get("preferred_shop") or "")
     return render(request, "shopping.html", {
         "plan": plan, "opt": bool(opt), "ordered": ordered, "done": done, "suggestions": pur.suggestions(db), "tc": tc,
         "default_locs": default_locs, "SHOPPING_STATUS": SHOPPING_STATUS, "shop_link": pur.shop_link,
-        "quick_order": pur.quick_order_text, "job": job,
+        "quick_order": pur.quick_order_text, "job": job, "ansicht": ansicht or "liste", "single": single, "suchjob": suchjob,
+        "shop_export": lambda g: pur.shop_order_export(_provider_key(g.supplier), g.lines), "is_marketplace": pur.is_marketplace,
         "online_active": bool(_providers_active(db)), "questions": _questions(db),
+        "provider_names": {k: c.name for k, c in registry().items()},
     })
+
+
+def _provider_key(supplier: Supplier | None) -> str | None:
+    from ..services.providers import provider_for_supplier_name
+
+    return provider_for_supplier_name(supplier.name) if supplier else None
+
+
+def _shop_suppliers(db: Session) -> list[Supplier]:
+    """Lieferanten der aktiven Info-Provider (auch ohne gespeicherte Bestellnummern in der Liste)."""
+    from ..services.providers import active_providers
+
+    keys = {p.key for p in active_providers(db)}
+    return [s for s in db.scalars(select(Supplier).where(Supplier.active.is_(True))) if _provider_key(s) in keys]
+
+
+def _single_shop_view(db: Session, entries: list[ShoppingItem], shop_id: int, preferred_key: str) -> dict:
+    from ..models import ProviderCandidate
+
+    options = pur.shop_options(db, entries, _shop_suppliers(db))
+    chosen = next((o for o in options if o.supplier.id == shop_id), None)
+    if chosen is None and preferred_key:
+        chosen = next((o for o in options if _provider_key(o.supplier) == preferred_key), None)
+    if chosen is None and options:
+        chosen = options[0]
+    ckey = _provider_key(chosen.supplier) if chosen else None
+    # offene Vorschläge „gleichwertig“ beim gewählten Shop zu fehlenden Positionen
+    proposals = {}
+    alternatives = {}
+    if chosen is not None:
+        miss_ids = [e.item_id for e in chosen.missing]
+        if ckey and miss_ids:
+            for c in db.scalars(select(ProviderCandidate).where(ProviderCandidate.item_id.in_(miss_ids), ProviderCandidate.provider == ckey,
+                                                                ProviderCandidate.status == "open")):
+                proposals[c.item_id] = c
+        parts = pur.parts_by_item(db, miss_ids)
+        for e in chosen.missing:
+            alts = pur.offers_for(e.item, e.quantity, [sp for sp in parts.get(e.item_id, []) if sp.supplier_id != chosen.supplier.id])
+            alternatives[e.id] = alts[0] if alts else None
+    from ..services.providers import Hit
+
+    return {"options": options, "chosen": chosen, "split": pur.cheapest_split(options, 2), "key": ckey, "proposals": proposals,
+            "proposal_hits": {iid: [Hit.from_dict(d) for d in (c.data or [])] for iid, c in proposals.items()},
+            "alternatives": alternatives, "searchable": bool(ckey and ckey in _active_keys(db)),
+            "export": pur.shop_order_export(ckey, chosen.lines) if chosen else None,
+            "simple": pur.simple_csv(chosen.lines) if chosen else ""}
+
+
+def _active_keys(db: Session) -> set[str]:
+    from ..services.providers import active_providers
+
+    return {p.key for p in active_providers(db)}
+
+
+@router.post("/einkauf/ein-shop/{sid}")
+async def shopping_single_shop(sid: int, request: Request, db: Session = Depends(get_db), ctx=Depends(require("purchasing", 2))):
+    """Alle Positionen diesem Shop zuordnen; wo dort keine Bestellnummer gespeichert ist, sofort ein gleichwertiges Teil suchen lassen."""
+    from ..services import infosync
+
+    s = _get(db, Supplier, sid)
+    entries = _open_entries(db)
+    n, missing = pur.assign_all_to(db, entries, s)
+    audit.log(db, ctx.user_id, "update", "shopping", None, f"Einkaufsliste: {n} Positionen {s.name} zugeordnet")
+    db.commit()
+    key = _provider_key(s)
+    job = ""
+    if missing and key in _active_keys(db):
+        job = infosync.start_shop_job([e.item_id for e in missing], key, label=s.name)
+        flash(request, f"{n} Positionen {s.name} zugeordnet. Für {len(missing)} wird bei {s.name} ein gleichwertiges Teil gesucht …")
+    elif missing:
+        flash(request, f"{n} Positionen {s.name} zugeordnet. {len(missing)} sind bei {s.name} nicht hinterlegt "
+                       f"(Shop ist nicht als Info-Provider aktiv – keine automatische Ersatzsuche).", "warn")
+    else:
+        flash(request, f"Alle {n} Positionen {s.name} zugeordnet.")
+    return redirect(f"/einkauf?ansicht=ein-shop&shop={s.id}" + (f"&suchjob={job}" if job else ""))
+
+
+@router.get("/einkauf/lieferant/{supplier_id}/bestellliste")
+def shopping_order_list(supplier_id: int, format: str = "shop", opt: int = 1, ansicht: str = "", db: Session = Depends(get_db),
+                        ctx=Depends(require("purchasing", 1))):
+    """Bestellliste je Lieferant: im Format des Shops (Schnellbestellung/BOM-Import) oder einfach „Bestellnr.;Menge;Bezeichnung“."""
+    s = _get(db, Supplier, supplier_id)
+    if ansicht == "ein-shop":
+        opt_ = next((o for o in pur.shop_options(db, _open_entries(db), [s]) if o.supplier.id == s.id), None)
+        lines = opt_.lines if opt_ else []
+    else:
+        g = _group_for(db, supplier_id, bool(opt))
+        lines = g.lines if g else []
+    if not lines:
+        raise HTTPException(404, "Keine offenen Positionen für diesen Lieferanten")
+    name = "".join(ch for ch in s.name if ch.isalnum()) or "lieferant"
+    exp = pur.shop_order_export(_provider_key(s), lines) if format == "shop" else None
+    if exp is not None:
+        fmt, text = exp
+        return Response(text, media_type=("text/csv" if fmt["ext"] == "csv" else "text/plain") + "; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="bestellliste-{name}.{fmt["ext"]}"'})
+    return Response("\ufeff" + pur.simple_csv(lines), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="bestellliste-{name}.csv"'})
 
 
 def _providers_active(db: Session) -> list:
@@ -474,6 +608,7 @@ def shopping_receive(eid: int, request: Request, quantity: str = Form(""), locat
 
 @router.post("/lieferanten/{sid}/versand")
 def supplier_shipping(sid: int, request: Request, shipping_cost: str = Form(""), free_shipping_from: str = Form(""), min_order_value: str = Form(""),
+                      small_order_fee: str | None = Form(None), small_order_below: str | None = Form(None),
                       db: Session = Depends(get_db), ctx=Depends(require("purchasing", 2))):
     """Versandkosten schnell nachtragen (Bestellplaner, Einkaufsliste)."""
     s = db.get(Supplier, sid)
@@ -490,6 +625,9 @@ def supplier_shipping(sid: int, request: Request, shipping_cost: str = Form(""),
             raise HTTPException(400, f"„{v}“ ist keine Zahl")
 
     s.shipping_cost, s.free_shipping_from, s.min_order_value = num(shipping_cost), num(free_shipping_from), num(min_order_value)
+    if small_order_fee is not None:  # v0.38.5
+        s.small_order_fee, s.small_order_below = num(small_order_fee), num(small_order_below or "")
+    s.shipping_unchecked = False  # selbst eingetragen = geprüft
     audit.log(db, ctx.user_id, "update", "supplier", s.id, f"Versandkosten {s.name}: {s.shipping_cost} € (frei ab {s.free_shipping_from})")
     db.commit()
     flash(request, f"Versandkosten für {s.name} gespeichert.")

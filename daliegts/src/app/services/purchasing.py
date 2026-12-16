@@ -21,37 +21,92 @@ from ..models import Item, Manufacturer, PriceInfo, ShoppingItem, StockLot, Supp
 from .items import safe_url
 
 # Vorlagen für gängige Shops. Die Such-URLs lassen sich unter „Lieferanten“ jederzeit anpassen.
+# v0.38.5: Versandkosten (Standardversand Deutschland, Stand 12/2026, ohne Gewähr) – angelegt mit „bitte prüfen“.
+# Felder: shipping (€), free_from (versandkostenfrei ab €), min_order (Mindestbestellwert €), small_fee/small_below (Mindermengenzuschlag
+# unter Warenwert), days (übliche Lieferzeit), marketplace (nur zum Vergleich).
 SUPPLIER_PRESETS = [
-    {"name": "Reichelt", "website": "https://www.reichelt.de", "search_url": "https://www.reichelt.de/index.html?ACTION=446&LA=0&SEARCH={query}"},
-    {"name": "Conrad", "website": "https://www.conrad.de", "search_url": "https://www.conrad.de/de/search.html?search={query}"},
-    {"name": "Pollin", "website": "https://www.pollin.de", "search_url": "https://www.pollin.de/search?query={query}"},
-    {"name": "Mouser", "website": "https://www.mouser.de", "search_url": "https://www.mouser.de/c/?q={query}"},
-    {"name": "DigiKey", "website": "https://www.digikey.de", "search_url": "https://www.digikey.de/de/products/result?keywords={query}"},
-    {"name": "LCSC", "website": "https://www.lcsc.com", "search_url": "https://www.lcsc.com/search?q={query}"},
-    {"name": "TME", "website": "https://www.tme.eu", "search_url": "https://www.tme.eu/de/katalog/?queryPhrase={query}"},
-    {"name": "Amazon", "website": "https://www.amazon.de", "search_url": "https://www.amazon.de/s?k={query}"},
-    {"name": "AliExpress", "website": "https://www.aliexpress.com", "search_url": "https://www.aliexpress.com/wholesale?SearchText={query}"},
-    {"name": "eBay", "website": "https://www.ebay.de", "search_url": "https://www.ebay.de/sch/i.html?_nkw={query}"},
+    {"name": "Reichelt", "website": "https://www.reichelt.de", "search_url": "https://www.reichelt.de/de/de/shop/suche/{query}",
+     "shipping": 5.95, "days": "1–2 Werktage"},
+    {"name": "Pollin", "website": "https://www.pollin.de", "search_url": "https://www.pollin.de/search?search={query}", "shipping": 5.95,
+     "days": "2–4 Werktage"},
+    {"name": "Mouser", "website": "https://www.mouser.de", "search_url": "https://www.mouser.de/c/?q={query}", "shipping": 20.0, "free_from": 50.0,
+     "days": "1–3 Werktage"},
+    {"name": "DigiKey", "website": "https://www.digikey.de", "search_url": "https://www.digikey.de/de/products/result?keywords={query}",
+     "shipping": 18.0, "free_from": 50.0, "days": "1–3 Werktage"},
+    {"name": "TME", "website": "https://www.tme.eu", "search_url": "https://www.tme.eu/de/katalog/?queryPhrase={query}", "shipping": 9.0,
+     "days": "2–4 Werktage"},
+    {"name": "LCSC", "website": "https://www.lcsc.com", "search_url": "https://www.lcsc.com/search?q={query}", "shipping": 20.0,
+     "days": "5–10 Werktage"},
+    {"name": "Farnell", "website": "https://de.farnell.com", "search_url": "https://de.farnell.com/search?st={query}", "shipping": 9.95,
+     "free_from": 50.0, "days": "1–2 Werktage"},
+    {"name": "Conrad", "website": "https://www.conrad.de", "search_url": "https://www.conrad.de/de/search.html?search={query}", "shipping": 5.95,
+     "free_from": 49.0, "days": "1–3 Werktage"},
+    {"name": "RS Components", "website": "https://de.rs-online.com", "search_url": "https://de.rs-online.com/web/c/?searchTerm={query}",
+     "shipping": 7.95, "free_from": 50.0, "days": "1–2 Werktage"},
+    {"name": "Bürklin", "website": "https://www.buerklin.com", "search_url": "https://www.buerklin.com/de/search/?text={query}", "shipping": 7.5,
+     "days": "1–2 Werktage"},
+    {"name": "Völkner", "website": "https://www.voelkner.de", "search_url": "https://www.voelkner.de/search/?q={query}", "shipping": 5.99,
+     "free_from": 49.0, "days": "2–4 Werktage"},
+    {"name": "ELV", "website": "https://de.elv.com", "search_url": "https://de.elv.com/search?sSearch={query}", "shipping": 5.95, "days": "2–4 Werktage"},
+    {"name": "Segor electronics", "website": "https://www.segor.de", "search_url": "https://www.segor.de/#Q={query}", "shipping": 6.9,
+     "days": "2–4 Werktage"},
+    {"name": "Berrybase", "website": "https://www.berrybase.de", "search_url": "https://www.berrybase.de/search?search={query}", "shipping": 4.95,
+     "free_from": 60.0, "days": "1–3 Werktage"},
+    {"name": "Eckstein", "website": "https://eckstein-shop.de", "search_url": "https://eckstein-shop.de/?qs={query}", "shipping": 4.9,
+     "free_from": 50.0, "days": "1–3 Werktage"},
+    {"name": "Amazon", "website": "https://www.amazon.de", "search_url": "https://www.amazon.de/s?k={query}", "days": "je Anbieter", "marketplace": True},
+    {"name": "AliExpress", "website": "https://www.aliexpress.com", "search_url": "https://www.aliexpress.com/wholesale?SearchText={query}",
+     "days": "1–4 Wochen", "marketplace": True},
+    {"name": "eBay", "website": "https://www.ebay.de", "search_url": "https://www.ebay.de/sch/i.html?_nkw={query}", "days": "je Anbieter",
+     "marketplace": True},
 ]
+MARKETPLACES = {p["name"].lower() for p in SUPPLIER_PRESETS if p.get("marketplace")}
+
+
+def is_marketplace(supplier: Supplier | None) -> bool:
+    return bool(supplier and supplier.name.lower() in MARKETPLACES)
+
+
+def apply_shipping_preset(s: Supplier, preset: dict) -> bool:
+    """Füllt nur LEERE Versandfelder aus der Vorlage und markiert sie „bitte prüfen“. Gibt zurück, ob etwas eingetragen wurde."""
+    changed = False
+    for field_, key in (("shipping_cost", "shipping"), ("free_shipping_from", "free_from"), ("min_order_value", "min_order"),
+                        ("small_order_fee", "small_fee"), ("small_order_below", "small_below")):
+        if getattr(s, field_) is None and preset.get(key) is not None:
+            setattr(s, field_, preset[key])
+            changed = True
+    if not s.delivery_time and preset.get("days"):
+        s.delivery_time = preset["days"]
+        changed = True
+    if changed:
+        s.shipping_unchecked = True
+    return changed
+
+
+def _preset_supplier(existing: list[Supplier], name: str) -> Supplier | None:
+    key = name.lower()
+    # „reichelt elektronik GmbH & Co. KG“ aus dem Part-DB-Import zählt als Reichelt
+    return next((x for x in existing if x.name.lower() == key), None) or next(
+        (x for x in existing if re.match(rf"{re.escape(key)}\b", x.name.lower())), None)
 
 
 def ensure_supplier_presets(db: Session) -> int:
-    """Legt fehlende Standard-Shops an; ergänzt bei vorhandenen (z. B. aus Part-DB importierten) nur leere Felder."""
+    """Legt fehlende Standard-Shops an; ergänzt bei vorhandenen (z. B. aus Part-DB importierten) nur leere Felder (auch Versandkosten)."""
     n = 0
     existing = list(db.scalars(select(Supplier)))
     for p in SUPPLIER_PRESETS:
-        key = p["name"].lower()
-        # „reichelt elektronik GmbH & Co. KG“ aus dem Part-DB-Import zählt als Reichelt
-        s = next((x for x in existing if x.name.lower() == key), None) or next(
-            (x for x in existing if re.match(rf"{re.escape(key)}\b", x.name.lower())), None)
+        s = _preset_supplier(existing, p["name"])
         if s is None:
-            db.add(Supplier(name=p["name"], website=p["website"], search_url=p["search_url"]))
+            s = Supplier(name=p["name"], website=p["website"], search_url=p["search_url"])
+            db.add(s)
+            existing.append(s)
             n += 1
         else:
             if not s.search_url:
                 s.search_url = p["search_url"]
             if not s.website:
                 s.website = p["website"]
+        apply_shipping_preset(s, p)
     db.flush()
     return n
 
@@ -260,11 +315,15 @@ class Group:
 
 
 def shipping_for(supplier: Supplier | None, subtotal: float) -> float:
-    if supplier is None or not supplier.shipping_cost:
+    """Versand (0 ab „versandkostenfrei ab“) plus v0.38.5 Mindermengenzuschlag unter dem Schwellwert."""
+    if supplier is None:
         return 0.0
-    if supplier.free_shipping_from and subtotal >= supplier.free_shipping_from:
-        return 0.0
-    return float(supplier.shipping_cost)
+    cost = 0.0
+    if supplier.shipping_cost and not (supplier.free_shipping_from and subtotal >= supplier.free_shipping_from):
+        cost = float(supplier.shipping_cost)
+    if supplier.small_order_fee and supplier.small_order_below and subtotal < supplier.small_order_below:
+        cost += float(supplier.small_order_fee)
+    return round(cost, 2)
 
 
 @dataclass
@@ -489,3 +548,216 @@ def buy_states(db: Session, item_ids: set[int] | None = None) -> dict[int, BuySt
         else:
             b.open += e.quantity or 0
     return out
+
+
+# ------------------------------------------------------------------ v0.38.5: Preis am Artikel, günstigste Quelle
+@dataclass
+class PriceSummary:
+    purchase_price: float | None   # Einkaufspreis je Einheit (Artikel)
+    best: tuple | None             # (SupplierPart, Offer) – günstigste bekannte Quelle für die Nachbestellmenge
+    best_unit: float | None        # Preis je Einheit dieser Quelle (Staffel für die Menge)
+    stock_value: float | None      # Wert des Bestands
+    estimated: bool                # Bestandswert aus Shop-Preis geschätzt (kein Einkaufspreis)
+    suggestion: tuple | None       # (Preis, Lieferant) – Vorschlag für den leeren Einkaufspreis
+
+
+def price_summary(item: Item, offers: list[tuple[SupplierPart, Offer]]) -> PriceSummary:
+    priced = [(sp, of) for sp, of in offers if of.priced]
+    best = priced[0] if priced else None
+    unit = best[1].unit_price if best else None
+    single = None  # Preis für 1 Einheit (ohne Mengenrabatt) für Bestandswert/Vorschlag
+    if best:
+        single = offer(best[0], 1).unit_price
+    pp = item.purchase_price
+    qty = item.total_quantity if item.stock_mode == "exact" else 0
+    base = pp if pp is not None else single
+    value = round(qty * base, 2) if base is not None and qty else None
+    sug = (round(single, 4), best[0].supplier.name if best[0].supplier else "") if (pp is None and best and single is not None) else None
+    return PriceSummary(pp, best, unit, value, pp is None and value is not None, sug)
+
+
+def best_source(item: Item, qty: float, parts: list[SupplierPart], with_shipping: bool = False) -> tuple[SupplierPart, Offer, float] | None:
+    """Günstigste Bezugsquelle für `qty` inkl. Staffel und VPE; mit with_shipping zusätzlich inkl. Versand/Mindermengenzuschlag
+    (Einzelbestellung nur dieses Artikels). Rückgabe (Bezugsquelle, Angebot, Gesamtbetrag)."""
+    best = None
+    for sp, of in offers_for(item, qty, parts):
+        if not of.priced:
+            continue
+        total = of.total + (shipping_for(sp.supplier, of.total) if with_shipping else 0)
+        if best is None or total < best[2] - 1e-9:
+            best = (sp, of, round(total, 4))
+    return best
+
+
+# ------------------------------------------------------------------ v0.38.5: „Alles bei einem Shop“
+@dataclass
+class ShopOption:
+    supplier: Supplier
+    lines: list[Line] = field(default_factory=list)       # bei diesem Shop vorhanden (gespeicherte Bestellnummer)
+    missing: list[ShoppingItem] = field(default_factory=list)  # nicht bei diesem Shop
+    countable: int = 0                                    # Positionen mit Artikel (Text-Einträge zählen nicht)
+
+    @property
+    def covered(self) -> int:
+        return len(self.lines)
+
+    @property
+    def full(self) -> bool:
+        return not self.missing and self.covered > 0
+
+    @property
+    def unpriced(self) -> int:
+        return sum(1 for ln in self.lines if not (ln.offer and ln.offer.priced))
+
+    @property
+    def subtotal(self) -> float:
+        return round(sum(ln.offer.total for ln in self.lines if ln.offer and ln.offer.priced), 2)
+
+    @property
+    def shipping(self) -> float:
+        return shipping_for(self.supplier, self.subtotal)
+
+    @property
+    def total(self) -> float:
+        return round(self.subtotal + self.shipping, 2)
+
+    @property
+    def marketplace(self) -> bool:
+        return is_marketplace(self.supplier)
+
+
+def shop_options(db: Session, entries: list[ShoppingItem], extra_suppliers: list[Supplier] | None = None) -> list[ShopOption]:
+    """Je Shop: Abdeckung (x von y Artikeln), Warensumme, Versand, Gesamt. Sortiert: volle Abdeckung zuerst, dann Gesamtpreis."""
+    items = [e for e in entries if e.item_id]
+    parts = parts_by_item(db, [e.item_id for e in items])
+    suppliers: dict[int, Supplier] = {}
+    for sps in parts.values():
+        for sp in sps:
+            if sp.supplier and sp.supplier.active and not sp.obsolete:
+                suppliers[sp.supplier_id] = sp.supplier
+    for s in extra_suppliers or []:
+        if s.active:
+            suppliers.setdefault(s.id, s)
+    out = []
+    for sid, sup in suppliers.items():
+        opt = ShopOption(sup, countable=len(items))
+        for e in items:
+            here = [sp for sp in parts.get(e.item_id, []) if sp.supplier_id == sid and not sp.obsolete]
+            if not here:
+                opt.missing.append(e)
+                continue
+            alts = offers_for(e.item, e.quantity, here)
+            sp, of = alts[0]
+            opt.lines.append(Line(e, sp, of, alts, fixed=True))
+        out.append(opt)
+    return sorted(out, key=lambda o: (not o.full, -o.covered, o.unpriced, o.total, o.supplier.name.lower()))
+
+
+@dataclass
+class Split:
+    suppliers: list[Supplier]
+    total: float
+    covered: int
+    countable: int
+    assignment: dict  # entry.id -> SupplierPart
+
+
+def cheapest_split(options: list[ShopOption], max_shops: int = 2) -> Split | None:
+    """Zum Vergleich: günstigste Aufteilung auf höchstens `max_shops` Shops (jede Position beim günstigeren der beiden, inkl. Versand).
+    Marktplätze werden nicht einbezogen."""
+    opts = [o for o in options if not o.marketplace and o.covered]
+    if not opts:
+        return None
+    best: Split | None = None
+    for r in range(1, min(max_shops, len(opts)) + 1):
+        for combo in itertools.combinations(opts, r):
+            choice: dict[int, tuple[Supplier, Line]] = {}
+            for o in combo:
+                for ln in o.lines:
+                    cur = choice.get(ln.entry.id)
+                    price = ln.offer.total if ln.offer and ln.offer.priced else None
+                    if price is None:
+                        continue
+                    if cur is None or price < cur[1].offer.total:
+                        choice[ln.entry.id] = (o.supplier, ln)
+            subt: dict[int, float] = {}
+            for sup, ln in choice.values():
+                subt[sup.id] = subt.get(sup.id, 0) + ln.offer.total
+            by_id = {o.supplier.id: o.supplier for o in combo}
+            total = round(sum(v + shipping_for(by_id[k], v) for k, v in subt.items()), 2)
+            cand = Split([by_id[k] for k in subt], total, len(choice), combo[0].countable, {eid: ln.part for eid, (_, ln) in choice.items()})
+            if best is None or (cand.covered, -cand.total) > (best.covered, -best.total):
+                best = cand
+    return best
+
+
+def assign_all_to(db: Session, entries: list[ShoppingItem], supplier: Supplier) -> tuple[int, list[ShoppingItem]]:
+    """Alle offenen Positionen dem Shop zuordnen (gespeicherte Bestellnummer, günstigste Staffel). Rückgabe (zugeordnet, fehlend)."""
+    parts = parts_by_item(db, [e.item_id for e in entries if e.item_id])
+    n, missing = 0, []
+    for e in entries:
+        if not e.item_id:
+            continue
+        here = [sp for sp in parts.get(e.item_id, []) if sp.supplier_id == supplier.id and not sp.obsolete]
+        if not here:
+            missing.append(e)
+            continue
+        e.supplier_part_id = offers_for(e.item, e.quantity, here)[0][0].id
+        n += 1
+    db.flush()
+    return n, missing
+
+
+# ------------------------------------------------------------------ v0.38.5: Bestellliste im Format des Shops
+# Nur vorbereitet – es wird nie automatisch bestellt. „geprüft“: Format in der Shop-Hilfe dokumentiert; sonst übliches Format, bitte prüfen.
+ORDER_FORMATS = {
+    "reichelt": {"label": "Reichelt Schnellbestellung", "how": "Warenkorb › Schnellbestellung: je Zeile Artikelnummer und Menge einfügen.",
+                 "sep": ";", "header": None, "cols": ("sku", "qty"), "ext": "txt", "checked": False},
+    "pollin": {"label": "Pollin Schnellbestellung", "how": "Warenkorb › Schnellbestellung: Bestellnummer und Menge.", "sep": ";", "header": None,
+               "cols": ("sku", "qty"), "ext": "txt", "checked": False},
+    "mouser": {"label": "Mouser BOM-Upload (CSV)", "how": "mouser.de › BOM-Tool › Datei hochladen, Spalten „Mouser-Nr.“ und „Menge“ zuordnen.",
+               "sep": ",", "header": ("Mouser No", "Quantity", "Description"), "cols": ("sku", "qty", "name"), "ext": "csv", "checked": True},
+    "digikey": {"label": "DigiKey Schnelleingabe / BOM", "how": "Warenkorb › „Mehrere Artikel hinzufügen“ einfügen (Menge, Teilenummer, Kundenreferenz) "
+                "oder als CSV in den BOM-Manager.", "sep": ",", "header": ("Quantity", "Part Number", "Customer Reference"),
+                "cols": ("qty", "sku", "name"), "ext": "csv", "checked": True},
+    "tme": {"label": "TME Schnellbestellung", "how": "Warenkorb › Schnellbestellung/Import: Symbol und Menge je Zeile.", "sep": ";", "header": None,
+            "cols": ("sku", "qty"), "ext": "txt", "checked": False},
+    "lcsc": {"label": "LCSC BOM-Tool (CSV)", "how": "lcsc.com › BOM-Tool › Datei hochladen; Spalten „LCSC Part Number“ und „Quantity“.",
+             "sep": ",", "header": ("LCSC Part Number", "Quantity", "Comment"), "cols": ("sku", "qty", "name"), "ext": "csv", "checked": True},
+    "farnell": {"label": "Farnell Schnellbestellung", "how": "de.farnell.com › Schnelle Bestellung › „Quick Paste“: Bestellnummer (ohne Bindestrich), Menge.",
+                "sep": ",", "header": None, "cols": ("sku_plain", "qty"), "ext": "txt", "checked": True},
+}
+
+
+def _order_rows(lines: list[Line]) -> list[dict]:
+    rows = []
+    for ln in lines:
+        if not (ln.part and ln.part.sku):
+            continue
+        q = ln.offer.order_qty if ln.offer else ln.entry.quantity
+        rows.append({"sku": ln.part.sku, "sku_plain": ln.part.sku.replace("-", ""), "qty": f"{q:g}", "name": ln.name[:60]})
+    return rows
+
+
+def shop_order_export(provider_key: str | None, lines: list[Line]) -> tuple[dict, str] | None:
+    """(Format, Text) im Schnellbestell-/Import-Format des Shops – None, wenn für den Shop kein Format bekannt ist."""
+    fmt = ORDER_FORMATS.get(provider_key or "")
+    if fmt is None:
+        return None
+    buf = io.StringIO()
+    w = csv.writer(buf, delimiter=fmt["sep"], lineterminator="\n")
+    if fmt["header"]:
+        w.writerow(fmt["header"])
+    for r in _order_rows(lines):
+        w.writerow([r[c] for c in fmt["cols"]])
+    return fmt, buf.getvalue()
+
+
+def simple_csv(lines: list[Line]) -> str:
+    """Immer verfügbar: „Bestellnr.;Menge;Bezeichnung“ (Semikolon) – für jeden Shop zum Kopieren/Weitergeben."""
+    buf = io.StringIO()
+    w = csv.writer(buf, delimiter=";", lineterminator="\n")
+    w.writerow(["Bestellnr.", "Menge", "Bezeichnung"])
+    for r in _order_rows(lines):
+        w.writerow([r["sku"], r["qty"].replace(".", ","), r["name"]])
+    return buf.getvalue()

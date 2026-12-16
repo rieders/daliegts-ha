@@ -9,6 +9,9 @@
       {% if s.shipping_cost is not none %}<span class="badge">Versand {{ s.shipping_cost|euro }}</span>{% endif %}
       {% if s.free_shipping_from %}<span class="badge ok">frei ab {{ s.free_shipping_from|euro }}</span>{% endif %}
       {% if s.min_order_value %}<span class="badge warn">Mindestbestellwert {{ s.min_order_value|euro }}</span>{% endif %}
+      {% if s.small_order_fee and s.small_order_below %}<span class="badge warn">Mindermengenzuschlag {{ s.small_order_fee|euro }} unter {{ s.small_order_below|euro }}</span>{% endif %}
+      {% if s.delivery_time %}<span class="badge">Lieferzeit {{ s.delivery_time }}</span>{% endif %}
+      {% if s.shipping_unchecked %}<span class="badge warn" title="Vorbelegte Standardwerte – unten prüfen und „Versandkosten geprüft“ anhaken">Versand bitte prüfen</span>{% endif %}
       {% if s.customer_no %}<span class="badge code">Kd.-Nr. {{ s.customer_no }}</span>{% endif %}
     </div>
     {% if s.notes %}<p>{{ s.notes|nl2br }}</p>{% endif %}

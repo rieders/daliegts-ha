@@ -1,5 +1,97 @@
 # Changelog
 
+## v0.38.5 – 2026-12-16
+
+### Reichelt: Preis wurde nicht übernommen – Ursache und Abhilfe
+- **Ursache** (an einer aktuellen Reichelt-Artikel- und Suchseite festgestellt, je ein Abruf):
+  - In der **Trefferliste** steht in `itemprop="sku"` der **Hersteller** (z. B. „YAGEO“), die Reichelt-Artikelnummer steht in `itemprop="productID"`. Der Parser nahm „YAGEO“ als Bestellnummer. Preis und Staffel standen in der Liste, wurden aber nicht gelesen.
+  - Auf der **Artikelseite** nutzt Reichelt `<meta name="og:…">` statt `property=`, Artikelnummer und Titel stehen in `<span itemprop="sku">` bzw. `<h1 itemprop="name">` statt in `<meta>`. Der Parser fand deshalb weder Nummer noch Namen, verwarf die Seite und fiel auf den Listentreffer ohne Preis zurück. „Testen“ meldete deshalb „ohne Preis“.
+  - Die geteilte Preisanzeige „0,<sup>12</sup> €“ war nicht die Ursache: `itemprop="price"` (0.12) ist vorhanden. Sie wird jetzt trotzdem als Rückfallweg gelesen.
+- **Preis robust lesen:** JSON-LD/`itemprop` → zusammengesetzte Anzeige (Euro + hochgestellte Cent) → Text. Die Preisstaffel kommt aus der Liste (`data-discquant`/`data-discprice`) bzw. von der Artikelseite.
+- **Von der Artikelseite:** Artikelnummer, Hersteller-Nr. (`itemprop="mpn"`, z. B. „CFR-25JT-52-12K“), Hersteller, Lieferstatus („ab Lager, Lieferzeit: 1 - 2 Werktage“), Bild (og:image), Datenblatt.
+- **Suche per Artikelnummer:** Ist der Artikelname eine Reichelt-Artikelnummer oder beginnt damit („1/4W 12K“, „1/4W 2,2K Widerstand…“, „KEM C0G1206 22P“, „RAD 220/25“), sucht DaLiegt's direkt danach. Nur die exakt gleiche Artikelnummer gilt als sicherer Treffer.
+- **„Testen“** sucht bei Reichelt nach „1/4W 12K“ und zeigt Preis, Staffel und Lieferstatus. Ohne Preis kommt eine klare Begründung.
+- Echte Reichelt-Seiten (bereinigt, ohne Cookies/Sitzungsdaten) liegen als Testbeispiele unter `tests/fixtures/shops/`.
+
+### Preis sichtbar
+- **Artikelseite oben**, neben der Menge:
+  - Einkaufspreis je Einheit.
+  - Günstigste bekannte Quelle (Preis + Shop, Staffel für die Nachbestellmenge).
+  - Wert des Bestands (ohne Einkaufspreis aus dem Shop-Preis geschätzt und so gekennzeichnet).
+  - Ist kein Preis bekannt: Knopf „Kein Preis – Online suchen“.
+- **Einkaufspreis wird nur vorgeschlagen:** Ist er leer und es gibt einen Shop-Preis, erscheint „Vorschlag … übernehmen“. Er wird nie stillschweigend überschrieben.
+- **Bezugsquellen:**
+  - Kennzeichnung „am günstigsten“ (Staffel und Verpackungseinheit für die Nachbestellmenge), dazu der Versand bei Einzelbestellung.
+  - Bei Marktplätzen der Hinweis „Lieferzeit/Versand beachten“.
+- **Netto/brutto einheitlich:** Preise werden wie bei den Distributoren-APIs **netto** gespeichert. Reichelt, Pollin, Berrybase und Eckstein liefern brutto und werden umgerechnet (0,12 € brutto → 0,1008 € netto). Umschaltbar unter Info-Provider („Preise speichern als“).
+
+### Suche ohne Hersteller-Nr. und bei anderen Shops
+- **Hersteller-Nr. aus Shop-Treffer:** Bei einem sicheren oder bestätigten Treffer wird sie am Artikel gespeichert, wenn das Feld leer ist. Danach startet sofort der Vergleich bei allen aktiven Shops (z. B. Reichelt „1/4W 12K“ → „CFR-25JT-52-12K“ → Mouser, TME …).
+- **Ohne Shop- und Hersteller-Nr.:** Neue Erkennung von Wert, Bauform, Typ, Leistung, Spannung, Toleranz und Dielektrikum aus Name, Parametern, Beschreibung bzw. Shop-Titel (Widerstand, Kerko, Elko, Folie, LED).
+  - Beispiele: „1/4W 12K“ → Widerstand 12 kOhm 0207, „100nF 0603“ → Keramikkondensator 100 nF 0603, „RAD 220/25“ → Elko 220 µF 25 V.
+- **Ohne exakte Nummer nie „sicher“:**
+  - Es entsteht immer eine Entscheidung „gleichwertig“ mit bis zu 3 Vorschlägen je Shop: Bild, Name, Preis (netto/inkl. MwSt.), Link.
+  - Ein Tipp auf „Übernehmen“ legt die Bezugsquelle an (gekennzeichnet „gleichwertig“, „bestätigt“). Sie wird gemerkt und nachts über die Bestellnummer aktualisiert.
+  - Abweichender Wert, andere Bauform, geringere Spannung/Leistung oder größere Toleranz werden ausgeschlossen.
+- **Verwaltung › Info-Provider › „Preise für alle Artikel ohne Bezugsquelle suchen“:**
+  - Mit Fortschritt, gedrosselt (Shops schonen), abbrechbar.
+  - Läuft zusätzlich im Nachtlauf. Der bevorzugte Shop wird zuerst gefragt.
+
+### Bestellnummern je Shop, schneller bestellen
+- **Bezugsquelle aus jedem sicheren/bestätigten Treffer:** Lieferant, Shop-Bestellnummer, Hersteller-Nr., Produktlink, Preisstaffel, Verpackungseinheit, Lieferstatus, Stand. Gleiche Shop-Bestellnummer = dieselbe Bezugsquelle (keine Dubletten).
+- **Gespeicherte Bestellnummer hat Vorrang:** Der Abgleich ruft direkt per Nummer bzw. Produktlink ab, ohne Suche.
+- **Artikelansicht:** „Im Shop öffnen“ und die Bestellnummer mit Kopier-Knopf (funktioniert auch ohne HTTPS).
+- **Einkaufsliste je Lieferant:** „Bestellliste“ im Format des Shops (Download und Kopieren), dazu immer die einfache CSV „Bestellnr.;Menge;Bezeichnung“:
+  - Reichelt/Pollin/TME: Schnellbestellung, Nummer;Menge.
+  - Mouser: BOM-CSV.
+  - DigiKey: Menge, Teilenummer, Kundenreferenz.
+  - LCSC: BOM-Tool mit „LCSC Part Number“ und „Quantity“.
+  - Farnell: Quick Paste.
+- Es wird nichts automatisch bestellt oder bezahlt.
+
+### Alles bei einem Shop
+- **Lieferanten:**
+  - Neu: Mindermengenzuschlag (unter Warenwert x) und übliche Lieferzeit.
+  - Alle vorbelegten Shops werden einmalig mit Webseite und Standard-Versandkosten angelegt bzw. ergänzt, nur leere Felder, markiert „Versand bitte prüfen“.
+  - „Versandkosten geprüft“ entfernt die Markierung.
+- **Einkaufsliste, Ansicht „Alles bei einem Shop“:**
+  - Je Shop Abdeckung („18 von 20 Artikeln“), Warensumme, Versand, Gesamt und Lieferzeit.
+  - Volle Abdeckung zuerst, dann nach Gesamtpreis.
+  - Zum Vergleich die günstigste Aufteilung auf höchstens 2 Shops.
+- **„Alle Positionen <Shop> zuordnen“:**
+  - Fehlt dort eine Bestellnummer, sucht DaLiegt's beim gewählten Shop ein gleichwertiges Teil (Hersteller-Nr., sonst Parameter) und zeigt es als Vorschlag „gleichwertig“ zum Bestätigen.
+  - Was dann noch fehlt, steht deutlich als „nicht bei <Shop> erhältlich“, mit Alternative (anderer Shop) oder „weglassen“.
+- **Bevorzugter Shop** (Standard Reichelt): in „Ein Shop“ vorausgewählt, im Nachtlauf zuerst gesucht.
+- **Ergebnis:** eine fertige Bestellliste für genau diesen Shop.
+
+### Weitere Lieferanten
+- **Neue Info-Provider**, alle standardmäßig aus, mit „Testen“ und Status:
+  - Farnell (offizielle element14 Product Search API, kostenloser Schlüssel).
+  - Berrybase und Eckstein (Suchseite lesen, robots.txt erlaubt es).
+- **„Nur Suchlink“**, kein Abruf: Conrad, RS Components, Bürklin, Völkner, ELV, Segor electronics und die Marktplätze AliExpress, Amazon und eBay (nur zum Vergleich). Eingeschaltet erscheinen sie als Knöpfe unter „Im Web suchen“ beim Artikel.
+- **Info-Provider-Seite:** neue Spalte „Stufe“ (Schnittstelle / Shopseite lesen (langsam) / nur Suchlink).
+
+### Handy-Layout (auch in der HA-App/Ingress)
+- **Kein waagerechtes Scrollen mehr:**
+  - Grid-Spalten der Artikelseite durften nicht schmaler als ihr Inhalt werden, die Historientabelle zog die Seite auf 458 px.
+  - Felder sind höchstens 100 % breit, Knopfreihen brechen um, lange Wörter, Links und Nummern brechen um.
+- **Untere Leiste verdeckt nichts mehr:**
+  - Unter 600 px überschrieb eine Regel (`main { padding: 10px }`) den unteren Abstand, „Aktionen“ lag 37 px unter der Leiste.
+  - Der Abstand ist jetzt Leistenhöhe (gemessen, inkl. `safe-area-inset-bottom`) + 16 px.
+- **Browser-Test im Handy-Format** (390×844, 360 und 412 px, Playwright mit installiertem Chrome/Edge): Artikel, Ort, Einkaufsliste, „Ein Shop“, Sammlung, Verwaltung, Info-Provider, Lieferanten.
+
+### Technik
+- Migration 0022 (additiv):
+  - `supplier_parts.mpn`, `availability`, `equivalent`.
+  - `suppliers.small_order_fee`, `small_order_below`, `delivery_time`, `shipping_unchecked`.
+- Neues Modul `app/services/partquery.py`. Neue Routen:
+  - `POST /admin/info-provider/ohne-bezugsquelle`
+  - `POST /jobs/{id}/abbrechen`
+  - `POST /einkauf/ein-shop/{lieferant}`
+  - `GET /einkauf/lieferant/{id}/bestellliste?format=shop|einfach`
+  - `POST /artikel/{id}/einkaufspreis`
+- Tests: Shopzugriffe gemockt. Reichelt, Berrybase und Eckstein laufen mit gespeicherten echten Seiten, Farnell mit einer nach der Dokumentation nachgebauten Antwort. Der Browser-Test wird ohne Playwright übersprungen.
+
 ## v0.38.4 – 2026-12-15
 
 ### Artikelbild am Handy: zuschneiden, verkleinern, zuverlässig speichern

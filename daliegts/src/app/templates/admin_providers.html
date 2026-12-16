@@ -8,23 +8,25 @@
 <form method="post" action="/admin/info-provider">
   <div class="card">
     <div class="table-wrap"><table>
-      <tr><th>Aktiv</th><th>Shop</th><th>Zugang</th><th>Status</th><th></th></tr>
+      <tr><th>Aktiv</th><th>Shop</th><th>Stufe</th><th>Zugang</th><th>Status</th><th></th></tr>
       {% for r in rows %}
       <tr>
         <td><input type="checkbox" name="{{ r.key }}.enabled" value="1" {{ 'checked' if r.enabled }} {{ 'disabled' if not can_edit }}></td>
-        <td><b>{{ r.cls.name }}</b><div class="small muted">{{ 'Shopseite auslesen' if r.cls.kind == 'webshop' else 'Schnittstelle' }}{% if r.cls.note %} – {{ r.cls.note }}{% endif %}</div></td>
+        <td><b>{{ r.cls.name }}</b>{% if r.cls.marketplace %} <span class="badge warn">Marktplatz</span>{% endif %}{% if r.cls.note %}<div class="small muted">{{ r.cls.note }}</div>{% endif %}</td>
+        <td class="small">{{ r.tier }}</td>
         <td>{% if r.cls.fields %}
           {% for f, label in r.cls.fields %}<input type="password" name="{{ r.key }}.{{ f }}" autocomplete="off" placeholder="{{ label }}{{ ' (gespeichert)' if r.have[f] }}" style="margin-bottom:4px" {{ 'disabled' if not can_edit }}>{% endfor %}
           <div class="small">{% if r.cls.signup_url %}<a href="{{ r.cls.signup_url }}" target="_blank" rel="noopener noreferrer">kostenlos registrieren ↗</a>{% endif %}
             {% if r.have.values()|select|list and can_edit %} · <label class="inline small"><input type="checkbox" name="{{ r.key }}.clear" value="1"> Schlüssel löschen</label>{% endif %}</div>
           {% else %}<span class="small muted">kein Schlüssel nötig</span>{% endif %}</td>
-        <td>{% if r.enabled and r.configured %}<span class="badge ok">bereit</span>{% elif r.enabled %}<span class="badge warn">Schlüssel fehlt</span>{% else %}<span class="badge">aus</span>{% endif %}</td>
-        <td><button class="btn sm" formaction="/admin/info-provider/{{ r.key }}/test" title="Sucht testweise nach NE555">Testen</button></td>
+        <td>{% if r.enabled and r.configured %}<span class="badge ok">{{ 'Knopf unter „Im Web suchen“' if r.cls.kind == 'link' else 'bereit' }}</span>{% elif r.enabled %}<span class="badge warn">Schlüssel fehlt</span>{% else %}<span class="badge">aus</span>{% endif %}</td>
+        <td><button class="btn sm" formaction="/admin/info-provider/{{ r.key }}/test" title="{{ 'Zeigt den Suchlink' if r.cls.kind == 'link' else 'Sucht testweise nach ' ~ r.cls.test_query }}">Testen</button></td>
       </tr>
       {% endfor %}
     </table></div>
     <p class="small muted">Schlüssel werden nur hier gespeichert und <b>nicht</b> in Backups/Exporte übernommen. Alternativ in <code>/etc/lagerwerk/lagerwerk.env</code>, z. B. <code>LAGERWERK_PROVIDER_MOUSER_API_KEY=…</code>.
-      Reichelt und Pollin haben keine offizielle Schnittstelle: {{ APP_NAME }} liest dort die normalen Produktseiten langsam aus. Baut ein Shop seine Seite um, erscheint beim Test eine Fehlermeldung.</p>
+      Reichelt, Pollin, Berrybase und Eckstein haben keine offizielle Schnittstelle: {{ APP_NAME }} liest dort die normalen Shopseiten langsam aus (Stufe „Shopseite lesen“). Baut ein Shop seine Seite um, erscheint beim Test eine Fehlermeldung.
+      Shops „nur Suchlink“ werden nie abgefragt – eingeschaltet erscheinen sie als Knopf unter „Im Web suchen“ beim Artikel. Marktplätze dienen nur dem Vergleich.</p>
   </div>
 
   <div class="card" id="vision" x-data="{ prov: '{{ vision.provider }}' }"><h2 class="mt0">🤖 Bilderkennung (Foto → Bauteil, Platte per Foto)</h2>
@@ -106,6 +108,14 @@
     <label class="inline"><input type="checkbox" name="images" value="1" {{ 'checked' if opts.get('images', True) }} {{ 'disabled' if not can_edit }}> Produktbilder übernehmen (nur wenn der Artikel noch kein Bild hat)</label><br>
     <label class="inline"><input type="checkbox" name="nightly" value="1" {{ 'checked' if opts.nightly }} {{ 'disabled' if not can_edit }}> Jede Nacht um 03:47 Uhr Preise aktualisieren</label>
     <div class="fields" style="margin-top:8px">
+      <div><label>Bevorzugter Shop (Einkaufsliste „Ein Shop“ vorausgewählt, nachts zuerst gesucht)</label>
+        <select name="preferred_shop" {{ 'disabled' if not can_edit }}><option value="">– keiner –</option>
+          {% for k, n in shops %}<option value="{{ k }}" {{ 'selected' if opts.get('preferred_shop') == k }}>{{ n }}</option>{% endfor %}</select></div>
+      <div><label>Preise speichern als</label>
+        <select name="price_basis" {{ 'disabled' if not can_edit }}>
+          <option value="netto" {{ 'selected' if opts.get('price_basis', 'netto') != 'brutto' }}>netto (wie Mouser, DigiKey, TME, Farnell)</option>
+          <option value="brutto" {{ 'selected' if opts.get('price_basis') == 'brutto' }}>brutto inkl. 19 % MwSt. (wie Reichelt, Pollin)</option></select>
+        <div class="small muted">Shops mit Bruttopreisen werden umgerechnet, damit alle Preise vergleichbar sind.</div></div>
       <div><label>Artikel pro Nacht (Einkaufsliste und Mindestbestand zuerst)</label><input type="number" name="budget" value="{{ opts.budget }}" min="10" max="2000" {{ 'disabled' if not can_edit }}></div>
       <div><label>Andere Shops erneut vergleichen nach (Tagen)</label><input type="number" name="cross_check_days" value="{{ opts.cross_check_days }}" min="1" max="365" {{ 'disabled' if not can_edit }}></div>
       <div><label>Umrechnung USD → EUR (falls ein Shop in US$ antwortet)</label><input name="usd_eur" value="{{ opts.usd_eur }}" inputmode="decimal" {{ 'disabled' if not can_edit }}></div>
@@ -114,6 +124,23 @@
     {% if can_edit %}<button class="btn primary" style="margin-top:8px">Speichern</button>{% else %}<p class="small muted">Zum Ändern den Admin-Modus einschalten.</p>{% endif %}
   </div>
 </form>
+
+<div class="card" id="preissuche"><h2 class="mt0">💶 Preise für alle Artikel ohne Bezugsquelle suchen</h2>
+  <p class="small muted">Sucht für jeden Artikel ohne Bezugsquelle bei den aktiven Shops (bevorzugter Shop zuerst): Reichelt-Artikelnummer im Namen →
+    direkter Abruf (sicher), sonst Hersteller-Nr., sonst Wert + Bauform. Treffer ohne exakt gleiche Nummer landen als „gleichwertig“ unter
+    <a href="/entscheidungen">Entscheidungen</a>. Gedrosselt (Shops schonen) – jederzeit abbrechbar. Nachts läuft dasselbe im Rahmen von „Artikel pro Nacht“.</p>
+  {% if prices.job %}
+  <div x-data="{st: null, stop: false}" x-init="const tick = async () => { const r = await fetch(lwUrl('/jobs/{{ prices.job }}'), {credentials: 'same-origin'}); if (!r.ok) return; st = await r.json(); if (!st.finished) setTimeout(tick, 2000) }; tick()">
+    <div class="small" x-text="st && (st.done + ' von ' + st.total + ' · ' + st.linked + ' sicher zugeordnet · ' + st.asked + ' Vorschläge zum Bestätigen' + (st.cancelled ? ' – abgebrochen' : st.finished ? ' – fertig' : ' …'))"></div>
+    <progress style="width:100%" :max="st ? st.total : 1" :value="st ? st.done : 0"></progress>
+    <button type="button" class="btn sm" x-show="st && !st.finished" :disabled="stop" @click="stop = true; api('/jobs/{{ prices.job }}/abbrechen').catch(() => {})">Abbrechen</button>
+    <template x-if="st && st.messages.length"><ul class="small muted"><template x-for="m in st.messages.slice(-8)"><li x-text="m"></li></template></ul></template>
+  </div>{% endif %}
+  <form method="post" action="/admin/info-provider/ohne-bezugsquelle" class="row">
+    <span class="small">{{ prices.todo }} Artikel ohne Bezugsquelle.</span>
+    {% if can_edit %}<button class="btn sm primary" {{ 'disabled' if not prices.todo }}>Preise für alle Artikel ohne Bezugsquelle suchen ({{ prices.todo }})</button>{% endif %}
+  </form>
+</div>
 
 <div class="card" id="produktbilder"><h2 class="mt0">🖼 Produktbilder</h2>
   <p class="small muted">Bei sicherer Shop-Zuordnung (oder bestätigter Entscheidung) übernimmt {{ APP_NAME }} das Produktbild des Shops – nur, wenn der Artikel noch kein Bild hat. Eigene Fotos werden nie ersetzt. Bilder werden auf 800 px verkleinert und wie eigene Fotos gesichert. Nachts werden jeweils bis zu 40 fehlende nachgeholt{% if not opts.get('images', True) %} (zurzeit ausgeschaltet){% endif %}.</p>

@@ -32,6 +32,21 @@
         {% if item.variant_of %}<span class="badge">Variante von <a href="/artikel/{{ item.variant_of_id }}">{{ item.variant_of.name }}</a></span>{% endif %}
       </div>
       <div style="font-size:1.4rem;margin-top:8px"><b>{{ stock_label(item) }}</b>{% if item.min_stock %} <span class="muted small">min. {{ item.min_stock|qty }}</span>{% endif %}</div>
+      {# v0.38.5: Preis sichtbar – Einkaufspreis, günstigste bekannte Quelle, Bestandswert #}
+      {% if me.can('prices') or me.can('purchasing') %}
+      <div class="pricebar small" id="preis">
+        {% if price.purchase_price is not none %}<span>Einkauf <b>{{ price.purchase_price|price }}</b>/{{ item.unit }}</span>{% endif %}
+        {% if price.best %}{% set bsp = price.best[0] %}<span>günstigste Quelle <b>{{ price.best_unit|price }}</b>/{{ item.unit }} bei <a href="#bezug">{{ bsp.supplier.name }}</a>{% if is_marketplace(bsp.supplier) %} <span class="badge warn" title="Marktplatz: Lieferzeit und Versand beachten">Marktplatz</span>{% endif %}
+          <span class="muted">({{ price_basis }}{% if need != 1 %}, für {{ need|qty }}{% endif %})</span></span>{% endif %}
+        {% if price.stock_value is not none %}<span>Bestandswert <b>{{ price.stock_value|euro }}</b>{% if price.estimated %} <span class="muted">(aus Shop-Preis geschätzt)</span>{% endif %}</span>{% endif %}
+        {% if price.purchase_price is none and not price.best %}
+          {% if online_active and me.can('items', 2) %}<a class="btn sm" href="/artikel/{{ item.id }}/online">Kein Preis – Online suchen</a>
+          {% else %}<span class="muted">Kein Preis bekannt</span>{% if me.can('items', 2) %} <a href="#bezug">Bezugsquelle eintragen</a>{% endif %}{% endif %}
+        {% endif %}
+        {% if price.suggestion and me.can('prices', 2) and me.can('items', 2) %}
+        <form method="post" action="/artikel/{{ item.id }}/einkaufspreis" class="inline"><input type="hidden" name="price" value="{{ price.suggestion[0] }}">
+          <span class="muted">Einkaufspreis leer –</span> <button class="linkbtn">Vorschlag {{ price.suggestion[0]|price }} ({{ price.suggestion[1] }}) übernehmen</button></form>{% endif %}
+      </div>{% endif %}
       {% if buy_state(item.id) %}<div style="margin-top:4px">{{ buy_badge(item.id, detail=True) }}</div>
       {% elif item.below_min %}<div class="small" style="margin-top:4px"><span class="badge warn">unter Mindestbestand</span> <a href="#bezug">noch nicht bestellt – auf die Einkaufsliste setzen</a></div>{% endif %}
       {% if res and res.orders %}<div class="small" style="margin-top:2px">📋 <b>{{ res.reserved|qty(item.unit) }}</b> reserviert für
@@ -179,15 +194,15 @@
     <div style="border-bottom:1px solid var(--border);padding:6px 0" x-data="{edit:false}">
       <div class="row spread">
         <div style="min-width:0">
-          <b>{{ sp.supplier.name }}</b>{% if loop.first and of.priced %} <span class="badge ok">günstigste</span>{% endif %}{% if sp.preferred %} <span class="badge">bevorzugt</span>{% endif %}{% if sp.obsolete %} <span class="badge">veraltet</span>{% endif %}
-          <div class="small"><span class="mono">{{ sp.sku or '–' }}</span>{% if sp.pack_qty and sp.pack_qty != 1 %} · VPE {{ sp.pack_qty|qty }}{% endif %}
-            {% if of.priced %} · {{ of.order_qty|qty }} × {{ of.unit_price|price }} = <b>{{ of.total|euro }}</b>{% else %} · <span class="muted">kein Preis</span>{% endif %}</div>
+          <b>{{ sp.supplier.name }}</b>{% if loop.first and of.priced %} <span class="badge ok" title="Preis inkl. Staffel und Verpackungseinheit für {{ need|qty }} {{ item.unit }}">am günstigsten</span>{% if is_marketplace(sp.supplier) %} <span class="badge warn" title="Marktplatz – Lieferzeit und Versand beachten">Marktplatz: Lieferzeit/Versand beachten</span>{% endif %}{% endif %}{% if sp.preferred %} <span class="badge">bevorzugt</span>{% endif %}{% if sp.equivalent %} <span class="badge warn" title="Kein exakt gleiches Teil – nach Wert/Bauform als gleichwertig bestätigt">gleichwertig</span>{% endif %}{% if sp.obsolete %} <span class="badge">veraltet</span>{% endif %}
+          <div class="small sku-line">{% if sp.sku %}<span class="muted">Best.-Nr.</span> <span class="mono">{{ sp.sku }}</span> <button type="button" class="btn sm ghost copybtn" data-copy="{{ sp.sku }}" data-copy-msg="Bestellnummer {{ sp.sku }} kopiert" title="Bestellnummer kopieren" aria-label="Bestellnummer kopieren">⧉</button>{% else %}<span class="mono">–</span>{% endif %}{% if sp.pack_qty and sp.pack_qty != 1 %} · VPE {{ sp.pack_qty|qty }}{% endif %}{% if sp.mpn %} · <span class="muted">Hst.-Nr.</span> <span class="mono">{{ sp.mpn }}</span>{% endif %}</div>
+          <div class="small">{% if of.priced %}{{ of.order_qty|qty }} × {{ of.unit_price|price }} = <b>{{ of.total|euro }}</b>{% set sh = ship_for(sp.supplier, of.total) %}{% if sh %} <span class="muted">+ Versand {{ sh|euro }}</span>{% endif %}{% else %}<span class="muted">kein Preis</span>{% endif %}{% if sp.availability %} · {{ sp.availability }}{% endif %}</div>
           {% if sp.prices %}<div class="small muted">Staffel: {{ format_tiers(sp.prices) }}{% if sp.prices[0].date %} ({{ sp.prices[0].date|dt }}){% endif %}</div>{% endif %}
-          {% if sp.checked_at or sp.origin == 'automatisch' %}<div class="small muted">{% if sp.stock_available is not none %}Lager beim Shop: {{ sp.stock_available }} · {% endif %}{% if sp.checked_at %}geprüft {{ sp.checked_at|dt }}{% endif %}{% if sp.origin == 'automatisch' %} · <span class="badge">automatisch gefunden</span>{% endif %}</div>{% endif %}
+          {% if sp.checked_at or sp.origin == 'automatisch' %}<div class="small muted">{% if sp.stock_available is not none %}Lager beim Shop: {{ sp.stock_available }} · {% endif %}{% if sp.checked_at %}geprüft {{ sp.checked_at|dt }}{% endif %}{% if sp.origin == 'automatisch' %} · <span class="badge">automatisch gefunden</span>{% elif sp.origin == 'bestaetigt' %} · <span class="badge">bestätigt</span>{% endif %}</div>{% endif %}
           {% if sp.check_error %}<div class="small" style="color:var(--warn)">{{ sp.check_error }}</div>{% endif %}
         </div>
         <div class="row">
-          {% set link = shop_link(sp) %}{% if link %}<a class="btn sm" href="{{ link }}" target="_blank" rel="noopener noreferrer" title="Im Shop öffnen">↗</a>{% endif %}
+          {% set link = shop_link(sp) %}{% if link %}<a class="btn sm" href="{{ link }}" target="_blank" rel="noopener noreferrer" title="Im Shop öffnen">Im Shop öffnen ↗</a>{% endif %}
           {% if me.can('purchasing', 3) %}<form method="post" action="/artikel/{{ item.id }}/einkaufsliste" class="inline"><input type="hidden" name="supplier_part_id" value="{{ sp.id }}"><button class="btn sm" title="Bei diesem Lieferanten auf die Einkaufsliste">🛒</button></form>{% endif %}
           {% if me.can('items', 2) %}<button class="btn sm" @click="edit=!edit">✎</button>{% endif %}
         </div>
@@ -247,7 +262,7 @@
       </form>
     </details>{% endif %}
     <h3>Im Web suchen</h3>
-    <div class="row">{% for name, url in web_links %}{% if url|safe_url %}<a class="btn sm" href="{{ url|safe_url }}" target="_blank" rel="noopener noreferrer">{{ name }}</a>{% endif %}{% endfor %}</div>
+    <div class="row wrap-btns">{% for name, url in web_links %}{% if url|safe_url %}<a class="btn sm" href="{{ url|safe_url }}" target="_blank" rel="noopener noreferrer">{{ name }}</a>{% endif %}{% endfor %}</div>
   </div>
 
   {% if item.kind in ('werkzeug', 'geraet') or loans %}

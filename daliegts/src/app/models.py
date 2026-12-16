@@ -232,6 +232,11 @@ class Supplier(Base):
     min_order_value: Mapped[float | None] = mapped_column(Float, nullable=True)
     customer_no: Mapped[str] = mapped_column(String(80), default="", server_default="")
     active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
+    # v0.38.5: Mindermengenzuschlag (unter Warenwert x), übliche Lieferzeit, Versandwerte vorbelegt -> „bitte prüfen“
+    small_order_fee: Mapped[float | None] = mapped_column(Float, nullable=True)
+    small_order_below: Mapped[float | None] = mapped_column(Float, nullable=True)
+    delivery_time: Mapped[str] = mapped_column(String(60), default="", server_default="")
+    shipping_unchecked: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
 
 
 class ParameterTemplate(Base):
@@ -436,7 +441,11 @@ class SupplierPart(Base):
     stock_available: Mapped[int | None] = mapped_column(Integer, nullable=True)
     checked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     check_error: Mapped[str] = mapped_column(Text, default="", server_default="")
-    origin: Mapped[str] = mapped_column(String(20), default="manuell", server_default="manuell")  # manuell | automatisch
+    origin: Mapped[str] = mapped_column(String(20), default="manuell", server_default="manuell")  # manuell | automatisch | bestaetigt
+    # v0.38.5: Hersteller-Nr. beim Shop, Lieferstatus, „gleichwertig“ (kein exakt gleiches Teil, vom Benutzer bestätigt)
+    mpn: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    availability: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    equivalent: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     supplier: Mapped[Supplier] = relationship(lazy="joined")
     prices: Mapped[list["PriceInfo"]] = relationship(order_by="PriceInfo.min_qty", viewonly=True)
 
@@ -478,7 +487,8 @@ class ShoppingItem(Base):
     supplier_part: Mapped[SupplierPart | None] = relationship(lazy="joined")
 
 
-CANDIDATE_REASONS = {"mehrdeutig": "mehrere passende Treffer", "unsicher": "Hersteller-Nr. passt nicht genau", "zu_wenig": "Angaben reichen nicht für die Suche"}
+CANDIDATE_REASONS = {"mehrdeutig": "mehrere passende Treffer", "unsicher": "Hersteller-Nr. passt nicht genau", "zu_wenig": "Angaben reichen nicht für die Suche",
+                     "gleichwertig": "gleichwertige Teile (nach Wert und Bauform) – bitte bestätigen"}
 
 
 class ProviderCandidate(Base):

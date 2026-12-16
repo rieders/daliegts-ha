@@ -18,6 +18,28 @@ function toast(msg, ms = 2600) {
   t._h = setTimeout(() => t.classList.add("hide"), ms);
 }
 
+// v0.38.5: Text kopieren (Bestellnummer, Bestellliste) – mit Rückfallweg, weil die Zwischenablage-API ohne HTTPS fehlt
+function lwCopy(text, msg) {
+  const done = () => toast(msg || "Kopiert");
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(text).then(done, () => lwCopyFallback(text, done));
+  } else lwCopyFallback(text, done);
+}
+function lwCopyFallback(text, done) {
+  const ta = document.createElement("textarea");
+  ta.value = text; ta.setAttribute("readonly", ""); ta.style.position = "fixed"; ta.style.opacity = "0";
+  document.body.appendChild(ta); ta.select();
+  try { document.execCommand("copy"); done(); } catch (_) { toast("Kopieren nicht möglich – bitte markieren und kopieren"); }
+  ta.remove();
+}
+document.addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-copy]");
+  if (!b) return;
+  ev.preventDefault();
+  const src = b.getAttribute("data-copy-from");
+  lwCopy(src ? (document.getElementById(src) || {}).value || "" : b.getAttribute("data-copy"), b.getAttribute("data-copy-msg"));
+});
+
 async function api(path, body, method = "POST") {
   const opts = { method, headers: { "Accept": "application/json", "X-Lagerwerk": "1" }, credentials: "same-origin" };
   if (body instanceof FormData) opts.body = body;
@@ -250,3 +272,14 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape") lwNav(fals
 document.addEventListener("click", (e) => {  // „Neu“-Menü schließen beim Klick daneben
   document.querySelectorAll("details.dropdown[open]").forEach((d) => { if (!d.contains(e.target)) d.open = false; });
 });
+
+// v0.38.5: Höhe der unteren Leiste messen (inkl. safe-area) -> CSS-Variable --tabbar-h für den Innenabstand von <main>
+function lwTabbarHeight() {
+  const t = document.querySelector(".tabbar");
+  const root = document.documentElement;
+  if (!t || getComputedStyle(t).display === "none") { root.style.removeProperty("--tabbar-h"); return; }
+  root.style.setProperty("--tabbar-h", Math.ceil(t.getBoundingClientRect().height) + "px");
+}
+window.addEventListener("load", lwTabbarHeight);
+window.addEventListener("resize", lwTabbarHeight);
+document.addEventListener("DOMContentLoaded", lwTabbarHeight);

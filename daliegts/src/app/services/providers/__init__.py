@@ -16,7 +16,9 @@ USER_AGENT = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like G
               "Chrome/128.0 Safari/537.36 DaLiegts-Heimlager")
 
 
-WEBSHOPS = {"reichelt", "pollin"}  # Shops ohne API: Bild nur von der zugeordneten Artikelseite
+WEBSHOPS = {"reichelt", "pollin", "berrybase", "eckstein"}  # Shops ohne API: Bild nur von der zugeordneten Artikelseite
+VAT = 0.19  # v0.38.5: Umrechnung netto <-> brutto (Deutschland)
+TIERS = {"api": "Schnittstelle", "webshop": "Shopseite lesen (langsam)", "link": "nur Suchlink"}  # v0.38.5: Anbindungsstufe
 
 
 class ProviderError(Exception):
@@ -40,6 +42,8 @@ class Hit:
     pack_qty: float = 1
     footprint: str = ""
     from_page: bool = False  # v0.38.3: Angaben stammen von genau der Artikelseite (Webshops), nicht aus der Trefferliste
+    availability: str = ""  # v0.38.5: Lieferstatus im Klartext („ab Lager, Lieferzeit: 1 - 2 Werktage“)
+    vat_included: bool = False  # v0.38.5: Preise inkl. MwSt. (Endkundenshops wie Reichelt, Pollin); APIs liefern netto
 
     @property
     def image_url(self) -> str:
@@ -127,9 +131,19 @@ class Provider:
     supplier_name = ""
     fields: tuple[tuple[str, str], ...] = ()  # (Schlüssel, Beschriftung) der benötigten Zugangsdaten
     signup_url = ""
-    kind = "api"  # api | webshop
+    kind = "api"  # api | webshop | link (v0.38.5: nur Suchlink, kein Abruf)
     delay = 1.0  # Pause zwischen Abrufen im Nachtlauf (Sekunden)
     note = ""
+    test_query = "NE555"  # v0.38.5: Suchbegriff für „Testen“
+    website = ""
+    search_url = ""  # für Shops „nur Suchlink“ ({query})
+    marketplace = False  # Marktplatz (AliExpress, Amazon, eBay): nur zum Vergleich
+
+    TIERS = TIERS
+
+    @property
+    def tier(self) -> str:
+        return self.TIERS.get(self.kind, self.kind)
 
     def __init__(self, conf: dict | None = None, client: httpx.AsyncClient | None = None):
         self.conf = conf or {}
@@ -168,18 +182,20 @@ EXTRA_PROVIDERS: dict[str, type[Provider]] = {}  # für Tests/Erweiterungen
 
 
 def registry() -> dict[str, type[Provider]]:
-    from .apis import DigiKeyProvider, LcscProvider, MouserProvider, TmeProvider
-    from .shops import PollinProvider, ReicheltProvider
+    from .apis import DigiKeyProvider, FarnellProvider, LcscProvider, MouserProvider, TmeProvider
+    from .shops import LINK_SHOPS, BerrybaseProvider, EcksteinProvider, PollinProvider, ReicheltProvider
 
-    reg = {p.key: p for p in (ReicheltProvider, PollinProvider, LcscProvider, MouserProvider, DigiKeyProvider, TmeProvider)}
+    reg = {p.key: p for p in (ReicheltProvider, PollinProvider, LcscProvider, MouserProvider, DigiKeyProvider, TmeProvider,
+                              FarnellProvider, BerrybaseProvider, EcksteinProvider, *LINK_SHOPS)}
     reg.update(EXTRA_PROVIDERS)
     return reg
 
 
 DEFAULT_CONFIG = {"reichelt": {"enabled": False}, "pollin": {"enabled": False}, "lcsc": {"enabled": False},
                   "mouser": {"enabled": False}, "digikey": {"enabled": False}, "tme": {"enabled": False}}
+# v0.38.5: bevorzugter Shop (Einkaufsliste „Ein Shop“ vorausgewählt, nachts zuerst gesucht); Preise einheitlich brutto oder netto speichern
 DEFAULT_OPTIONS = {"nightly": False, "budget": 150, "cross_check": True, "cross_check_days": 30, "usd_eur": 0.9, "auto_on_create": True,
-                   "images": True}
+                   "images": True, "preferred_shop": "reichelt", "price_basis": "netto"}
 
 
 def load_config(db) -> tuple[dict, dict]:
@@ -199,17 +215,21 @@ def load_config(db) -> tuple[dict, dict]:
     return conf, opts
 
 
-def active_providers(db, client: httpx.AsyncClient | None = None, only: list[str] | None = None) -> list[Provider]:
-    conf, _ = load_config(db)
+def active_providers(db, client: httpx.AsyncClient | None = None, only: list[str] | None = None, links: bool = False) -> list[Provider]:
+    """Eingeschaltete, abfragbare Provider (bevorzugter Shop zuerst). links=True: nur die Shops „nur Suchlink“."""
+    conf, opts = load_config(db)
     out = []
     for key, cls in registry().items():
         c = conf.get(key, {})
         if only is not None and key not in only:
             continue
+        if (cls.kind == "link") != links:
+            continue
         p = cls(c, client)
         if c.get("enabled") and p.configured():
             out.append(p)
-    return out
+    pref = opts.get("preferred_shop") or ""
+    return sorted(out, key=lambda p: p.key != pref)
 
 
 def provider_for_supplier_name(name: str) -> str | None:

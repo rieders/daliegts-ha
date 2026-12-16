@@ -1,0 +1,85 @@
+{# v0.38.5: Einkaufsliste, Ansicht „Alles bei einem Shop“ #}
+{% set sv = single %}
+{% if suchjob %}
+<div class="card" x-data="{st: null}" x-init="const tick = async () => { const r = await fetch(lwUrl('/jobs/{{ suchjob }}'), {credentials: 'same-origin'}); if (!r.ok) return; st = await r.json(); if (st.finished) { setTimeout(() => location.href = location.href.replace(/&?suchjob=[^&]*/, ''), 1200) } else setTimeout(tick, 2000) }; tick()">
+  <b>🔎 Gleichwertige Teile werden beim gewählten Shop gesucht …</b>
+  <div class="small" x-text="st && (st.done + ' von ' + st.total + (st.asked ? ' · ' + st.asked + ' Vorschläge' : '') + (st.linked ? ' · ' + st.linked + ' sicher gefunden' : '') + (st.finished ? ' – fertig' : ''))"></div>
+  <progress style="width:100%" :max="st ? st.total : 1" :value="st ? st.done : 0"></progress>
+  <button type="button" class="btn sm" x-show="st && !st.finished" @click="api('/jobs/{{ suchjob }}/abbrechen').catch(() => {})">Abbrechen</button>
+</div>
+{% endif %}
+
+<div class="card"><h2 class="mt0">Alles bei einem Shop</h2>
+  {% if not sv.options %}<p class="small muted">Noch keine Bezugsquellen zu den Positionen und kein Shop als Info-Provider aktiv.</p>{% else %}
+  <p class="small muted">Je Shop: wie viele Artikel dort eine gespeicherte Bestellnummer haben, Warensumme, Versand und Gesamt. Volle Abdeckung zuerst, dann nach Gesamtpreis.</p>
+  <div class="table-wrap"><table class="shopcmp">
+    <tr><th>Shop</th><th class="num">Abdeckung</th><th class="num">Gesamt</th><th></th></tr>
+    {% for o in sv.options %}
+    <tr class="{{ 'sel-row' if sv.chosen and o.supplier.id == sv.chosen.supplier.id }}">
+      <td><b>{{ o.supplier.name }}</b>{% if o.marketplace %} <span class="badge warn" title="Marktplatz – Lieferzeit/Versand beachten">Marktplatz</span>{% endif %}
+        {% if o.supplier.delivery_time %}<div class="small muted">Lieferzeit {{ o.supplier.delivery_time }}</div>{% endif %}
+        {% if o.supplier.shipping_unchecked %}<a class="badge warn" href="/lieferanten/{{ o.supplier.id }}" title="Versandkosten sind Standardwerte – bitte beim Lieferanten prüfen">Versand bitte prüfen</a>{% endif %}</td>
+      <td class="num">{% if o.full %}<span class="badge ok">{{ o.covered }} von {{ o.countable }}</span>{% else %}{{ o.covered }} von {{ o.countable }}{% endif %}{% if o.unpriced %}<div class="small muted">{{ o.unpriced }} ohne Preis</div>{% endif %}</td>
+      <td class="num"><b>{{ o.total|euro }}</b><div class="small muted">Waren {{ o.subtotal|euro }} + Versand {{ o.shipping|euro }}</div></td>
+      <td><a class="btn sm {{ 'primary' if sv.chosen and o.supplier.id == sv.chosen.supplier.id }}" href="/einkauf?ansicht=ein-shop&shop={{ o.supplier.id }}">Auswählen</a></td>
+    </tr>
+    {% endfor %}
+  </table></div>
+  {% if sv.split %}<p class="small">Zum Vergleich – günstigste Aufteilung (max. 2 Shops): <b>{{ sv.split.suppliers|map(attribute='name')|join(' + ') }}</b>
+    = {{ sv.split.total|euro }} ({{ sv.split.covered }} von {{ sv.split.countable }} Artikeln, inkl. Versand).</p>{% endif %}
+  {% endif %}
+</div>
+
+{% if sv.chosen %}{% set o = sv.chosen %}
+<div class="card">
+  <div class="row spread"><h2 class="mt0 mb0">{{ o.supplier.name }}</h2>
+    <div class="row small"><span>Waren {{ o.subtotal|euro }}</span><span>Versand {{ o.shipping|euro }}</span><b>= {{ o.total|euro }}</b></div></div>
+  {% if me.can('purchasing', 2) %}
+  <form method="post" action="/einkauf/ein-shop/{{ o.supplier.id }}" style="margin:8px 0">
+    <button class="btn primary sm">Alle Positionen {{ o.supplier.name }} zuordnen{% if o.missing and sv.searchable %} und fehlende gleichwertig suchen{% endif %}</button>
+  </form>{% endif %}
+  {% if o.lines %}
+  <div class="table-wrap"><table>
+    <tr><th>Artikel</th><th>Bestellnr.</th><th class="num">Menge</th><th class="num">Einzel</th><th class="num">Summe</th></tr>
+    {% for ln in o.lines %}<tr><td><a href="/artikel/{{ ln.entry.item.id }}">{{ ln.name }}</a>{% if ln.part.equivalent %} <span class="badge warn">gleichwertig</span>{% endif %}</td>
+      <td class="mono small">{{ ln.part.sku }} <button type="button" class="btn sm ghost copybtn" data-copy="{{ ln.part.sku }}" aria-label="Bestellnummer kopieren">⧉</button></td>
+      <td class="num">{{ (ln.offer.order_qty if ln.offer else ln.entry.quantity)|qty }}</td>
+      <td class="num">{{ ln.offer.unit_price|price if ln.offer and ln.offer.priced else '–' }}</td><td class="num">{{ ln.offer.total|euro if ln.offer and ln.offer.priced else '–' }}</td></tr>{% endfor %}
+  </table></div>{% endif %}
+
+  {% if o.missing %}
+  <h3>Nicht bei {{ o.supplier.name }} hinterlegt ({{ o.missing|length }})</h3>
+  {% for e in o.missing %}{% set cand = sv.proposals.get(e.item_id) %}{% set alt = sv.alternatives.get(e.id) %}
+  <div class="missing-row">
+    <div class="row spread"><div><a href="/artikel/{{ e.item.id }}">{{ e.item.name }}</a> <span class="small muted">× {{ e.quantity|qty }}</span></div>
+      {% if me.can('purchasing', 2) %}<form method="post" action="/einkauf/{{ e.id }}/loeschen" class="inline"><button class="btn sm ghost" title="Diese Position weglassen">weglassen</button></form>{% endif %}</div>
+    {% if cand %}
+    <div class="small">Vorschlag bei {{ o.supplier.name }} <span class="badge warn">gleichwertig</span> – bitte prüfen:</div>
+    <div class="hitlist">{% for h in sv.proposal_hits[e.item_id] %}
+      <div class="hitrow"><div class="hitimg">{% if h.image|safe_url %}<img src="{{ h.image|safe_url }}" alt="" loading="lazy" referrerpolicy="no-referrer">{% endif %}</div>
+        <div class="hittext"><b>{{ h.name }}</b><div class="small"><span class="mono">{{ h.sku }}</span>{% if h.prices %} · {{ h.prices[0][1]|price }} {{ 'inkl. MwSt.' if h.vat_included else 'netto' }}{% endif %}{% if h.url|safe_url %} · <a href="{{ h.url|safe_url }}" target="_blank" rel="noopener noreferrer">im Shop ↗</a>{% endif %}</div></div>
+        <div>{% if me.can('items', 2) %}<form method="post" action="/entscheidungen/{{ cand.id }}/uebernehmen/{{ loop.index0 }}" class="inline"><button class="btn sm primary">Übernehmen</button></form>{% endif %}</div></div>
+    {% endfor %}</div>
+    {% else %}
+    <div class="small notavail">✗ nicht bei {{ o.supplier.name }} erhältlich{% if not sv.searchable %} <span class="muted">(Shop ist kein aktiver Info-Provider – keine automatische Ersatzsuche)</span>{% endif %}.
+      {% if alt %}Alternative: <b>{{ alt[0].supplier.name }}</b> <span class="mono">{{ alt[0].sku }}</span>{% if alt[1].priced %} für {{ alt[1].total|euro }}{% endif %}{% else %}Alternative: weglassen oder am Artikel eine Bezugsquelle eintragen.{% endif %}</div>
+    {% endif %}
+  </div>
+  {% endfor %}
+  {% endif %}
+
+  {% if o.lines %}
+  <h3>Bestellliste für {{ o.supplier.name }}</h3>
+  <p class="small muted">Nur vorbereitet – {{ APP_NAME }} bestellt und bezahlt nie selbst.{% if sv.export %} {{ sv.export[0].how }}{% if not sv.export[0].checked %} (Format bitte beim ersten Mal prüfen){% endif %}{% endif %}</p>
+  <div class="row wrap-btns">
+    {% if sv.export %}<a class="btn sm" href="/einkauf/lieferant/{{ o.supplier.id }}/bestellliste?format=shop&ansicht=ein-shop">⤓ {{ sv.export[0].label }}</a>
+    <button type="button" class="btn sm" data-copy data-copy-from="single-ex" data-copy-msg="Bestellliste kopiert">📋 Kopieren</button>
+    <textarea id="single-ex" class="hide">{{ sv.export[1] }}</textarea>{% endif %}
+    <a class="btn sm" href="/einkauf/lieferant/{{ o.supplier.id }}/bestellliste?format=einfach&ansicht=ein-shop">⤓ CSV (Bestellnr.;Menge;Bezeichnung)</a>
+    <button type="button" class="btn sm" data-copy data-copy-from="single-csv" data-copy-msg="CSV kopiert">📋 CSV kopieren</button>
+    <textarea id="single-csv" class="hide">{{ sv.simple }}</textarea>
+    {% if o.supplier.website|safe_url %}<a class="btn sm" href="{{ o.supplier.website|safe_url }}" target="_blank" rel="noopener noreferrer">Shop ↗</a>{% endif %}
+  </div>
+  {% endif %}
+</div>
+{% endif %}

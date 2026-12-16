@@ -96,7 +96,8 @@ main { max-width: 1400px; margin: 0 auto; padding: 18px 20px 28px; }
   .shell, html.nav-collapsed .shell { margin-left: 0; }
   .only-mobile { display: inline-flex !important; }
   .topbar-inner { padding: 7px 10px; }
-  main { padding: 12px 12px calc(84px + env(safe-area-inset-bottom)); }
+  /* v0.38.5: Platz für die untere Leiste – Höhe misst app.js (--tabbar-h, inkl. safe-area); ohne JS 84px + safe-area */
+  main { padding: 12px 12px calc(var(--tabbar-h, calc(84px + env(safe-area-inset-bottom))) + 16px); }
   .tabbar { display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; background: var(--surface); border-top: 1px solid var(--border);
             padding: 4px 6px calc(4px + env(safe-area-inset-bottom)); justify-content: space-around; }
   .tabbar a, .tabbar button { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 5px 0; font-size: .7rem; color: var(--muted);
@@ -106,7 +107,7 @@ main { max-width: 1400px; margin: 0 auto; padding: 18px 20px 28px; }
   .tabbar svg.i { width: 22px; height: 22px; }
   .tabbar .scan svg.i { width: 26px; height: 26px; background: var(--accent); color: var(--accent-text); border-radius: 50%; padding: 8px; box-sizing: content-box;
                         margin-top: -20px; box-shadow: 0 4px 12px rgba(0,0,0,.2); }
-  .toast { bottom: calc(84px + env(safe-area-inset-bottom)); }
+  .toast { bottom: calc(var(--tabbar-h, calc(84px + env(safe-area-inset-bottom))) + 8px); }
 }
 .row { display: flex; gap: var(--gap); flex-wrap: wrap; align-items: center; }
 .row.top { align-items: flex-start; }
@@ -257,7 +258,8 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 details.more > summary { cursor: pointer; color: var(--accent); margin: 6px 0; }
 .matrix select { min-height: 32px; padding: 2px 4px; font-size: .85rem; }
 @media (max-width: 600px) {
-  main { padding: 10px; }
+  /* v0.38.5: früher „padding: 10px“ – das überschrieb den unteren Abstand, die Leiste verdeckte den letzten Abschnitt („Aktionen“) */
+  main { padding: 10px 10px calc(var(--tabbar-h, calc(84px + env(safe-area-inset-bottom))) + 16px); }
   .hide-sm { display: none !important; }
 }
 [x-cloak] { display: none !important; }
@@ -728,3 +730,32 @@ tr.sel-row td:first-child .thumb { display: inline-flex; vertical-align: middle;
 .imgdlg-status.err { color: #ffb4b4; font-weight: 600; }
 .imgdlg .btn.ghost { color: #fff; }
 @media (max-width: 700px) { .imgdlg-stage { height: 56vh; } .cam-modal.imgdlg { padding: 4px; } }
+
+/* v0.38.5: Handy – kein waagerechtes Scrollen. Grid-/Flex-Kinder dürfen schmaler als ihr Inhalt werden, Felder nie breiter als die Karte,
+   Knopfreihen brechen um, lange Wörter/Nummern/Links brechen um. */
+.cols > *, .cols-2 > *, .itemhead > *, .fields > * { min-width: 0; }
+input, select, textarea { max-width: 100%; }
+.card { overflow-wrap: anywhere; min-width: 0; }
+.card table { overflow-wrap: normal; }
+.row > form, .row > div, .row > a, .row > button { max-width: 100%; }
+.btn { max-width: 100%; white-space: normal; text-align: center; }
+.wrap-btns { flex-wrap: wrap; gap: 6px; }
+.small a, dd { overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  .row form.row input[style*="width:170px"], .row form.row input[style*="width:150px"] { width: 100% !important; flex: 1 1 140px; }
+  .itemhead .actions .btn { flex: 1 1 auto; }
+}
+/* v0.38.5: Preis am Artikel, Bezugsquellen, Vorschläge, Ein-Shop-Ansicht */
+.pricebar { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; margin-top: 6px; }
+.pricebar form.inline { display: inline; }
+.sku-line .copybtn, .copybtn { min-height: 26px; padding: 0 6px; font-size: .8rem; }
+.hitlist { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+.hitrow { display: grid; grid-template-columns: 56px 1fr auto; gap: 10px; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+.hitrow > * { min-width: 0; }
+.hitimg { width: 56px; height: 56px; display: flex; align-items: center; justify-content: center; background: var(--surface-2); border-radius: 6px; overflow: hidden; }
+.hitimg img { max-width: 100%; max-height: 100%; object-fit: contain; }
+@media (max-width: 420px) { .hitrow { grid-template-columns: 44px 1fr; } .hitrow > :last-child { grid-column: 1 / -1; } .hitimg { width: 44px; height: 44px; } }
+.viewtabs { margin: 8px 0 12px; }
+.missing-row { border-top: 1px solid var(--border); padding: 8px 0; }
+.notavail { color: var(--warn); }
+table.shopcmp tr.sel-row { background: var(--accent-2); }

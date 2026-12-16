@@ -58,6 +58,19 @@ def startup_checks() -> None:
         seed(db)
 
 
+def ensure_supplier_presets_once() -> None:
+    """v0.38.5: einmalig – gelöschte Shops bleiben gelöscht; leere Versandfelder werden vorbelegt und „bitte prüfen“ markiert."""
+    from .security import get_setting, set_setting
+    from .services.purchasing import ensure_supplier_presets
+
+    with dbmod.session_scope() as db:
+        if get_setting(db, "suppliers.presets_v0385"):
+            return
+        n = ensure_supplier_presets(db)
+        set_setting(db, "suppliers.presets_v0385", True)
+        log.info("Lieferanten-Vorlagen: %d angelegt, Versandkosten vorbelegt (bitte prüfen).", n)
+
+
 async def _daily_backup_loop() -> None:
     from datetime import datetime, timedelta
 
@@ -204,6 +217,11 @@ async def lifespan(app: FastAPI):
         log.exception("Ruhemodus-Einstellung konnte nicht gelesen werden")
     from .services import printer3d
 
+    if app.state.background_jobs:  # v0.38.5: Lieferanten-Vorlagen (Webseite, Versand „bitte prüfen“) einmalig anlegen/ergänzen
+        try:
+            ensure_supplier_presets_once()
+        except Exception:  # noqa: BLE001
+            log.exception("Lieferanten-Vorlagen konnten nicht angelegt werden")
     tasks = ([asyncio.create_task(_daily_backup_loop()), asyncio.create_task(_idle_loop()), asyncio.create_task(_provider_loop()), asyncio.create_task(_clock_loop()),
               asyncio.create_task(printer3d.supervise())]
              if app.state.background_jobs else [])

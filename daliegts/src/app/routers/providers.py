@@ -34,7 +34,7 @@ def settings_page(request: Request, db: Session = Depends(get_db), ctx=Depends(r
     rows = []
     for key, cls in registry().items():
         c = conf.get(key, {})
-        rows.append({"key": key, "cls": cls, "enabled": bool(c.get("enabled")),
+        rows.append({"key": key, "cls": cls, "enabled": bool(c.get("enabled")), "tier": cls.TIERS.get(cls.kind, cls.kind),
                      "have": {f: bool(c.get(f)) for f, _ in cls.fields}, "configured": cls(c).configured()})
     from ..services import vision
 
@@ -44,7 +44,9 @@ def settings_page(request: Request, db: Session = Depends(get_db), ctx=Depends(r
     ds = {"todo": len(dsh.candidates(db, force=True)), "offline": bool(get_setting(db, "datasheets.offline", True)),
           "job": request.query_params.get("job", "")}
     imgs = {"todo": len(product_images.missing(db, force=True)), "job": request.query_params.get("bildjob", "")}
-    return render(request, "admin_providers.html", {"imgs": imgs, "ds": ds, "rows": rows, "opts": opts,
+    prices = {"todo": len(infosync.items_without_source(db)), "job": request.query_params.get("suchjob", "")}
+    shops = [(k, c.name) for k, c in registry().items() if c.kind != "link"]
+    return render(request, "admin_providers.html", {"imgs": imgs, "ds": ds, "rows": rows, "opts": opts, "prices": prices, "shops": shops,
                                                     "last_run": get_setting(db, "providers.last_run"),
                                                     "vision": {"enabled": vconf.get("enabled"), "provider": vconf["provider"],
                                                                "providers": vision.PROVIDERS,
@@ -74,6 +76,9 @@ async def settings_save(request: Request, db: Session = Depends(get_db), ctx=Dep
     opts["cross_check"] = bool(f.get("cross_check"))
     opts["auto_on_create"] = bool(f.get("auto_on_create"))
     opts["images"] = bool(f.get("images"))
+    pref = (f.get("preferred_shop") or "").strip()
+    opts["preferred_shop"] = pref if pref in registry() else ""
+    opts["price_basis"] = "brutto" if f.get("price_basis") == "brutto" else "netto"
     try:
         opts["budget"] = max(10, min(int(f.get("budget") or 150), 2000))
         opts["cross_check_days"] = max(1, min(int(f.get("cross_check_days") or 30), 365))
@@ -166,22 +171,58 @@ async def settings_test(key: str, request: Request, db: Session = Depends(get_db
     cls = registry().get(key)
     if cls is None:
         raise HTTPException(404, "Unbekannter Provider")
+    if cls.kind == "link":  # v0.38.5: Shop „nur Suchlink“ – kein Abruf, nur der erzeugte Link
+        flash(request, f"{cls.name}: nur Suchlink (kein Abruf) – {cls.reason} Beispiel: {cls.link(cls.test_query)}")
+        return redirect("/admin/info-provider")
     conf, _ = load_config(db)
     p = cls(conf.get(key, {}), infosync.new_client())
     if not p.configured():
         flash(request, f"{cls.name}: Zugangsdaten fehlen.", "err")
         return redirect("/admin/info-provider")
-    res = (await infosync.search_all([p], "NE555", 3))[key]
+    q = cls.test_query
+    res = (await infosync.search_all([p], q, 3))[key]
     await p.client.aclose()
-    if isinstance(res, str):
-        flash(request, res, "err")
-    elif not res:
-        flash(request, f"{cls.name}: verbunden, aber keine Treffer für „NE555“ – Parser prüfen.", "warn")
-    else:
-        h = res[0]
-        price = f", ab {h.prices[0][0]:g}: {h.prices[0][1]:g} {h.currency}" if h.prices else ", ohne Preis"
-        flash(request, f"{cls.name} funktioniert: {len(res)} Treffer, z. B. {h.sku} ({h.mpn or h.name}{price}).")
+    flash(request, test_message(cls, q, res), "err" if isinstance(res, str) else "ok" if res and res[0].prices else "warn")
     return redirect("/admin/info-provider")
+
+
+def test_message(cls, query: str, res) -> str:
+    """v0.38.5: „Testen“ zeigt den gefundenen Preis – oder klar, warum keiner gefunden wurde."""
+    if isinstance(res, str):
+        return res
+    if not res:
+        return f"{cls.name}: verbunden, aber keine Treffer für „{query}“ – Parser prüfen."
+    h = res[0]
+    head = f"{cls.name}: {len(res)} Treffer für „{query}“, z. B. {h.sku} ({h.mpn or h.name})"
+    if not h.prices:
+        return (f"{head} – ohne Preis: Auf der Shopseite wurde keine Preisangabe erkannt (weder maschinenlesbar noch in der Anzeige). "
+                f"Vermutlich hat {cls.name} die Seite umgebaut.")
+    def de(v: float) -> str:
+        return f"{v:.4g}".replace(".", ",")
+
+    vat = "inkl. MwSt." if h.vat_included else "netto"
+    tiers = "; ".join(f"ab {q:g}: {de(pr)}" for q, pr in h.prices[:4])
+    extra = f" · {h.availability}" if h.availability else ""
+    return f"{head}: {de(h.prices[0][1])} {h.currency} {vat} (Staffel {tiers}){extra}"
+
+
+# ------------------------------------------------------------------ v0.38.5: Preise für alle Artikel ohne Bezugsquelle
+@router.post("/admin/info-provider/ohne-bezugsquelle")
+async def search_missing(request: Request, db: Session = Depends(get_db), ctx=Depends(require("system", 2))):
+    ids = infosync.items_without_source(db)
+    if not ids:
+        flash(request, "Alle Artikel haben schon eine Bezugsquelle.")
+        return redirect("/admin/info-provider")
+    if not active_providers(db):
+        flash(request, "Kein Info-Provider aktiv – oben einschalten.", "warn")
+        return redirect("/admin/info-provider")
+    job = infosync.start_job(ids, cross=True, label="Artikel ohne Bezugsquelle", ask_if_vague=False)
+    return redirect(f"/admin/info-provider?suchjob={job}#preissuche")
+
+
+@router.post("/jobs/{job_id}/abbrechen")
+def job_cancel(job_id: str, ctx=Depends(require("items", 2))):
+    return {"ok": infosync.cancel_job(job_id)}
 
 
 # ------------------------------------------------------------------ Online-Suche am Artikel
@@ -237,11 +278,12 @@ async def online_apply(item_id: int, request: Request, db: Session = Depends(get
     f = await request.form()
     fill = {k for k in ("mpn", "manufacturer", "description", "datasheet", "image") if f.get(f"fill_{k}")}
     _, opts = load_config(db)
+    had_mpn = bool(item.mpn)
     n = 0
     for raw in f.getlist("hit"):
         h = _clean_hit(raw)
         if h is not None:
-            infosync.apply_hit(db, item, h, origin="manuell", fill=fill, rate=opts["usd_eur"])
+            infosync.apply_hit(db, item, h, origin="manuell", fill=fill | {"mpn"}, rate=opts["usd_eur"], basis=opts.get("price_basis") or "netto")
             if "image" in fill:  # ausdrücklich angehakt
                 await product_images.take(db, item, h, force=True)
             n += 1
@@ -254,6 +296,7 @@ async def online_apply(item_id: int, request: Request, db: Session = Depends(get
     audit.log(db, ctx.user_id, "update", "item", item.id, f"{n} Bezugsquelle(n) online übernommen")
     db.commit()
     flash(request, f"{n} Bezugsquelle(n) übernommen – Preise und Bestellnummern sind eingetragen.")
+    _compare_new_mpn(db, item, had_mpn, request)
     return redirect(f"/artikel/{item.id}#bezug")
 
 
@@ -266,10 +309,18 @@ async def refresh(item_id: int, request: Request, db: Session = Depends(get_db),
         if not provs:
             flash(request, "Kein Info-Provider aktiv – unter Verwaltung › Info-Provider einschalten.", "warn")
             return redirect(f"/artikel/{item.id}#bezug")
-        msgs = await infosync.refresh_item(db, item, provs, opts["usd_eur"])
-        res = await infosync.cross_check(db, item, provs, opts["usd_eur"])
+        basis = opts.get("price_basis") or "netto"
+        had_mpn = bool(item.mpn)
+        msgs = await infosync.refresh_item(db, item, provs, opts["usd_eur"], basis)
+        res = await infosync.cross_check(db, item, provs, opts["usd_eur"], basis=basis)
+        if item.mpn and not had_mpn and not res["mpn_found"]:  # Hersteller-Nr. kam aus dem Preisabruf -> gleich vergleichen
+            res2 = await infosync.cross_check(db, item, provs, opts["usd_eur"], basis=basis)
+            res["linked"] += res2["linked"]
+            res["asked"] += res2["asked"]
     db.commit()
     parts = [f"{sum(1 for m in msgs if 'aktualisiert' in m)} Preis(e) aktualisiert"]
+    if item.mpn and not had_mpn:
+        parts.append(f"Hersteller-Nr. {item.mpn} übernommen")
     if res["linked"]:
         parts.append("neu gefunden bei " + ", ".join(registry()[k].name for k in res["linked"]))
     if res["asked"]:
@@ -327,13 +378,32 @@ async def candidate_take(cid: int, idx: int, request: Request, db: Session = Dep
     if h is None:
         raise HTTPException(400, "Ungültiger Treffer")
     _, opts = load_config(db)
-    infosync.apply_hit(db, c.item, h, origin="manuell", fill={"mpn", "manufacturer", "datasheet"}, rate=opts["usd_eur"])
+    equiv = c.reason == "gleichwertig"
+    had_mpn = bool(c.item.mpn)
+    # v0.38.5: bestätigte Zuordnung merken (origin „bestaetigt“) – sie wird nachts per Bestellnummer aktualisiert.
+    # Gleichwertige Teile übernehmen NICHT deren Hersteller-Nr. in den Artikel.
+    infosync.apply_hit(db, c.item, h, origin="bestaetigt", fill={"manufacturer", "datasheet"} if equiv else {"mpn", "manufacturer", "datasheet"},
+                       rate=opts["usd_eur"], basis=opts.get("price_basis") or "netto", equivalent=equiv)
     await product_images.take(db, c.item, h)  # v0.38.3: Entscheidung bestätigt -> Bild, wenn eingeschaltet und noch keins da
     c.status = "done"
-    audit.log(db, ctx.user_id, "update", "item", c.item_id, f"Bezugsquelle {h.sku} bei {registry()[h.provider].name} bestätigt")
+    audit.log(db, ctx.user_id, "update", "item", c.item_id, f"Bezugsquelle {h.sku} bei {registry()[h.provider].name} bestätigt"
+              + (" (gleichwertig)" if equiv else ""))
     db.commit()
-    flash(request, f"„{c.item.name}“: {h.sku} übernommen.")
-    return redirect("/entscheidungen")
+    flash(request, f"„{c.item.name}“: {h.sku} übernommen" + (" (gleichwertig)." if equiv else "."))
+    _compare_new_mpn(db, c.item, had_mpn, request)
+    return back(request, "/entscheidungen")
+
+
+def _compare_new_mpn(db: Session, item: Item, had_mpn: bool, request: Request) -> None:
+    """v0.38.5: Hersteller-Nr. kam gerade aus einem Shop-Treffer -> sofort bei allen aktiven Shops vergleichen (Hintergrund)."""
+    _, opts = load_config(db)
+    if had_mpn or not item.mpn or not opts.get("cross_check", True) or not active_providers(db):
+        return
+    try:
+        infosync.start_job([item.id], cross=True, label=item.name)
+        flash(request, f"Hersteller-Nr. {item.mpn} übernommen – Vergleich bei allen aktiven Shops läuft im Hintergrund.")
+    except RuntimeError:  # keine laufende Ereignisschleife (z. B. in Tests)
+        pass
 
 
 @router.post("/entscheidungen/{cid}/verwerfen")
@@ -360,7 +430,7 @@ async def candidate_details(cid: int, request: Request, db: Session = Depends(ge
     _, opts = load_config(db)
     async with infosync.new_client() as client:
         provs = {p.key: p for p in active_providers(db, client)}
-        res = await infosync.cross_check(db, item, provs, opts["usd_eur"])
+        res = await infosync.cross_check(db, item, provs, opts["usd_eur"], basis=opts.get("price_basis") or "netto")
     db.commit()
     flash(request, f"„{item.name}“: Hersteller-Nr. gespeichert. " + (f"Eingetragen bei {', '.join(registry()[k].name for k in res['linked'])}. " if res["linked"] else "")
           + ("Weitere Rückfragen stehen in der Liste." if res["asked"] else ""))

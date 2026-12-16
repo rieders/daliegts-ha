@@ -10,7 +10,11 @@
     <a class="btn sm {{ 'primary' if opt }}" href="/einkauf?opt={{ 0 if opt else 1 }}" title="Artikel so auf Lieferanten verteilen, dass Preis + Versand am günstigsten sind">📦 Versand optimieren: {{ 'an' if opt else 'aus' }}</a>
   </div>
 </div>
-{% if opt and plan.optimized and plan.saving > 0 %}<div class="flash">Durch Bündeln bei weniger Lieferanten sparst du {{ (plan.saving)|euro }} Versand/Preis gegenüber „jeder Artikel beim billigsten“.</div>{% endif %}
+<div class="row viewtabs" role="tablist" aria-label="Ansicht">
+  <a class="btn sm {{ 'primary' if ansicht != 'ein-shop' }}" href="/einkauf" role="tab" aria-selected="{{ 'true' if ansicht != 'ein-shop' else 'false' }}">Nach Lieferant</a>
+  <a class="btn sm {{ 'primary' if ansicht == 'ein-shop' }}" href="/einkauf?ansicht=ein-shop" role="tab" aria-selected="{{ 'true' if ansicht == 'ein-shop' else 'false' }}">🏪 Alles bei einem Shop</a>
+</div>
+{% if opt and plan.optimized and plan.saving > 0 and ansicht != 'ein-shop' %}<div class="flash">Durch Bündeln bei weniger Lieferanten sparst du {{ (plan.saving)|euro }} Versand/Preis gegenüber „jeder Artikel beim billigsten“.</div>{% endif %}
 
 {% if questions %}<div class="note" style="margin-bottom:10px">❓ {{ questions }} Rückfrage(n) zu Online-Treffern (mehrdeutig oder fehlende Hersteller-Nr.) – <a href="/entscheidungen">jetzt entscheiden</a></div>{% endif %}
 {% if job %}
@@ -47,6 +51,7 @@
 </details>
 {% endif %}
 
+{% if ansicht == 'ein-shop' %}{% include "partials/shopping_single.html" %}{% else %}
 {% for g in plan.groups %}
 <div class="card" x-data="{copied:false}">
   <div class="row spread">
@@ -63,7 +68,7 @@
     {% for ln in g.lines %}{% set e = ln.entry %}
     <tr>
       <td>{% if e.item %}<a href="/artikel/{{ e.item.id }}">{{ e.item.name }}</a>{% else %}{{ e.text }}{% endif %}{% if e.order_id %} <a class="badge" href="/auftraege/{{ e.order_id }}" title="Fehlteil für einen Auftrag">📋 Auftrag</a>{% endif %}{% if e.note %}<div class="small muted">{{ e.note }}</div>{% endif %}</td>
-      <td class="mono small">{{ ln.part.sku }}</td>
+      <td class="mono small">{{ ln.part.sku }}{% if ln.part.sku %} <button type="button" class="btn sm ghost copybtn" data-copy="{{ ln.part.sku }}" title="Bestellnummer kopieren" aria-label="Bestellnummer kopieren">⧉</button>{% endif %}</td>
       {% if me.can('purchasing', 2) %}
       <td class="num"><form method="post" action="/einkauf/{{ e.id }}/aendern"><input name="quantity" value="{{ e.quantity|qty }}" inputmode="decimal" style="width:80px;min-height:32px" onchange="this.form.submit()"><input type="hidden" name="supplier_part_id" value="{{ e.supplier_part_id or 'auto' }}"></form>
         {% if ln.offer and ln.offer.order_qty != e.quantity %}<div class="small muted">bestellt {{ ln.offer.order_qty|qty }} (VPE)</div>{% endif %}</td>
@@ -83,9 +88,13 @@
   </table></div>
   <div class="row" style="margin-top:8px">
     <a class="btn sm" href="/einkauf/lieferant/{{ g.supplier.id }}.csv?opt={{ 1 if opt else 0 }}">⤓ CSV</a>
-    {% set qo = quick_order(g) %}{% if qo %}
-    <button class="btn sm" type="button" @click="navigator.clipboard.writeText($refs.qo.value).then(() => { copied = true; toast('Kopiert – im Shop in die Schnellbestellung einfügen') })">📋 Schnellbestellung kopieren</button>
-    <textarea x-ref="qo" class="hide">{{ qo }}</textarea>{% endif %}
+    {% set ex = shop_export(g) %}
+    {% if ex %}<a class="btn sm" href="/einkauf/lieferant/{{ g.supplier.id }}/bestellliste?format=shop&opt={{ 1 if opt else 0 }}" title="{{ ex[0].how }}">⤓ {{ ex[0].label }}</a>
+    <button class="btn sm" type="button" data-copy data-copy-from="ex-{{ g.supplier.id }}" data-copy-msg="Kopiert – {{ ex[0].how }}">📋 Bestellliste kopieren</button>
+    <textarea id="ex-{{ g.supplier.id }}" class="hide">{{ ex[1] }}</textarea>
+    {% else %}{% set qo = quick_order(g) %}{% if qo %}<button class="btn sm" type="button" data-copy data-copy-from="qo-{{ g.supplier.id }}" data-copy-msg="Kopiert – im Shop in die Schnellbestellung einfügen">📋 Schnellbestellung kopieren</button>
+    <textarea id="qo-{{ g.supplier.id }}" class="hide">{{ qo }}</textarea>{% endif %}{% endif %}
+    <a class="btn sm" href="/einkauf/lieferant/{{ g.supplier.id }}/bestellliste?format=einfach&opt={{ 1 if opt else 0 }}" title="Bestellnr.;Menge;Bezeichnung">⤓ CSV einfach</a>
     {% if g.supplier.website|safe_url %}<a class="btn sm" href="{{ g.supplier.website|safe_url }}" target="_blank" rel="noopener noreferrer">Shop ↗</a>{% endif %}
     {% if me.can('purchasing', 2) %}
     <form method="post" action="/einkauf/bestellt" class="row" style="margin-left:auto">
@@ -111,6 +120,8 @@
   </table></div>
 </div>
 {% endif %}
+
+{% endif %}{# Ende Ansicht „Nach Lieferant“ #}
 
 {% if not plan.groups and not plan.without_supplier %}<p class="muted">Die Einkaufsliste ist leer.</p>{% endif %}
 
