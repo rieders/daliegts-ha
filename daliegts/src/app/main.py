@@ -366,6 +366,11 @@ def create_app(background_jobs: bool = True) -> FastAPI:
     async def manifest():
         return FileResponse(BASE_DIR / "static" / "manifest.webmanifest", media_type="application/manifest+json")
 
+    @app.get("/ping", include_in_schema=False)
+    async def ping():
+        """v0.38.8: Lebenszeichen der Oberfläche (hält die Ingress-Sitzung von Home Assistant offen, solange die Seite sichtbar ist)."""
+        return Response(status_code=204, headers={"Cache-Control": "no-store"})
+
     @app.get("/healthz", include_in_schema=False)
     async def healthz():
         status, cur, head = schema.check_schema(settings.db_path)

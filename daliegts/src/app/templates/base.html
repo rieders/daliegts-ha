@@ -13,11 +13,31 @@
 <script src="/static/js/app.js?v={{ APP_VERSION }}" defer></script>
 <script src="/static/js/camera.js?v={{ APP_VERSION }}" defer></script>
 <script src="/static/js/image_dialog.js?v={{ APP_VERSION }}" defer></script>
+<script src="/static/js/session.js?v={{ APP_VERSION }}" defer></script>
+<script>
+/* v0.38.8: Beim neuen Öffnen auf der Startseite (z. B. HA hat die App neu geladen) zur zuletzt geöffneten Seite zurück –
+   vor dem Zeichnen, damit nichts flackert. Nicht nach „Schließen“/„Abmelden“ und nicht bei Klick auf „Start“ in der App. */
+(function () {
+  try {
+    var P = window.LW_PREFIX || "", path = location.pathname.slice(P.length) || "/";
+    var app = P || (window.matchMedia && matchMedia("(display-mode: standalone)").matches);  // HA-App oder installierte App
+    if (!app || path !== "/" || location.search) return;
+    var ref = document.referrer || "";
+    if (ref && ref.indexOf(location.origin + P + "/") === 0) return;  // innerhalb der App auf „Start“ gegangen
+    var last = JSON.parse(localStorage.getItem("lw-last-page") || "null");
+    if (!last || !last.path || last.path === "/" || last.path.charAt(0) !== "/" || last.path.charAt(1) === "/") return;
+    if (Date.now() - (last.t || 0) > 12 * 3600 * 1000) return;
+    sessionStorage.setItem("lw-restore-scroll", String(last.scroll || 0));
+    document.documentElement.style.visibility = "hidden";
+    location.replace(P + last.path);
+  } catch (_) { /* privater Modus o. Ä.: normale Startseite */ }
+})();
+</script>
 {% block head %}{% endblock %}
 {% if unplaced %}<script src="/static/js/scan.js?v={{ APP_VERSION }}" defer></script><script src="/static/js/unplaced.js?v={{ APP_VERSION }}" defer></script>{% endif %}
 <script src="/static/vendor/alpine-3.17.4.min.js" defer></script>
 </head>
-<body>
+<body data-remember="{{ '1' if me and (me.user or me.levels.get('items')) and request.method == 'GET' else '0' }}">
 <script>try { if (localStorage.getItem("lw-nav-collapsed") === "1") document.documentElement.classList.add("nav-collapsed"); } catch (_) {}</script>
 {% set path = request.url.path %}
 {% from "partials/icons.html" import icon %}
@@ -67,6 +87,7 @@
   <div class="side-foot">
     {{ navlink('/admin', 'settings', 'Verwaltung', path.startswith('/admin')) }}
     {% if me.user %}{{ navlink('/konto', 'user', me.name, path.startswith('/konto')) }}{% else %}{{ navlink('/login', 'user', 'Anmelden', false) }}{% endif %}
+    <a href="/" data-lw-close title="Schließen – beim nächsten Öffnen auf der Startseite beginnen">{{ icon('close') }}<span class="nl">Schließen</span></a>
     <div class="side-ver small muted nl">v{{ APP_VERSION }}</div>
   </div>
 </aside>

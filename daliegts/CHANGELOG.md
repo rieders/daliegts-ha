@@ -1,5 +1,27 @@
 # Changelog
 
+## v0.38.8 – 2026-12-16
+
+### In der Home-Assistant-App geöffnet bleiben (nicht mehr zur Startseite zurückspringen)
+- **Ursache:**
+  - Home Assistant gibt jeder geöffneten App eine Ingress-Sitzung, die ohne Lebenszeichen nach etwa 15 Minuten abläuft.
+  - Die HA-Oberfläche verlängert sie nur, solange ihr eigener Zeitgeber läuft. Im Hintergrund oder im Standby der Companion-App ist er angehalten, danach antworten Anfragen mit „401: Unauthorized“.
+  - Holt die Companion-App die Seite nach App-Wechsel oder Standby neu, öffnet HA die App wieder auf ihrer Startseite.
+  - DaLiegt’s selbst hat keinen Zeitgeber, der die Seite wechselt: Der Admin-Modus fällt nach 15 Minuten nur weg. Der Service-Worker ist unter HA nicht aktiv. Das eigene Anmelde-Cookie gilt 90 Tage.
+- **Letzte Seite merken:**
+  - Pfad und Scrollposition werden bei jedem Seitenwechsel gemerkt; Formular-Entwürfe gab es schon.
+  - Öffnet HA die App neu auf der Startseite und ist die letzte Seite jünger als 12 Stunden, geht es ohne Flackern direkt dorthin zurück, an dieselbe Stelle.
+  - „Start“ innerhalb der App bleibt „Start“. Gilt nur in der HA-App bzw. der installierten App, nicht im normalen Browser-Tab.
+- **„Schließen“ im Menü und „Abmelden“** vergessen die letzte Seite: Beim nächsten Öffnen beginnt die App auf der Startseite.
+- **Abgelaufene Ingress-Sitzung abfangen:**
+  - Ein 401 von Home Assistant endet nicht mehr auf der HA-Fehlerseite. DaLiegt’s holt über die HA-Seite eine neue Sitzung, so wie die HA-Oberfläche selbst.
+  - **Lesen (GET):** fetch und htmx werden still wiederholt. Bei Links nach langer Pause wird erst geprüft, dann geöffnet.
+  - **Speichern (POST):** nichts wird doppelt abgeschickt. Formulare werden nach langer Pause vorher geprüft. Kam trotzdem ein 401, erscheint „Verbindung erneuert – bitte noch einmal speichern“, und die Eingaben bleiben stehen.
+  - Geht es gar nicht anders, wird die HA-Seite neu geladen und dieselbe Seite wieder geöffnet.
+- **Lebenszeichen:**
+  - Alle 5 Minuten ein leichter Ping (`/ping`, 204), nur solange die Seite sichtbar ist; im Hintergrund pausiert er.
+  - Beim Zurückkommen, z. B. aus Kamera oder Galerie, wird die Sitzung still geprüft und erneuert, ohne Neuladen. Offene Dialoge, Bildauswahl und Eingaben bleiben erhalten.
+
 ## v0.38.7 – 2026-12-16
 
 ### Bestände ohne Lagerort einlagern (Ziehen, Antippen, Scannen)

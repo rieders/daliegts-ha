@@ -304,6 +304,7 @@ document.addEventListener("submit", async (ev) => {
     start = await api("/artikel/erkennen/start", new FormData(form));
   } catch (e) {
     if (e.status === 400 && e.data && e.data.error) { show("⚠️ " + e.data.error); if (btn) { btn.disabled = false; btn.textContent = label; } return; }
+    if (e.status === 401) { if (btn) { btn.disabled = false; btn.textContent = label; } if (busy) busy.classList.add("hide"); return; }  // v0.38.8: Meldung kam schon
     form.dataset.plain = "1"; form.submit(); return;  // Rückfallweg: klassisch abschicken
   }
   const t0 = Date.now();
