@@ -14,6 +14,7 @@
 <script src="/static/js/camera.js?v={{ APP_VERSION }}" defer></script>
 <script src="/static/js/image_dialog.js?v={{ APP_VERSION }}" defer></script>
 {% block head %}{% endblock %}
+{% if unplaced %}<script src="/static/js/scan.js?v={{ APP_VERSION }}" defer></script><script src="/static/js/unplaced.js?v={{ APP_VERSION }}" defer></script>{% endif %}
 <script src="/static/vendor/alpine-3.17.4.min.js" defer></script>
 </head>
 <body>
@@ -105,6 +106,7 @@
   <form method="post" action="/admin-mode" class="inline"><input type="hidden" name="on" value="0"><button class="btn sm warn">Beenden</button></form></div></div>
 {% endif %}
 <main>
+  {% if unplaced %}{% include "partials/unplaced_panel.html" %}{% endif %}
   {% for kind, msg in flashes %}<div class="flash {{ kind }}">{{ msg }}</div>{% endfor %}
   {% block content %}{% endblock %}
 </main>

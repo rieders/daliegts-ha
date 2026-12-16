@@ -25,6 +25,7 @@
     {% if me.can('labels') %}<a class="btn" href="/etiketten?art=location&ort={{ loc.id }}">🏷 Etiketten</a>{{ reprint('location', loc.id, '🖨 Etikett nachdrucken', cls='btn') }}{% endif %}
   </div>
 </div>
+{% if unplaced %}<div class="up-dropzone" data-drop-loc="{{ loc.id }}">⬇ Hier ablegen bzw. antippen: in „{{ loc.name }}“ einlagern</div>{% endif %}
 {% if loc.photo %}<img src="{{ loc.photo|img }}" alt="" style="max-width:100%;max-height:260px;border-radius:10px;margin:8px 0">{% endif %}
 
 {% if grid %}
@@ -33,7 +34,7 @@
   <div class="furniture" style="grid-template-columns: repeat({{ loc.grid_cols }}, minmax(64px, 1fr));">
     {% for c in grid.cells %}{% set lots = grid['items'].get(c.id, []) %}
     {% set comps = c.children|selectattr('type','equalto','abteil')|list %}
-    <div class="cell {{ 'empty' if not lots }} {{ 'low' if lots|selectattr('item.below_min')|list }}" :class="{sel: sel && sel.id=={{ c.id }}}"
+    <div class="cell {{ 'empty' if not lots }} {{ 'low' if lots|selectattr('item.below_min')|list }}" data-drop-loc="{{ c.id }}" :class="{sel: sel && sel.id=={{ c.id }}}"
          style="grid-row: {{ c.grid_row }} / span {{ c.grid_rowspan }}; grid-column: {{ c.grid_col }} / span {{ c.grid_colspan }};"
          @click='pick({{ {"id": c.id, "name": c.name, "code": c.code, "lights": c.lights|map(attribute="led_start")|list, "count": (c.lights[0].led_count if c.lights else 3), "ctrl": (c.lights[0].controller_id if c.lights else (controllers[0].id if controllers else None)), "items": lots|map(attribute="item.name")|unique|list}|tojson }})'>
       <div class="cn">{{ c.name }}</div>
@@ -65,7 +66,7 @@
   {% if kids and not grid %}
   <div class="card"><h2>Unterorte ({{ kids|length }})</h2>
     <div class="subloc">{% for c in kids %}
-      <a href="/orte/{{ c.id }}" class="subloc-item"><b>{{ c.name }}</b><span class="small muted">{{ LOCATION_TYPES.get(c.type, c.type) }}</span>
+      <a href="/orte/{{ c.id }}" class="subloc-item" data-drop-loc="{{ c.id }}"><b>{{ c.name }}</b><span class="small muted">{{ LOCATION_TYPES.get(c.type, c.type) }}</span>
         {% if subcounts.get(c.id) %}<span class="badge ok" title="Bestände inkl. Unterorte">{{ subcounts[c.id] }}</span>{% endif %}</a>{% endfor %}</div>
     {% if collapse %}<p class="small muted" style="margin:8px 0 0">Zahl = Bestände inklusive Unterorte. Ort öffnen, um seinen Inhalt zu sehen.</p>{% endif %}
   </div>{% endif %}

@@ -19,6 +19,7 @@ function wallEditor(cfg) {
       setInterval(() => { if (this.showLeds && (this.data.clocks || []).length) this.clockT = clockNow(this.data.tz); }, 1000);
       if (this.preset) this.$nextTick(() => this.applyHits(this.preset, true));
       window.addEventListener("lw:scan", (e) => { e.preventDefault(); this.onScan(e.detail.code); });
+      window.addEventListener("lw:stock-changed", () => this.load());  // v0.38.7: aus „Ohne Lagerort“ eingelagert
       window.addEventListener("resize", () => { if (!this.userZoom) this.fit(); this.$nextTick(() => this.updateSpot()); });
       this.$watch("cell", () => this.$nextTick(() => this.updateSpot()));
       this.$watch("scale", () => this.$nextTick(() => this.updateSpot()));

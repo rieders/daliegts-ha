@@ -78,7 +78,7 @@ async def settings_save(request: Request, db: Session = Depends(get_db), ctx=Dep
     opts["images"] = bool(f.get("images"))
     pref = (f.get("preferred_shop") or "").strip()
     opts["preferred_shop"] = pref if pref in registry() else ""
-    opts["price_basis"] = "brutto" if f.get("price_basis") == "brutto" else "netto"
+    opts["price_basis"] = "netto" if f.get("price_basis") == "netto" else "brutto"  # v0.38.7: Standard brutto (privat)
     try:
         opts["budget"] = max(10, min(int(f.get("budget") or 150), 2000))
         opts["cross_check_days"] = max(1, min(int(f.get("cross_check_days") or 30), 365))
@@ -106,7 +106,13 @@ async def settings_save(request: Request, db: Session = Depends(get_db), ctx=Dep
         if f.get(clear):
             vsec.pop(key, None)
     set_setting(db, "secret.vision", vsec)
+    from ..services import purchasing as pur
+
+    pur.remember_price_basis(db)  # alte Basis festhalten, dann umrechnen (v0.38.7)
     set_setting(db, "providers.options", opts)
+    db.flush()
+    if n_conv := pur.sync_price_basis(db):
+        flash(request, f"{n_conv} gespeicherte Shop-Preise auf {opts['price_basis']} umgerechnet.")
     audit.log(db, ctx.user_id, "update", "settings", None, "Info-Provider-Einstellungen geändert")
     db.commit()
     flash(request, "Gespeichert.")
@@ -283,7 +289,7 @@ async def online_apply(item_id: int, request: Request, db: Session = Depends(get
     for raw in f.getlist("hit"):
         h = _clean_hit(raw)
         if h is not None:
-            infosync.apply_hit(db, item, h, origin="manuell", fill=fill | {"mpn"}, rate=opts["usd_eur"], basis=opts.get("price_basis") or "netto")
+            infosync.apply_hit(db, item, h, origin="manuell", fill=fill | {"mpn"}, rate=opts["usd_eur"], basis=opts.get("price_basis") or "brutto")
             if "image" in fill:  # ausdrücklich angehakt
                 await product_images.take(db, item, h, force=True)
             n += 1
@@ -309,7 +315,7 @@ async def refresh(item_id: int, request: Request, db: Session = Depends(get_db),
         if not provs:
             flash(request, "Kein Info-Provider aktiv – unter Verwaltung › Info-Provider einschalten.", "warn")
             return redirect(f"/artikel/{item.id}#bezug")
-        basis = opts.get("price_basis") or "netto"
+        basis = opts.get("price_basis") or "brutto"
         had_mpn = bool(item.mpn)
         msgs = await infosync.refresh_item(db, item, provs, opts["usd_eur"], basis)
         res = await infosync.cross_check(db, item, provs, opts["usd_eur"], basis=basis)
@@ -383,7 +389,7 @@ async def candidate_take(cid: int, idx: int, request: Request, db: Session = Dep
     # v0.38.5: bestätigte Zuordnung merken (origin „bestaetigt“) – sie wird nachts per Bestellnummer aktualisiert.
     # Gleichwertige Teile übernehmen NICHT deren Hersteller-Nr. in den Artikel.
     infosync.apply_hit(db, c.item, h, origin="bestaetigt", fill={"manufacturer", "datasheet"} if equiv else {"mpn", "manufacturer", "datasheet"},
-                       rate=opts["usd_eur"], basis=opts.get("price_basis") or "netto", equivalent=equiv)
+                       rate=opts["usd_eur"], basis=opts.get("price_basis") or "brutto", equivalent=equiv)
     await product_images.take(db, c.item, h)  # v0.38.3: Entscheidung bestätigt -> Bild, wenn eingeschaltet und noch keins da
     c.status = "done"
     audit.log(db, ctx.user_id, "update", "item", c.item_id, f"Bezugsquelle {h.sku} bei {registry()[h.provider].name} bestätigt"
@@ -430,7 +436,7 @@ async def candidate_details(cid: int, request: Request, db: Session = Depends(ge
     _, opts = load_config(db)
     async with infosync.new_client() as client:
         provs = {p.key: p for p in active_providers(db, client)}
-        res = await infosync.cross_check(db, item, provs, opts["usd_eur"], basis=opts.get("price_basis") or "netto")
+        res = await infosync.cross_check(db, item, provs, opts["usd_eur"], basis=opts.get("price_basis") or "brutto")
     db.commit()
     flash(request, f"„{item.name}“: Hersteller-Nr. gespeichert. " + (f"Eingetragen bei {', '.join(registry()[k].name for k in res['linked'])}. " if res["linked"] else "")
           + ("Weitere Rückfragen stehen in der Liste." if res["asked"] else ""))

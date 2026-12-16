@@ -36,6 +36,10 @@ def undo(db: Session, entry: AuditLog, user_id: int | None) -> bool:
     """Macht einfache Feldänderungen rückgängig."""
     from .. import models
 
+    if entry.action == "place":  # v0.38.7: Einlagern aus „Ohne Lagerort“
+        from .placement import undo as undo_place
+
+        return undo_place(db, entry, user_id)
     if entry.undone or entry.action != "update" or entry.entity not in UNDOABLE or not entry.diff:
         return False
     model = getattr(models, UNDOABLE[entry.entity])

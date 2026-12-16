@@ -31,6 +31,12 @@ def _counts(db: Session) -> dict[int, int]:
     return dict(db.execute(select(StockLot.location_id, func.count()).group_by(StockLot.location_id)).all())
 
 
+def _unplaced(db: Session, ctx):
+    from .placement import panel
+
+    return panel(db, ctx)
+
+
 @router.get("/orte")
 def tree(request: Request, db: Session = Depends(get_db), ctx=Depends(require("locations", 1))):
     tc = locsvc.TreeCache(db)
@@ -41,7 +47,7 @@ def tree(request: Request, db: Session = Depends(get_db), ctx=Depends(require("l
             sub[a] = sub.get(a, 0) + n
     tpls = list(db.scalars(select(StorageTemplate).order_by(StorageTemplate.name)))
     return render(request, "locations.html", {"tc": tc, "counts": counts, "sub": sub, "rooms": walls.rooms(db), "templates": tpls,
-                                              "tpl_data": [_tpl_preview(t) for t in tpls]})
+                                              "tpl_data": [_tpl_preview(t) for t in tpls], "unplaced": _unplaced(db, ctx)})
 
 
 def _tpl_preview(t: StorageTemplate) -> dict:
@@ -127,7 +133,7 @@ def detail(loc_id: int, request: Request, ansicht: str = "", db: Session = Depen
     controllers = list(db.scalars(select(WledController).order_by(WledController.name)))
     return render(request, "location_detail.html", {
         "loc": loc, "tc": tc, "path_ids": tc.ancestors(loc.id), "lots_here": lots_here, "lots_below": lots_below, "grid": grid,
-        "targets": targets, "controllers": controllers, "counts": (counts := _counts(db)),
+        "targets": targets, "controllers": controllers, "counts": (counts := _counts(db)), "unplaced": _unplaced(db, ctx),
         "subcounts": {c.id: sum(counts.get(i, 0) for i in [c.id, *tc.descendants(c.id)]) for c in loc.children},
         "templates": list(db.scalars(select(StorageTemplate).order_by(StorageTemplate.name))),
         "names": _name_plans(db, loc) if grid else None,

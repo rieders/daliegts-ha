@@ -24,7 +24,7 @@
   <div class="card">
     <h2>Parameter</h2>
     <datalist id="ptpl">{% for t in param_templates %}<option value="{{ t.name }}">{{ t.unit }}</option>{% endfor %}</datalist>
-    <table><thead><tr><th>Name</th><th>Wert</th><th>Einheit</th><th></th></tr></thead>
+    <table class="param-edit"><thead><tr><th>Name</th><th>Wert</th><th>Einheit</th><th></th></tr></thead>
       <tbody id="param-rows">
       {% for p in (item.parameters if item else []) %}<tr><td><input name="pname" value="{{ p.name }}" list="ptpl"></td><td><input name="pvalue" value="{{ p.value_text }}"></td><td><input name="punit" value="{{ p.unit }}" style="width:80px"></td><td><button type="button" class="btn sm ghost" onclick="this.closest('tr').remove()">✕</button></td></tr>{% endfor %}
       </tbody></table>

@@ -58,6 +58,15 @@ def startup_checks() -> None:
         seed(db)
 
 
+def sync_price_basis_on_start() -> None:
+    """v0.38.7: Standard ist jetzt brutto – bisher netto gespeicherte Shop-Preise einmalig umrechnen (danach nur bei Änderung)."""
+    from .services.purchasing import sync_price_basis
+
+    with dbmod.session_scope() as db:
+        if n := sync_price_basis(db):
+            log.info("Preisbasis: %d gespeicherte Shop-Preise umgerechnet.", n)
+
+
 def ensure_supplier_presets_once() -> None:
     """v0.38.5: einmalig – gelöschte Shops bleiben gelöscht; leere Versandfelder werden vorbelegt und „bitte prüfen“ markiert."""
     from .security import get_setting, set_setting
@@ -222,6 +231,10 @@ async def lifespan(app: FastAPI):
             ensure_supplier_presets_once()
         except Exception:  # noqa: BLE001
             log.exception("Lieferanten-Vorlagen konnten nicht angelegt werden")
+        try:
+            sync_price_basis_on_start()
+        except Exception:  # noqa: BLE001
+            log.exception("Preisbasis konnte nicht abgeglichen werden")
     tasks = ([asyncio.create_task(_daily_backup_loop()), asyncio.create_task(_idle_loop()), asyncio.create_task(_provider_loop()), asyncio.create_task(_clock_loop()),
               asyncio.create_task(printer3d.supervise())]
              if app.state.background_jobs else [])
@@ -366,10 +379,10 @@ def create_app(background_jobs: bool = True) -> FastAPI:
         return JSONResponse({"ok": ok, "schema": cur, "head": head, "status": status, "version": APP_VERSION, "counts": counts},
                             status_code=200 if ok else 503)
 
-    from .routers import admin, api, auth, collection, collection_api, items, labels, locations, orders, pages, printers3d, projects, providers, purchasing, recognize, scan, spotcheck, stats, walls, wled
+    from .routers import admin, api, auth, collection, collection_api, items, labels, locations, orders, pages, placement, printers3d, projects, providers, purchasing, recognize, scan, spotcheck, stats, walls, wled
 
     for r in (auth.router, pages.router, stats.router, spotcheck.router, orders.router, projects.router, recognize.router, items.router, purchasing.router, providers.router, locations.router, walls.router, scan.router, labels.router, printers3d.router,
-              collection.router, collection_api.router, wled.router, admin.router, api.router):
+              collection.router, collection_api.router, wled.router, admin.router, placement.router, api.router):
         app.include_router(r)
     return app
 

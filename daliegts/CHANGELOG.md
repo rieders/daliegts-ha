@@ -1,5 +1,46 @@
 # Changelog
 
+## v0.38.7 – 2026-12-16
+
+### Bestände ohne Lagerort einlagern (Ziehen, Antippen, Scannen)
+- **Leiste „Ohne Lagerort“** in Lageransicht/Wand, Lagerorte-Baum und Fachansicht:
+  - Alle Bestände ohne Ort (z. B. aus dem InvenTree-Import) mit Bild, Name, Menge und Suche/Filter.
+  - Am PC rechts eingeblendet, am Handy als Leiste von unten.
+- **Am PC ziehen:** Eintrag auf ein Fach der Wand, einen Ort im Baum, ein Fach der Rasteransicht oder die Ablagefläche der Fachansicht ziehen.
+  - Das Ziel hebt sich beim Darüberziehen hervor; die Fach-LED leuchtet kurz auf (falls vorhanden und erlaubt).
+  - Die Wand zeigt danach sofort den neuen Inhalt.
+- **Am Handy antippen:** Einträge antippen → „Ziel wählen“ → Fach in der Wand bzw. Ort im Baum antippen (der Pfeil klappt weiter auf) oder Fach-Etikett per Kamera/Handscanner scannen.
+- **Unterabteile** (z. B. „Fach7.3“): Hat das Fach Abteile, fragt DaLiegt's, welches gemeint ist.
+- **Menge:** Standard ist der ganze Bestand. Mit Umschalt-Taste beim Ablegen bzw. Option „Teilmenge“ wird die Menge abgefragt, der Rest bleibt ohne Ort.
+- **Mehrfachauswahl:** mehrere Einträge markieren (oder „alle“) und gemeinsam in ein Fach legen.
+- **Buchung:** Normale Umbuchung mit Historie und Notiz „eingelagert“. Liegt der Artikel dort schon, wird der Bestand zusammengeführt.
+- **Rückgängig:** aus der Meldung („Rückgängig“) oder im Audit-Log. Wurde der Bestand inzwischen weiter gebucht, lehnt DaLiegt's ab statt falsch zurückzubuchen.
+- **Rechte:** nur wer buchen darf (Bestand ≥ bearbeiten). Gäste sehen die Leiste nicht. Fremde Zuweisungen nimmt nur zurück, wer Audit-Rechte hat.
+
+### Preise brutto als Standard (private Nutzung)
+- Die Einstellung „Preise speichern als“ (Info-Provider) steht jetzt standardmäßig auf **brutto inkl. 19 % MwSt.**
+- **Vorhandene Shop-Preise:** Mit v0.38.5/6 standardmäßig netto gespeicherte Preise werden beim ersten Start einmal umgerechnet (× 1,19). Wer schon ausdrücklich brutto eingestellt hatte, bekommt keine doppelte Umrechnung.
+- **Umschalten:** Beim Wechsel in den Info-Provider-Einstellungen rechnet DaLiegt's alle gespeicherten Shop-Preise um und meldet die Anzahl.
+- Lagerwert und Einkaufspreis-Vorschlag folgen automatisch. Neue Shop-Preise ohne ausdrückliche Angabe (z. B. „Bauteil erkennen“) nehmen immer die Einstellung.
+
+### Nachbesserungen
+- **Parametertabellen am Handy:**
+  - Im Erkennungs-Vorschlag und im Artikelformular stehen Name, Wert und Einheit untereinander statt abgeschnitten nebeneinander.
+  - In der Artikelansicht brechen lange Namen und Werte (z. B. „Spulenspannung“) um.
+
+### Technik
+- Neue Dateien: `app/services/placement.py`, `app/routers/placement.py`, `static/js/unplaced.js`.
+- Neue Routen:
+  - `GET /api/v1/ohne-lagerort`
+  - `GET /api/v1/ohne-lagerort/ziel`
+  - `POST /api/v1/ohne-lagerort/einlagern`
+  - `POST /api/v1/ohne-lagerort/rueckgaengig/{id}`
+- Audit-Aktion „place“; Einstellung `prices.stored_basis` merkt, in welcher Basis die Shop-Preise gespeichert sind.
+- Tests:
+  - `tests/test_v0387.py`
+  - `tests/test_v0387_browser.py`: PC Ziehen auf Wandfach, Handy 390×844 Antippen → Ziel wählen, Teilmenge, Baum, Parametertabelle bei 360 px.
+  - Ältere Tests, die Rohpreise netto prüfen, setzen netto jetzt ausdrücklich.
+
 ## v0.38.6 – 2026-12-16
 
 ### Bauteil erkennen: Zeitüberschreitung („KI nicht erreichbar (ReadTimeout)“)

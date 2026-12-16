@@ -103,7 +103,7 @@
     </div>
     <label>Beschreibung</label><textarea name="description" rows="2">{{ sug.beschreibung }}</textarea>
     <h3>Parameter {% if 'wert' in sug.unsure %}<span class="badge warn">Wert unsicher</span>{% endif %}</h3>
-    <table><tbody id="param-rows">
+    <table class="param-edit"><tbody id="param-rows">
       {% for p in sug.parameter %}<tr><td><input name="param_name" value="{{ p.name }}" list="ptpl"></td><td><input name="param_value" value="{{ p.wert }}"></td><td><input name="param_unit" value="{{ p.einheit or '' }}" style="width:80px"></td><td><button type="button" class="btn sm ghost" onclick="this.closest('tr').remove()">✕</button></td></tr>{% endfor %}
     </tbody></table>
     <datalist id="ptpl">{% for n in params %}<option value="{{ n }}">{% endfor %}</datalist>

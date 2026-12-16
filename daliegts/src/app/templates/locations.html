@@ -144,14 +144,14 @@ body.tpl-dragging .tree summary.node,body.tpl-dragging .tree div.node{outline:1p
 {% for cid in tc.children.get(parent, []) %}{% set n = tc.nodes[cid] %}{% set kids = tc.children.get(cid, []) %}
   <li id="ort-{{ cid }}" data-move-url="/orte/{{ cid }}/verschieben" data-id="{{ cid }}" data-name="{{ n.name }}" data-type="{{ n.type }}"
       data-kids="{{ tc.descendants(cid)|length }}" data-lots="{{ sub.get(cid, 0) }}">
-    {% if kids %}<details {{ 'open' if depth < 1 }}><summary class="node">
+    {% if kids %}<details {{ 'open' if depth < 1 }}><summary class="node" data-drop-loc="{{ cid }}">
       {% if can2 %}<span class="handle" title="Ziehen zum Verschieben">⠿</span>{% endif %}<span class="caret">▸</span>
       <a href="/orte/{{ cid }}" {% if can2 %}data-rename-url="/orte/{{ cid }}/umbenennen"{% endif %}>{{ n.name }}</a>
       <span class="badge">{{ LOCATION_TYPES.get(n.type, n.type) }}</span><span class="muted small" title="Unterorte">{{ kids|length }}</span>
       {% if sub.get(cid) %}<span class="badge ok" title="Bestände inkl. Unterorte">{{ sub[cid] }}</span>{% endif %}
       {{ actions(cid) }}
     </summary>{{ branch(cid, depth + 1) }}</details>
-    {% else %}<div class="node">
+    {% else %}<div class="node" data-drop-loc="{{ cid }}">
       {% if can2 %}<span class="handle" title="Ziehen zum Verschieben">⠿</span>{% endif %}<span class="caret"></span>
       <a href="/orte/{{ cid }}" {% if can2 %}data-rename-url="/orte/{{ cid }}/umbenennen"{% endif %}>{{ n.name }}</a>
       <span class="badge">{{ LOCATION_TYPES.get(n.type, n.type) }}</span>{% if counts.get(cid) %}<span class="badge ok">{{ counts[cid] }}</span>{% endif %}

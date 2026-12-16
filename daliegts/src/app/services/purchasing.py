@@ -761,3 +761,49 @@ def simple_csv(lines: list[Line]) -> str:
     for r in _order_rows(lines):
         w.writerow([r["sku"], r["qty"].replace(".", ","), r["name"]])
     return buf.getvalue()
+
+
+# ------------------------------------------------------------------ v0.38.7: Preisbasis netto/brutto
+STORED_BASIS_KEY = "prices.stored_basis"
+
+
+def stored_price_basis(db: Session) -> str:
+    """In welcher Basis die Shop-Preise (Preisstaffeln der Bezugsquellen) gerade gespeichert sind.
+    Ohne Vermerk: die ausdrücklich gespeicherte Einstellung (v0.38.5/6), sonst der damalige Standard netto."""
+    from ..security import get_setting
+
+    v = get_setting(db, STORED_BASIS_KEY)
+    if v in ("netto", "brutto"):
+        return v
+    raw = get_setting(db, "providers.options", {}) or {}
+    return raw.get("price_basis") if raw.get("price_basis") in ("netto", "brutto") else "netto"
+
+
+def remember_price_basis(db: Session) -> str:
+    """Vermerk anlegen, bevor sich die Einstellung ändert (damit die alte Basis bekannt bleibt)."""
+    from ..security import get_setting, set_setting
+
+    have = stored_price_basis(db)
+    if get_setting(db, STORED_BASIS_KEY) != have:
+        set_setting(db, STORED_BASIS_KEY, have)
+        db.flush()
+    return have
+
+
+def sync_price_basis(db: Session) -> int:
+    """Gespeicherte Shop-Preise auf die eingestellte Basis umrechnen (× bzw. ÷ 1,19). Liefert die Zahl umgerechneter Preise."""
+    from ..security import set_setting
+    from .providers import VAT, load_config
+
+    have = remember_price_basis(db)
+    want = load_config(db)[1].get("price_basis") or "brutto"
+    if want == have:
+        return 0
+    factor = (1 + VAT) if want == "brutto" else 1 / (1 + VAT)
+    n = 0
+    for pi in db.scalars(select(PriceInfo).where(PriceInfo.supplier_part_id.is_not(None))):
+        pi.unit_price = round(pi.unit_price * factor, 5)
+        n += 1
+    set_setting(db, STORED_BASIS_KEY, want)
+    db.flush()
+    return n

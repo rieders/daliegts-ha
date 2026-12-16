@@ -133,7 +133,7 @@ def _convert(hit: Hit, rate: float, basis: str = "netto") -> tuple[list[tuple[fl
 
 
 def apply_hit(db: Session, item: Item, hit: Hit, origin: str = "manuell", fill: set[str] | None = None, rate: float = 0.9,
-              basis: str = "netto", equivalent: bool = False) -> SupplierPart:
+              basis: str | None = None, equivalent: bool = False) -> SupplierPart:
     """Legt die Bezugsquelle an bzw. aktualisiert sie und füllt auf Wunsch leere Artikelfelder.
     v0.38.5: gleiche Shop-Bestellnummer = dieselbe Bezugsquelle (keine Dublette); Hersteller-Nr., Lieferstatus, VPE, Stand werden gespeichert."""
     cls = registry().get(hit.provider)
@@ -169,8 +169,15 @@ def apply_hit(db: Session, item: Item, hit: Hit, origin: str = "manuell", fill: 
     return sp
 
 
-def update_part(db: Session, sp: SupplierPart, hit: Hit, rate: float = 0.9, basis: str = "netto") -> None:
-    prices, note = _convert(hit, rate, basis)
+def price_basis(db: Session, basis: str | None = None) -> str:
+    """v0.38.7: ausdrücklich übergebene Basis, sonst die Einstellung (Standard brutto)."""
+    if basis in ("netto", "brutto"):
+        return basis
+    return load_config(db)[1].get("price_basis") or "brutto"
+
+
+def update_part(db: Session, sp: SupplierPart, hit: Hit, rate: float = 0.9, basis: str | None = None) -> None:
+    prices, note = _convert(hit, rate, price_basis(db, basis))
     if prices:
         pur.set_prices(db, sp, prices, source="online")
     elif not hit.prices:
@@ -210,7 +217,7 @@ def open_candidate_count(db: Session) -> int:
 
 
 # ------------------------------------------------------------------ Aktualisieren & Vergleichen
-async def refresh_item(db: Session, item: Item, providers: dict[str, Provider], rate: float = 0.9, basis: str = "netto") -> list[str]:
+async def refresh_item(db: Session, item: Item, providers: dict[str, Provider], rate: float = 0.9, basis: str | None = None) -> list[str]:
     """Preise/Lagerbestand aller verknüpften Bezugsquellen mit Online-Anbindung neu holen.
     v0.38.5: gespeicherte Shop-Bestellnummer/Link hat Vorrang – direkter Abruf (Provider.get), keine Suche nach Name oder Hersteller-Nr."""
     msgs = []
@@ -261,7 +268,7 @@ async def _link_exact(db: Session, item: Item, hits: list[Hit], key: str, need: 
 
 
 async def cross_check(db: Session, item: Item, providers: dict[str, Provider], rate: float = 0.9, ask_if_vague: bool = True,
-                      basis: str = "netto") -> dict:
+                      basis: str | None = None) -> dict:
     """Bei Shops, die den Artikel noch nicht führen, suchen.
     1. Name ist eine Reichelt-Artikelnummer (z. B. „1/4W 12K“): direkt per Nummer abrufen; exakt gleiche Nummer = sicher. Die Hersteller-Nr.
        des Treffers wird gespeichert und sofort bei allen übrigen Shops verwendet (v0.38.5).
@@ -330,7 +337,7 @@ async def cross_check(db: Session, item: Item, providers: dict[str, Provider], r
     return result
 
 
-async def find_at_shop(db: Session, item: Item, provider: Provider, rate: float = 0.9, basis: str = "netto") -> dict:
+async def find_at_shop(db: Session, item: Item, provider: Provider, rate: float = 0.9, basis: str | None = None) -> dict:
     """v0.38.5 „Alles bei einem Shop“: gleichwertiges Teil genau bei diesem Shop suchen (Hersteller-Nr., sonst Parameter).
     Ergebnis: {"linked": bool, "asked": bool, "error": str}. Ohne exakte Nummer immer nur als Vorschlag „gleichwertig“."""
     out = {"linked": False, "asked": False, "error": ""}
@@ -411,7 +418,7 @@ async def _run_job(job_id: str, item_ids: list[int], cross: bool) -> None:
                 st["messages"].append("Kein Info-Provider aktiv – unter Verwaltung › Info-Provider einschalten.")
                 return
             delay = max((p.delay for p in provs.values() if p.kind == "webshop"), default=0.5)
-            basis = opts.get("price_basis") or "netto"
+            basis = opts.get("price_basis") or "brutto"
             for iid in item_ids:
                 if st.get("cancel"):  # v0.38.5: abbrechbar
                     st["cancelled"] = True
@@ -469,7 +476,7 @@ async def _run_shop_job(job_id: str, item_ids: list[int], provider_key: str) -> 
                 with dbmod.session_scope() as db:
                     item = db.get(Item, iid)
                     if item is not None:
-                        r = await find_at_shop(db, item, prov, opts["usd_eur"], opts.get("price_basis") or "netto")
+                        r = await find_at_shop(db, item, prov, opts["usd_eur"], opts.get("price_basis") or "brutto")
                         st["linked"] += int(r["linked"])
                         st["asked"] += int(r["asked"])
                         if r["error"]:
@@ -514,7 +521,7 @@ async def nightly(budget: int | None = None) -> dict:
         ids = ids[:budget]
         cross_ids = {i.id for i in db.scalars(select(Item).where(Item.id.in_(ids),
                                                                   (Item.online_checked_at.is_(None)) | (Item.online_checked_at < cutoff)))}
-        basis = opts.get("price_basis") or "netto"
+        basis = opts.get("price_basis") or "brutto"
     async with new_client() as client:
         with dbmod.session_scope() as db:
             provs = {p.key: p for p in active_providers(db, client)}

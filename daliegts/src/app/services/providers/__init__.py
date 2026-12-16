@@ -195,7 +195,7 @@ DEFAULT_CONFIG = {"reichelt": {"enabled": False}, "pollin": {"enabled": False}, 
                   "mouser": {"enabled": False}, "digikey": {"enabled": False}, "tme": {"enabled": False}}
 # v0.38.5: bevorzugter Shop (Einkaufsliste „Ein Shop“ vorausgewählt, nachts zuerst gesucht); Preise einheitlich brutto oder netto speichern
 DEFAULT_OPTIONS = {"nightly": False, "budget": 150, "cross_check": True, "cross_check_days": 30, "usd_eur": 0.9, "auto_on_create": True,
-                   "images": True, "preferred_shop": "reichelt", "price_basis": "netto"}
+                   "images": True, "preferred_shop": "reichelt", "price_basis": "brutto"}
 
 
 def load_config(db) -> tuple[dict, dict]:

@@ -113,8 +113,8 @@
           {% for k, n in shops %}<option value="{{ k }}" {{ 'selected' if opts.get('preferred_shop') == k }}>{{ n }}</option>{% endfor %}</select></div>
       <div><label>Preise speichern als</label>
         <select name="price_basis" {{ 'disabled' if not can_edit }}>
-          <option value="netto" {{ 'selected' if opts.get('price_basis', 'netto') != 'brutto' }}>netto (wie Mouser, DigiKey, TME, Farnell)</option>
-          <option value="brutto" {{ 'selected' if opts.get('price_basis') == 'brutto' }}>brutto inkl. 19 % MwSt. (wie Reichelt, Pollin)</option></select>
+          <option value="netto" {{ 'selected' if opts.get('price_basis') == 'netto' }}>netto (wie Mouser, DigiKey, TME, Farnell)</option>
+          <option value="brutto" {{ 'selected' if opts.get('price_basis', 'brutto') != 'netto' }}>brutto inkl. 19 % MwSt. (wie Reichelt, Pollin)</option></select>
         <div class="small muted">Shops mit Bruttopreisen werden umgerechnet, damit alle Preise vergleichbar sind.</div></div>
       <div><label>Artikel pro Nacht (Einkaufsliste und Mindestbestand zuerst)</label><input type="number" name="budget" value="{{ opts.budget }}" min="10" max="2000" {{ 'disabled' if not can_edit }}></div>
       <div><label>Andere Shops erneut vergleichen nach (Tagen)</label><input type="number" name="cross_check_days" value="{{ opts.cross_check_days }}" min="1" max="365" {{ 'disabled' if not can_edit }}></div>

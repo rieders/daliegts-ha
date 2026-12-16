@@ -1,0 +1,79 @@
+{# v0.38.7: Seitenleiste „Ohne Lagerort“ – nur für Benutzer mit Buchungsrecht (unplaced ist sonst None) #}
+<div id="unplaced" x-data='unplacedPanel({{ unplaced|tojson }})' x-init="init()" :class="{open: open, picking: picking}">
+  <button type="button" class="btn unplaced-toggle" x-show="lots.length || open" @click="open = !open" :aria-expanded="open">
+    📦 Ohne Lagerort <span class="badge warn" x-text="lots.length"></span> <span class="small" x-text="open ? 'ausblenden' : 'einlagern'"></span></button>
+
+  <aside class="unplaced-panel" x-show="open" x-cloak aria-label="Bestände ohne Lagerort">
+    <div class="row spread"><b>Ohne Lagerort (<span x-text="lots.length"></span>)</b>
+      <button type="button" class="btn sm ghost" @click="open = false" aria-label="Schließen">✕</button></div>
+    <input type="search" x-model="q" placeholder="Suchen / filtern …" aria-label="Filtern">
+    <div class="row small up-opts">
+      <label class="inline"><input type="checkbox" :checked="allShown()" @change="toggleAll()"> alle</label>
+      <label class="inline" title="Menge beim Einlagern abfragen (beim Ziehen: Umschalt-Taste)"><input type="checkbox" x-model="partial"> Teilmenge</label>
+    </div>
+    <div class="up-list">
+      <template x-for="l in filtered()" :key="l.lot">
+        <div class="up-item" :class="{sel: sel[l.lot]}" draggable="true" @dragstart="dragStart($event, l)" @click="toggleSel(l)" :title="l.name">
+          <input type="checkbox" :checked="sel[l.lot]" tabindex="-1" aria-hidden="true">
+          <img x-show="l.image" :src="l.image ? lwUrl(l.image) : ''" alt="" loading="lazy">
+          <div class="up-txt"><div class="up-name" x-text="l.name"></div><div class="small muted" x-text="l.sub"></div></div>
+          <b class="up-amt" x-text="l.amount"></b>
+        </div>
+      </template>
+      <p class="small muted" x-show="!filtered().length" x-text="lots.length ? 'Kein Treffer.' : 'Alles hat einen Lagerort. 🎉'"></p>
+    </div>
+    <div class="up-foot">
+      <button type="button" class="btn primary" :disabled="!nSel || busy" @click="startPick()" x-text="nSel ? 'Ziel wählen (' + nSel + ')' : 'Ziel wählen'"></button>
+      <p class="small muted mt0">Am PC: auf ein Fach ziehen (Umschalt = Teilmenge, markierte werden gemeinsam gezogen). Am Handy: antippen → „Ziel wählen“.</p>
+    </div>
+  </aside>
+
+  <div class="up-pickbar" x-show="picking" x-cloak role="status">
+    <div><b x-text="nSel + (nSel === 1 ? ' Bestand' : ' Bestände')"></b>: Ziel antippen (Fach, Ort im Baum) oder Fach-Etikett scannen</div>
+    <div class="row">
+      <button type="button" class="btn sm" @click="toggleCamera()" x-text="camOn ? 'Kamera aus' : '📷 Etikett scannen'"></button>
+      <button type="button" class="btn sm" @click="open = true; picking = false; document.body.classList.remove('lw-picking')">Auswahl ändern</button>
+      <button type="button" class="btn sm warn" @click="cancel()">Abbrechen</button>
+    </div>
+    <video x-ref="video" x-show="camOn" playsinline muted class="up-video"></video>
+    <div class="small" style="color:var(--err)" x-show="camError" x-text="camError"></div>
+  </div>
+
+  <div class="up-dialog-bg" x-show="dlg" x-cloak @click.self="dlg = null">
+    <div class="card up-dialog" role="dialog" aria-modal="true" x-show="dlg">
+      <template x-if="dlg">
+        <div>
+          <h2 class="mt0">Einlagern in <span x-text="dlg.target.name"></span></h2>
+          <div class="small muted" x-text="dlg.target.path"></div>
+          <template x-if="dlg.target.compartments.length">
+            <div><label>Abteil</label>
+              <div class="row wrap-btns">
+                <label class="inline"><input type="radio" name="up-dest" :value="dlg.target.id" x-model.number="dlg.dest"> <span x-text="dlg.target.name + ' (ganzes Fach)'"></span></label>
+                <template x-for="c in dlg.target.compartments" :key="c.id">
+                  <label class="inline"><input type="radio" name="up-dest" :value="c.id" x-model.number="dlg.dest"> <span x-text="c.name"></span></label>
+                </template>
+              </div></div>
+          </template>
+          <div class="up-dlg-list">
+            <template x-for="l in dlg.lots" :key="l.lot">
+              <div class="row spread"><span x-text="l.name"></span>
+                <span x-show="dlg.ask && l.exact"><input type="number" class="up-qty" min="0" :max="l.qty" step="any" x-model="l.take" inputmode="decimal"
+                  :aria-label="'Menge ' + l.name"> <span class="small muted" x-text="'von ' + l.amount"></span></span>
+                <b x-show="!(dlg.ask && l.exact)" x-text="l.amount"></b></div>
+            </template>
+          </div>
+          <div class="row" style="margin-top:10px">
+            <button type="button" class="btn primary" @click="confirmDlg()" :disabled="busy">Einlagern</button>
+            <button type="button" class="btn" @click="dlg = null">Abbrechen</button>
+          </div>
+        </div>
+      </template>
+    </div>
+  </div>
+
+  <div class="up-snack" x-show="snack" x-cloak role="status" aria-live="polite">
+    <span x-text="snack && snack.text"></span>
+    <button type="button" class="btn sm" x-show="snack && snack.undo" @click="undo()">Rückgängig</button>
+    <button type="button" class="btn sm ghost" @click="snack = null" aria-label="Schließen">✕</button>
+  </div>
+</div>

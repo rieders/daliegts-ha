@@ -10,6 +10,7 @@ from ..db import get_db
 from ..models import Item, Location, StorageTemplate, WledController
 from ..security import check, require
 from ..services import audit
+from .placement import panel as unplaced_panel
 from ..services import edges as edgesvc
 from ..services import locations as locsvc
 from ..services import walls
@@ -94,6 +95,7 @@ def wall_page(loc_id: int, request: Request, artikel: int | None = None, orte: s
                        "w": t.definition.get("width_cm"), "h": t.definition.get("height_cm"), "notes": t.notes or "",
                        "group": walls.template_group(t.name, t.builtin, t.definition)} for t in templates],
         "controllers": [{"id": c.id, "name": c.name, "leds": c.led_count} for c in db.scalars(select(WledController).order_by(WledController.name))],
+        "unplaced": unplaced_panel(db, ctx),
     })
     if walls.placed_modules(wall) or walls.areas_of(wall):
         resp.set_cookie("lw_raum", str(wall.id), max_age=365 * 86400, samesite="lax", httponly=True)

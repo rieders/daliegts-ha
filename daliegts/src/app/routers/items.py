@@ -387,7 +387,7 @@ def item_detail(item_id: int, request: Request, db: Session = Depends(get_db), c
         "lit": (lit := _lit_locations(db, item)), "has_lights": bool(lit),
         "walls_of": {lot.id: w.id for lot in item.lots if (w := walls.wall_of(lot.location)) is not None},
         "need": need, "offers": (offers := pur.offers_for(item, need, sparts)), "shop_link": pur.shop_link, "format_tiers": pur.format_tiers,
-        "price": pur.price_summary(item, offers), "ship_for": pur.shipping_for, "price_basis": popts.get("price_basis") or "netto", "is_marketplace": pur.is_marketplace,
+        "price": pur.price_summary(item, offers), "ship_for": pur.shipping_for, "price_basis": popts.get("price_basis") or "brutto", "is_marketplace": pur.is_marketplace,
         "search_link": pur.search_link, "suppliers": list(db.scalars(select(Supplier).where(Supplier.active.is_(True)).order_by(Supplier.name))),
         "on_list": db.scalar(select(ShoppingItem).where(ShoppingItem.item_id == item.id, ShoppingItem.status.in_(("open", "ordered"))).limit(1)),
         "online_active": bool(_active_providers(db)),
