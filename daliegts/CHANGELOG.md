@@ -1,5 +1,44 @@
 # Changelog
 
+## v0.38.6 – 2026-12-16
+
+### Bauteil erkennen: Zeitüberschreitung („KI nicht erreichbar (ReadTimeout)“)
+- **Ursache:**
+  - Das Foto wurde schon vorher verkleinert (1568 px, JPEG 85 %, meist 200–400 kB), und die Lesezeit war mit 90 s schon großzügig.
+  - Zu lange dauerte die Antwort selbst: Gemini-3-Modelle (hier gemini-3.8-flash) „denken“ ohne Vorgabe ausführlich (Stufe „high“), DaLiegt's ließ bis zu 8192 Denk-Tokens zu. Bei einem schwer lesbaren Foto kann das über 90 s dauern.
+  - Danach wurde jeder Netzfehler pauschal als „hat der Server Internet?“ gemeldet, auch eine reine Zeitüberschreitung.
+- **Denkzeit begrenzt:** Gemini 3 mit `thinkingLevel: low`, Gemini 2.5 Flash mit 1024 Denk-Tokens. Kennt ein Modell die Einstellung nicht, fragt DaLiegt's automatisch ohne sie erneut.
+- **Zeitgrenzen:** Verbindungsaufbau 15 s (fehlendes Internet fällt schnell auf), Lesen 90 s, Senden 60 s. Bild weiter max. 1568 px, JPEG 85 % (jetzt zusätzlich optimiert).
+- **Automatische Wiederholung:** bei Zeitüberschreitung, abgebrochener Verbindung oder Überlastung (500/502/503/504/529) einmal nach 2 s.
+- **Fortschritt:** Die Erkennung läuft im Hintergrund. Der Knopf und die Zeile darunter zeigen den Stand („Foto wird verkleinert“, „Google Gemini liest das Foto“, „zweiter Versuch“, „Shops werden gefragt“) mit Sekunden. Ohne JavaScript funktioniert die Seite wie bisher.
+- **Klare Fehlermeldungen:**
+  - **Kein Internet:** Server erreicht die KI nicht (Verbindungs-/DNS-Fehler).
+  - **Zeitüberschreitung:** KI gerade langsam, Internet in Ordnung.
+  - **Schlüssel ungültig.**
+  - **Tageslimit erreicht.**
+  - **KI überlastet.**
+- **„Nochmal versuchen“** schickt die schon gespeicherten Fotos erneut, ohne neues Foto. Der Hinweis bleibt erhalten.
+
+### Teile ohne Shop-Treffer (Altteile, DDR-Bauteile)
+- **Prompt:** Die KI erkennt DDR-Kennzeichnungen:
+  - Hersteller **RFT** bzw. VEB-Betrieb.
+  - Norm **TGL** (z. B. „TGL 200-3796“) als Feld und Parameter „Norm“.
+  - Typcodes wie „30.1-112“ als Parameter „Typ“.
+  - Bei Relais: Spulenspannung, Spulenwiderstand, Kontakte, Schaltleistung und Bauform.
+- **Vorschlag auch ohne Shop-Treffer:**
+  - Name (z. B. „Relais RFT 30.1-112“), Hersteller, Herkunft DDR (aus TGL/RFT abgeleitet), Beschreibung mit Typ, Hersteller, Typcode und Norm, dazu alle erkannten Parameter.
+  - Die sinnlose Rückfrage nach der Hersteller-Nr. entfällt bei DDR-Teilen.
+- **„Im Web suchen“:** eBay, Google und Radiomuseum (Google-Suche auf radiomuseum.org) mit Hersteller + Typcode. Die Links werden auf Wunsch am Artikel gespeichert, nur https.
+- **Kein Aufdruck lesbar:** deutlicher Hinweis im Dialog: „Bitte die Seite mit dem Aufdruck scharf fotografieren“.
+
+### Technik
+- Neue Routen:
+  - `POST /artikel/erkennen/start`
+  - `GET /artikel/erkennen/stand/{id}`
+  - `GET /artikel/erkennen/ergebnis/{id}` (nur für den eigenen Benutzer, 1 h gültig)
+- `VisionError.kind` (offline, timeout, key, quota, overloaded, model, …).
+- Tests: `tests/test_v0386.py`, alle KI-Aufrufe gemockt.
+
 ## v0.38.5 – 2026-12-16
 
 ### Reichelt: Preis wurde nicht übernommen – Ursache und Abhilfe

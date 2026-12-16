@@ -6,7 +6,21 @@
 {% block content %}
 <div class="breadcrumb"><a href="/suche">Artikel</a></div>
 <h1>📷 Bauteil erkennen</h1>
-{% if error %}<div class="flash err">{{ error }}</div>{% endif %}
+{% if error %}<div class="flash err">{{ error }}</div>
+{% if retry and vision_active %}
+<div class="card" id="retry">
+  {% if retry_text %}<p class="small mt0">{{ retry_text }}</p>{% endif %}
+  <div class="row">{% for im in retry %}<img src="{{ im|img }}" alt="" style="width:72px;height:72px;object-fit:cover;border-radius:8px">{% endfor %}</div>
+  <form method="post" action="/artikel/erkennen" class="js-recognize" style="margin-top:8px">
+    {% for im in retry %}<input type="hidden" name="stored" value="{{ im }}">{% endfor %}
+    <input type="hidden" name="code" value="{{ code }}"><input type="hidden" name="ort" value="{{ ort }}"><input type="hidden" name="hint" value="{{ hint }}">
+    <button class="btn primary big" style="width:100%">🔄 Nochmal versuchen</button>
+    <div class="busy hide small" style="margin-top:6px" aria-live="polite"></div>
+  </form>
+  <p class="small muted">Oder unten ein neues Foto aufnehmen.</p>
+</div>
+{% endif %}
+{% endif %}
 
 {% if not sug %}
 <div class="cols">
@@ -24,14 +38,14 @@
     <h2 class="mt0">🤖 Foto vom Bauteil</h2>
     {% if vision_active %}
     <p class="small">Aufdruck, Farbringe, Wert und Gehäuse werden erkannt; danach sucht {{ APP_NAME }} Bestellnummern und Preise. Tipp: Aufdruck scharf und groß, bei Widerständen die Ringe gut ausgeleuchtet. Bis zu {{ 3 }} Fotos.</p>
-    <form method="post" action="/artikel/erkennen" enctype="multipart/form-data" data-draft="bauteil-erkennen" onsubmit="this.querySelector('button.big').disabled=true; document.getElementById('busy').classList.remove('hide')">
+    <form method="post" action="/artikel/erkennen" enctype="multipart/form-data" data-draft="bauteil-erkennen" class="js-recognize">
       <input type="hidden" name="ort" value="{{ ort }}"><input type="hidden" name="code" value="{{ code }}">
       <div class="row"><button type="button" class="btn" data-camera="input[name=photos]" data-camera-title="Bauteil fotografieren" data-camera-hint="Aufdruck scharf und groß, ohne Blitz-Spiegelung">📷 Fotografieren</button>
         <input type="file" name="photos" accept="image/*" multiple required class="grow" title="Bild wählen (auch mehrere)"></div>
       <p class="small muted mt0">Jedes „📷 Fotografieren“ fügt ein weiteres Foto hinzu (bis zu 3).</p>
       <label>Hinweis (optional)</label><input name="hint" placeholder="z. B. „aus DDR-Gerät“, „SMD-Widerstand 0805“, „Elko 25 V“">
       <button class="btn primary big" style="width:100%;margin-top:10px">Erkennen</button>
-      <div id="busy" class="hide small" style="margin-top:6px">⏳ Analysiere Foto und frage die Shops an … (ca. 10–30 s)</div>
+      <div class="busy hide small" style="margin-top:6px" aria-live="polite">⏳ Analysiere Foto und frage die Shops an … (ca. 10–60 s)</div>
     </form>
     {% else %}
     <p class="small muted">Noch nicht eingerichtet. Dafür wird ein eigener API-Schlüssel für die KI gebraucht (Kosten pro Foto meist im Cent-Bereich).
@@ -43,6 +57,7 @@
 
 {% else %}
 <div class="row small" style="margin-bottom:8px">{% for s in sug.source %}<span class="badge ok">{{ s }}</span>{% endfor %}
+  {% if sug.norm %}<span class="badge">Norm {{ sug.norm }}</span>{% endif %}
   {% if sug.label %}<span class="badge code">{{ sug.label.supplier or sug.label.source }} {{ sug.label.sku }}</span>{% endif %}
   {% if sug.aufdruck %}<span class="badge">Aufdruck: {{ sug.aufdruck[:60] }}</span>{% endif %}</div>
 
@@ -52,16 +67,21 @@
   – besser dort <b>einlagern</b> statt neu anlegen.</div>
 {% endif %}
 
+{% if sug.unreadable %}
+<div class="flash err" style="margin-bottom:10px">📷 Kein Aufdruck lesbar – bitte die Seite mit dem Aufdruck scharf fotografieren (nah heran, ohne Blitz-Spiegelung) und neu erkennen.</div>
+{% endif %}
+
 {% if sug.rueckfragen or sug.hinweise %}
 <div class="card" style="border-color:var(--warn)">
   {% if sug.rueckfragen %}<b>Rückfragen</b><ul>{% for q in sug.rueckfragen %}<li>{{ q }}</li>{% endfor %}</ul>{% endif %}
   {% if sug.hinweise %}<ul class="small muted">{% for h in sug.hinweise %}<li>{{ h }}</li>{% endfor %}</ul>{% endif %}
   {% if sug.images and vision_active %}
-  <form method="post" action="/artikel/erkennen" class="row" onsubmit="this.querySelector('button').disabled=true">
+  <form method="post" action="/artikel/erkennen" class="row js-recognize">
     {% for im in sug.images %}<input type="hidden" name="stored" value="{{ im }}">{% endfor %}
     <input type="hidden" name="code" value="{{ code }}"><input type="hidden" name="ort" value="{{ ort }}">
     <input name="hint" class="grow" placeholder="Antwort, z. B. „Hersteller Vishay, 1 %, 0,6 W“ oder „Aufdruck lautet KT315B“">
     <button class="btn sm">Neu analysieren</button>
+    <div class="busy hide small" style="width:100%" aria-live="polite"></div>
   </form>
   <div class="small muted">Oder unten die Felder direkt korrigieren.</div>{% endif %}
 </div>
@@ -109,6 +129,15 @@
     {% endfor %}
   </div>
   {% elif online_active %}<p class="small muted">Keine Shop-Treffer – nach dem Anlegen am Artikel „🔎 Online suchen“.</p>{% endif %}
+  {% if web_links and no_exact %}
+  <div class="card" id="websuche"><h2 class="mt0">Im Web suchen</h2>
+    <p class="small muted">{% if sug.rows %}Kein Shop hat genau dieses Teil{% else %}Kein Shop-Treffer{% endif %} – bei Altteilen (z. B. DDR/RFT) helfen
+      Gebrauchtmarkt und Sammlerseiten. Der Artikel wird trotzdem mit den erkannten Daten angelegt.</p>
+    <div class="row wrap-btns">{% for label, url in web_links %}<a class="btn sm" href="{{ url }}" target="_blank" rel="noopener noreferrer">{{ label }} ↗</a>{% endfor %}</div>
+    <label class="inline small" style="margin-top:8px">{% for label, url in web_links %}<input type="hidden" name="weblink" value="{{ label }}|{{ url }}" class="weblink">{% endfor %}
+      <input type="checkbox" checked onchange="this.closest('label').querySelectorAll('.weblink').forEach(i => i.disabled = !this.checked)"> Suchlinks am Artikel speichern</label>
+  </div>
+  {% endif %}
 </div>
 
 <div>

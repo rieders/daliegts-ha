@@ -283,3 +283,38 @@ function lwTabbarHeight() {
 window.addEventListener("load", lwTabbarHeight);
 window.addEventListener("resize", lwTabbarHeight);
 document.addEventListener("DOMContentLoaded", lwTabbarHeight);
+
+// v0.38.6: Bauteil erkennen – im Hintergrund starten, Fortschritt anzeigen, danach Ergebnis laden.
+// Ohne JavaScript (oder wenn der Start scheitert) wird das Formular normal abgeschickt.
+document.addEventListener("submit", async (ev) => {
+  const form = ev.target.closest && ev.target.closest("form.js-recognize");
+  if (!form || form.dataset.plain === "1") return;
+  ev.preventDefault();
+  const btn = form.querySelector("button:not([type=button])");
+  const busy = form.querySelector(".busy");
+  const label = btn ? btn.textContent : "";
+  if (btn) btn.disabled = true;
+  const show = (t) => {  // Stand im Knopf (sichtbar, wo getippt wurde) und darunter ausführlich
+    if (btn) btn.textContent = t.length > 48 ? t.slice(0, 46) + " …" : t;
+    if (busy) { busy.textContent = t; busy.classList.remove("hide"); }
+  };
+  show("⏳ Foto wird hochgeladen …");
+  let start;
+  try {
+    start = await api("/artikel/erkennen/start", new FormData(form));
+  } catch (e) {
+    if (e.status === 400 && e.data && e.data.error) { show("⚠️ " + e.data.error); if (btn) { btn.disabled = false; btn.textContent = label; } return; }
+    form.dataset.plain = "1"; form.submit(); return;  // Rückfallweg: klassisch abschicken
+  }
+  const t0 = Date.now();
+  for (;;) {
+    await new Promise((r) => setTimeout(r, 1000));
+    let st = null;
+    try { st = await api("/artikel/erkennen/stand/" + start.job, undefined, "GET"); } catch (_) { /* Netz kurz weg – weiter warten */ }
+    const s = Math.round((Date.now() - t0) / 1000);
+    if (st && st.done) break;
+    show("⏳ " + ((st && st.step) || "Erkennung läuft …") + " (" + s + " s)" + (s > 45 ? " – die KI braucht heute etwas länger" : ""));
+    if (s > 300) break;
+  }
+  lwGo(start.result);
+});

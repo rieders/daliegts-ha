@@ -20,7 +20,11 @@ import httpx
 API_URL = "https://api.anthropic.com/v1/messages"
 DEFAULT_MODEL = "claude-sonnet-5-5"
 OLD_DEFAULT_MODELS = {"claude-sonnet-5"}  # früherer Standard (bis v0.36.2): gespeicherte Einstellung -> neuer Standard
-MAX_SIDE = 1568
+MAX_SIDE = 1568  # längste Bildseite beim Senden (ca. 1600 px; Anthropic empfiehlt ≤ 1568)
+JPEG_QUALITY = 85
+# v0.38.6: großzügig lesen (Bild-Modelle „denken“ teils lange), Verbindungsaufbau kurz -> „kein Internet“ fällt schnell auf
+TIMEOUT = httpx.Timeout(connect=15.0, read=90.0, write=60.0, pool=15.0)
+RETRY_KINDS = {"timeout", "overloaded"}  # einmal automatisch wiederholen
 
 GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta"
 GEMINI_FALLBACK_MODEL = "gemini-flash-latest"  # nur wenn kein Modell gewählt ist und die Modellliste nicht abrufbar ist
@@ -32,7 +36,26 @@ DEFAULT_PROVIDER = "anthropic"  # bestehende Installationen ohne Angabe bleiben 
 
 
 class VisionError(Exception):
-    pass
+    """Fehler der Bilderkennung mit deutscher Meldung. kind (v0.38.6): offline, timeout, key, quota, overloaded, model,
+    image, answer oder other – danach richten sich automatische Wiederholung und Hinweis in der Oberfläche."""
+
+    def __init__(self, message: str, kind: str = "other"):
+        super().__init__(message)
+        self.kind = kind
+
+
+def network_error(e: Exception) -> VisionError:
+    """Netzfehler -> verständliche Meldung (v0.38.6): kein Internet vs. KI zu langsam vs. Verbindung abgebrochen."""
+    name = type(e).__name__
+    if isinstance(e, (httpx.ReadTimeout, httpx.WriteTimeout, httpx.PoolTimeout)):
+        return VisionError("Zeitüberschreitung – die KI hat nicht rechtzeitig geantwortet (sie ist gerade langsam, "
+                           "die Internetverbindung ist in Ordnung).", "timeout")
+    if isinstance(e, (httpx.ConnectError, httpx.ConnectTimeout)):
+        return VisionError(f"Kein Internet – die KI ist vom Server aus nicht erreichbar ({name}). Netzwerk/DNS des Servers "
+                           "(bei Home Assistant: Einstellungen › System › Netzwerk) prüfen.", "offline")
+    if isinstance(e, (httpx.RemoteProtocolError, httpx.ReadError, httpx.WriteError)):
+        return VisionError(f"Die Verbindung zur KI ist abgebrochen ({name}).", "timeout")
+    return VisionError(f"KI nicht erreichbar ({name}: {e})"[:300], "offline")
 
 
 def load_config(db) -> dict:
@@ -85,10 +108,10 @@ def prepare_image(data: bytes) -> str:
         img = Image.open(io.BytesIO(data))
         img = ImageOps.exif_transpose(img).convert("RGB")
     except Exception as e:  # noqa: BLE001
-        raise VisionError(f"Bild kann nicht gelesen werden ({type(e).__name__}).")
+        raise VisionError(f"Bild kann nicht gelesen werden ({type(e).__name__}).", "image")
     img.thumbnail((MAX_SIDE, MAX_SIDE))
     buf = io.BytesIO()
-    img.save(buf, "JPEG", quality=85)
+    img.save(buf, "JPEG", quality=JPEG_QUALITY, optimize=True)
     return base64.b64encode(buf.getvalue()).decode()
 
 
@@ -139,10 +162,22 @@ Antworte NUR mit einem JSON-Objekt:
  "farbringe": ["nur bei Widerständen, von links, deutsche Farbnamen"],
  "parameter": [{{"name": "…", "wert": "…", "einheit": "…"}}],
  "herkunft": "DDR|UdSSR|West|… nur wenn erkennbar",
+ "norm": "Normbezeichnung wörtlich, z. B. 'TGL 200-3796', 'GOST …', 'DIN …'",
+ "typcode": "Typ-/Bestellcode des Herstellers wörtlich, z. B. '30.1-112' (Relais) oder 'KU 607'",
+ "aufdruck_lesbar": true,
  "sicherheit": {{"typ": 0.0, "wert": 0.0, "mpn": 0.0, "gehaeuse": 0.0, "hersteller": 0.0}},
  "rueckfragen": ["was fehlt oder unsicher ist, als Frage an den Benutzer"],
  "suchbegriff": "beste Suchanfrage für Elektronik-Shops (MPN, sonst Wert + Gehäuse)"
 }}
+"aufdruck_lesbar": false, wenn auf den Fotos kein Aufdruck/keine Beschriftung scharf zu lesen ist.
+
+Alte DDR-/Ostblock-Teile: „RFT“ (auch im Rautenlogo) ist der Hersteller(verbund) -> "hersteller": "RFT" (oder der genannte VEB-Betrieb).
+„TGL …“ ist die DDR-Norm -> Feld "norm" und Parameter {{"name": "Norm", "wert": "TGL 200-3796"}}.
+Typcodes wie „30.1-112“ -> Feld "typcode" und Parameter "Typ". Lies auch Datumscodes, Gütezeichen und Werte (z. B. „12V“, „6V=“).
+Bei Relais als Parameter ausgeben, soweit lesbar: Spulenspannung (V, = für Gleichspannung), Spulenwiderstand (Ω), Kontakte
+(z. B. „2 Wechsler“, „1 Schließer“), Schaltstrom/-spannung, Bauform (z. B. „Kleinrelais, Steckanschluss, Kappe“).
+Auch ohne Hersteller-Nr. einen aussagekräftigen Namen bilden, z. B. „Relais RFT 30.1-112 12 V, 2 Wechsler“.
+
 Parameter-Namen möglichst aus dieser Liste: {", ".join(params)}.
 Werte ohne Einheit im Feld "wert" (z. B. "4,7k", "100n", "25"), Einheit separat (Ω, F, V, W, %, A, Hz).
 
@@ -185,21 +220,23 @@ def api_error(r: httpx.Response, model: str) -> VisionError:
     """HTTP-Fehler der API -> VisionError mit deutscher Erklärung und der Original-Meldung der API (v0.36.3)."""
     raw = api_message(r)
     low = raw.lower()
+    kind = "other"
     if r.status_code == 401:
-        text = "API-Schlüssel ungültig."
+        text, kind = "API-Schlüssel ungültig.", "key"
     elif r.status_code == 403:
-        text = "Der API-Schlüssel hat keine Berechtigung dafür."
+        text, kind = "Der API-Schlüssel hat keine Berechtigung dafür.", "key"
     elif "credit balance" in low or "billing" in low:
-        text = "Kein Guthaben auf dem Anthropic-Konto (console.anthropic.com › Billing)."
+        text, kind = "Kein Guthaben auf dem Anthropic-Konto (console.anthropic.com › Billing).", "quota"
     elif r.status_code == 404 or "not_found" in low or ("model" in low and "not" in low and "found" in low):
-        text = f"Modell „{model}“ nicht gefunden – unter Verwaltung › Info-Provider ein anderes eintragen."
+        text, kind = f"Modell „{model}“ nicht gefunden – unter Verwaltung › Info-Provider ein anderes eintragen.", "model"
     elif r.status_code == 429:
-        text = "Anfragelimit erreicht – bitte gleich noch einmal versuchen."
+        text, kind = "Anfragelimit erreicht – bitte gleich noch einmal versuchen.", "quota"
     elif r.status_code == 529 or "overloaded" in low:
-        text = "KI gerade ausgelastet – bitte gleich noch einmal versuchen."
+        text, kind = "KI gerade ausgelastet – bitte gleich noch einmal versuchen.", "overloaded"
     else:
         text = f"KI-Fehler {r.status_code}."
-    return VisionError(f"{text} Meldung der API: {raw}"[:500] if raw else text)
+        kind = "overloaded" if r.status_code in (500, 502, 503, 504) else "other"  # Serverpanne: einmal wiederholen
+    return VisionError(f"{text} Meldung der API: {raw}"[:500] if raw else text, kind)
 
 
 def gemini_message(r: httpx.Response) -> str:
@@ -220,32 +257,35 @@ def gemini_error(r: httpx.Response, model: str) -> VisionError:
     """HTTP-Fehler der Gemini-API -> VisionError mit deutscher Erklärung (wie api_error für Anthropic)."""
     raw = gemini_message(r)
     low = raw.lower()
+    kind = "other"
     if "api_key_invalid" in low or "api key not valid" in low or "api key expired" in low or r.status_code == 401:
-        text = "API-Schlüssel ungültig (Google AI Studio › Get API key)."
+        text, kind = "API-Schlüssel ungültig (Google AI Studio › Get API key).", "key"
     elif r.status_code == 429 or "resource_exhausted" in low or "quota" in low:
-        text = "Tageslimit der kostenlosen Stufe erreicht, später erneut versuchen."
+        text, kind = "Tageslimit der kostenlosen Stufe erreicht, später erneut versuchen.", "quota"
     elif r.status_code == 403:
-        text = "Der API-Schlüssel hat keine Berechtigung dafür (Schlüssel eingeschränkt oder Gemini-API im Projekt nicht aktiv)."
+        text, kind = "Der API-Schlüssel hat keine Berechtigung dafür (Schlüssel eingeschränkt oder Gemini-API im Projekt nicht aktiv).", "key"
     elif r.status_code == 404 or ("model" in low and "not found" in low):
-        text = f"Modell „{model}“ nicht gefunden – „Verbindung testen“ zeigt die verfügbaren Modelle."
+        text, kind = f"Modell „{model}“ nicht gefunden – „Verbindung testen“ zeigt die verfügbaren Modelle.", "model"
     elif "location is not supported" in low:
         text = "Die Gemini-API ist von diesem Standort aus nicht verfügbar."
-    elif r.status_code in (500, 503, 504) or "overloaded" in low or "unavailable" in low:
-        text = "Gemini gerade überlastet – bitte gleich noch einmal versuchen."
+    elif r.status_code in (500, 502, 503, 504) or "overloaded" in low or "unavailable" in low:
+        text, kind = "Gemini gerade überlastet – bitte gleich noch einmal versuchen.", "overloaded"
+    elif r.status_code == 400 and "thinking" in low:
+        text, kind = "Das Modell kennt die Denk-Einstellung nicht.", "thinking"
     else:
         text = f"KI-Fehler {r.status_code}."
-    return VisionError(f"{text} Meldung der API: {raw}"[:500] if raw else text)
+    return VisionError(f"{text} Meldung der API: {raw}"[:500] if raw else text, kind)
 
 
 async def _request(method: str, url: str, headers: dict, body: dict | None, client: httpx.AsyncClient | None,
-                   on_error, model: str, timeout: float = 90) -> dict:
-    """Gemeinsamer HTTP-Weg beider Backends: Netzfehler und HTTP-Fehler -> VisionError im Klartext."""
+                   on_error, model: str, timeout: float | httpx.Timeout = TIMEOUT) -> dict:
+    """Gemeinsamer HTTP-Weg beider Backends: Netzfehler und HTTP-Fehler -> VisionError im Klartext (mit kind)."""
     own = client is None
     client = client or httpx.AsyncClient(timeout=timeout)
     try:
         r = await client.request(method, url, json=body, headers=headers)
     except httpx.HTTPError as e:
-        raise VisionError(f"KI nicht erreichbar ({type(e).__name__}: {e}) – hat der Server Internet?"[:300])
+        raise network_error(e) from e
     finally:
         if own:
             await client.aclose()
@@ -254,7 +294,7 @@ async def _request(method: str, url: str, headers: dict, body: dict | None, clie
     try:
         return r.json()
     except ValueError:
-        raise VisionError("Die Antwort der KI war nicht lesbar.")
+        raise VisionError("Die Antwort der KI war nicht lesbar.", "answer")
 
 
 # ------------------------------------------------------------------ Backend: Anthropic Claude
@@ -354,12 +394,26 @@ async def _gemini_model(conf: dict, client) -> str:
     return _GEMINI_AUTO[h]
 
 
-def gemini_body(b64_images: list[str], prompt: str, max_tokens: int, json_mode: bool = True) -> dict:
+def gemini_thinking(model: str) -> dict | None:
+    """Denkzeit begrenzen (v0.38.6): Gemini 3 denkt ohne Vorgabe ausführlich („high“) – bei Fotos oft über eine Minute.
+    Für das Ablesen eines Aufdrucks reicht „low“; Gemini 2.5 Flash bekommt ein kleines Budget. Andere Modelle: Vorgabe."""
+    low = (model or "").lower()
+    v = _gemini_version(low)
+    if v >= 3:
+        return {"thinkingLevel": "low"}
+    if v >= 2.5 and "flash" in low:
+        return {"thinkingBudget": 1024}
+    return None
+
+
+def gemini_body(b64_images: list[str], prompt: str, max_tokens: int, json_mode: bool = True, model: str = "") -> dict:
     parts: list[dict] = [{"inline_data": {"mime_type": "image/jpeg", "data": b}} for b in b64_images]
     parts.append({"text": prompt})
-    gen = {"maxOutputTokens": max_tokens + GEMINI_THINKING_HEADROOM, "temperature": 0.1}
+    gen: dict = {"maxOutputTokens": max_tokens + GEMINI_THINKING_HEADROOM, "temperature": 0.1}
     if json_mode:
         gen["responseMimeType"] = "application/json"
+    if thinking := gemini_thinking(model):
+        gen["thinkingConfig"] = thinking
     return {"contents": [{"role": "user", "parts": parts}], "generationConfig": gen}
 
 
@@ -370,7 +424,7 @@ def gemini_text(data: dict) -> str:
         raise VisionError(f"Google hat die Anfrage abgelehnt ({block}).")
     cands = (data or {}).get("candidates") or []
     if not cands:
-        raise VisionError("Die KI hat kein verwertbares Ergebnis geliefert.")
+        raise VisionError("Die KI hat kein verwertbares Ergebnis geliefert.", "answer")
     cand = cands[0] or {}
     text = "".join(p.get("text", "") for p in ((cand.get("content") or {}).get("parts") or [])
                    if isinstance(p, dict) and not p.get("thought"))
@@ -391,7 +445,15 @@ async def _gemini_generate(conf: dict, model: str, body: dict, client) -> dict:
 
 async def _gemini_ask(b64_images: list[str], prompt: str, conf: dict, client, max_tokens: int) -> str:
     model = await _gemini_model(conf, client)
-    return gemini_text(await _gemini_generate(conf, model, gemini_body(b64_images, prompt, max_tokens), client))
+    body = gemini_body(b64_images, prompt, max_tokens, model=model)
+    try:
+        data = await _gemini_generate(conf, model, body, client)
+    except VisionError as e:
+        if e.kind != "thinking" or "thinkingConfig" not in body["generationConfig"]:
+            raise
+        body["generationConfig"].pop("thinkingConfig")  # Modell kennt die Einstellung nicht -> ohne
+        data = await _gemini_generate(conf, model, body, client)
+    return gemini_text(data)
 
 
 async def _gemini_check(conf: dict, client) -> dict:
@@ -424,20 +486,37 @@ async def check(conf: dict, client: httpx.AsyncClient | None = None) -> dict:
 
 
 async def ask(images: list[bytes], prompt: str, conf: dict, client: httpx.AsyncClient | None = None, max_tokens: int = 1500,
-              max_images: int = 3) -> str:
+              max_images: int = 3, progress=None, retry_wait: float = 2.0) -> str:
     """Ein Aufruf an die Bilderkennung (Bilder + Text) – gemeinsamer Weg für Bauteil- und Plattenerkennung (v0.36),
-    beim in conf gewählten Anbieter (v0.37). Liefert den Antworttext; Fehler als VisionError mit verständlicher Meldung."""
+    beim in conf gewählten Anbieter (v0.37). Liefert den Antworttext; Fehler als VisionError mit verständlicher Meldung.
+    v0.38.6: bei Zeitüberschreitung oder Überlastung (503/529) einmal automatisch wiederholen; progress(text) meldet den Stand."""
     if not conf.get("api_key"):
-        raise VisionError("Kein API-Schlüssel für die Bilderkennung hinterlegt (Verwaltung › Info-Provider).")
+        raise VisionError("Kein API-Schlüssel für die Bilderkennung hinterlegt (Verwaltung › Info-Provider).", "key")
     if not images:
-        raise VisionError("Bitte mindestens ein Foto aufnehmen.")
+        raise VisionError("Bitte mindestens ein Foto aufnehmen.", "image")
+    say = progress or (lambda text: None)
+    say("Foto wird verkleinert …")
     b64 = [prepare_image(b) for b in images[:max_images]]
-    return await _backend(conf)[0](b64, prompt, conf, client, max_tokens)
+    name = PROVIDERS.get(conf.get("provider") or DEFAULT_PROVIDER, "KI")
+    for attempt in (1, 2):
+        say(f"{name} liest das Foto …" if attempt == 1 else f"{name} war zu langsam – zweiter Versuch …")
+        try:
+            return await _backend(conf)[0](b64, prompt, conf, client, max_tokens)
+        except VisionError as e:
+            if attempt == 2 or e.kind not in RETRY_KINDS:
+                if attempt == 2:
+                    e.args = (str(e) + " Auch der automatische zweite Versuch kam nicht durch – bitte gleich „Nochmal versuchen“.",)
+                raise
+            if retry_wait:
+                import asyncio
+
+                await asyncio.sleep(retry_wait)
+    raise AssertionError("unreachable")
 
 
 async def analyze(images: list[bytes], conf: dict, hint: str = "", categories: list[str] | None = None, params: list[str] | None = None,
-                  client: httpx.AsyncClient | None = None) -> dict:
-    text = await ask(images, build_prompt(hint, categories or [], params or []), conf, client)
+                  client: httpx.AsyncClient | None = None, progress=None, retry_wait: float = 2.0) -> dict:
+    text = await ask(images, build_prompt(hint, categories or [], params or []), conf, client, progress=progress, retry_wait=retry_wait)
     return normalize_result(extract_json(text))
 
 
@@ -469,10 +548,19 @@ def normalize_result(d: dict) -> dict:
         "sicherheit": {k: c for k, c in ((str(k), confidence(v)) for k, v in (d.get("sicherheit") or {}).items()
                                           if isinstance(d.get("sicherheit"), dict)) if c is not None},
         "rueckfragen": [str(q) for q in (d.get("rueckfragen") or []) if q][:6], "suchbegriff": str(d.get("suchbegriff") or ""),
-        "hinweise": [],
+        "hinweise": [], "norm": str(d.get("norm") or "").strip(), "typcode": str(d.get("typcode") or "").strip(),
+        "unreadable": d.get("aufdruck_lesbar") is False or str(d.get("aufdruck_lesbar")).lower() in ("false", "nein", "0"),
     }
     if out["art"] not in ("bauteil", "werkzeug", "geraet", "verbrauch", "sonstiges", "filament"):
         out["art"] = "bauteil"
+    # v0.38.6: Norm (z. B. TGL) und Typcode als Parameter, falls die KI sie nur in den eigenen Feldern nennt
+    have = {str(p["name"]).strip().lower() for p in out["parameter"]}
+    if out["norm"] and "norm" not in have:
+        out["parameter"].append({"name": "Norm", "wert": out["norm"], "einheit": ""})
+    if out["typcode"] and not have & {"typ", "typcode", "typenbezeichnung"}:
+        out["parameter"].insert(0, {"name": "Typ", "wert": out["typcode"], "einheit": ""})
+    if not out["herkunft"] and (out["norm"].upper().startswith("TGL") or out["hersteller"].upper().startswith(("RFT", "VEB"))):
+        out["herkunft"] = "DDR"
     dec = decode_bands(out["farbringe"])
     if dec:
         ohm, tol = dec
@@ -491,10 +579,17 @@ def normalize_result(d: dict) -> dict:
         if v and k not in out["sicherheit"]:
             out["sicherheit"][k] = 0.0
     if not out["name"]:
-        out["name"] = " ".join(x for x in (out["typ"], out["mpn"] or out["aufdruck"][:30]) if x) or "Unbekanntes Teil"
-    if not out["mpn"] and out["art"] == "bauteil" and not any(p["name"].lower() in ("widerstand", "kapazität") for p in out["parameter"]):
+        out["name"] = " ".join(x for x in (out["typ"], out["hersteller"] if out["typcode"] else "", out["mpn"] or out["typcode"] or out["aufdruck"][:30])
+                               if x) or "Unbekanntes Teil"
+    if not out["beschreibung"] and (out["norm"] or out["typcode"]):
+        out["beschreibung"] = ", ".join(x for x in (out["typ"], out["hersteller"], out["typcode"], out["norm"]) if x)
+    if out["unreadable"]:
+        out["hinweise"].insert(0, "Kein Aufdruck lesbar – bitte die Seite mit dem Aufdruck scharf fotografieren.")
+    old_part = out["herkunft"].upper() in ("DDR", "UDSSR") or bool(out["norm"])
+    if (not out["mpn"] and out["art"] == "bauteil" and not old_part and not out["unreadable"]
+            and not any(p["name"].lower() in ("widerstand", "kapazität") for p in out["parameter"])):
         out["rueckfragen"].append("Welche Hersteller-Nr. steht auf dem Teil oder der Verpackung?")
-    out["suchbegriff"] = out["suchbegriff"] or out["mpn"] or " ".join(
+    out["suchbegriff"] = out["suchbegriff"] or out["mpn"] or " ".join(x for x in (out["hersteller"], out["typcode"]) if x and out["typcode"]) or " ".join(
         [str(p.get("wert", "")) + str(p.get("einheit", "")) for p in out["parameter"][:2]] + [out["gehaeuse"]]).strip()
     return out
 

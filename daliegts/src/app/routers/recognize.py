@@ -1,11 +1,15 @@
 """Bauteil erkennen: Tüten-Etikett scannen oder Foto aufnehmen -> Vorschlag prüfen -> anlegen (v0.4)."""
 from __future__ import annotations
 
+import asyncio
+import time
+
 from fastapi import APIRouter, Depends, Request
+from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..models import ITEM_KINDS
+from ..models import ITEM_KINDS, Attachment
 from ..security import require
 from ..services import audit, infosync, product_images, recognize, vision
 from ..services import stock as stocksvc
@@ -19,11 +23,21 @@ router = APIRouter()
 MAX_PHOTOS = 3
 
 
-def _page(request: Request, db: Session, sug: dict | None = None, code: str = "", ort: str = "", error: str = ""):
+RETRY_TEXT = {"timeout": "Die Fotos sind gespeichert – „Nochmal versuchen“ schickt sie erneut, ohne neues Foto.",
+              "overloaded": "Die Fotos sind gespeichert – in einer Minute „Nochmal versuchen“.",
+              "offline": "Die Fotos sind gespeichert – sobald der Server wieder online ist, „Nochmal versuchen“.",
+              "quota": "Das Kontingent des Schlüssels ist aufgebraucht – später „Nochmal versuchen“ oder unter Verwaltung › Info-Provider "
+                       "den anderen Anbieter wählen.",
+              "key": "Bitte unter Verwaltung › Info-Provider › Bilderkennung den Schlüssel prüfen; danach „Nochmal versuchen“."}
+
+
+def _page(request: Request, db: Session, sug: dict | None = None, code: str = "", ort: str = "", error: str = "",
+          retry: list[str] | None = None, kind: str = "", hint: str = ""):
     return render(request, "recognize.html", {
         "sug": sug, "code": code, "ort": ort, "error": error, "vision_active": vision.active(db), "online_active": bool(active_providers(db)),
         "categories": recognize.category_choices(db), "params": recognize.param_names(db), "names": recognize.names_for_rows(),
-        "ITEM_KINDS": ITEM_KINDS,
+        "ITEM_KINDS": ITEM_KINDS, "retry": retry or [], "error_kind": kind, "retry_text": RETRY_TEXT.get(kind, ""), "hint": hint,
+        "web_links": recognize.web_links(sug) if sug else [], "no_exact": recognize.no_exact_offer(sug) if sug else True,
     })
 
 
@@ -42,47 +56,77 @@ async def page(request: Request, code: str = "", ort: str = "", db: Session = De
     return _page(request, db, sug, code=code, ort=ort)
 
 
-@router.post("/artikel/erkennen")
-async def analyze(request: Request, db: Session = Depends(get_db), ctx=Depends(require("items", 3))):
-    f = await request.form()
-    code, ort, hint = (f.get("code") or "").strip(), (f.get("ort") or "").strip(), (f.get("hint") or "").strip()[:500]
+async def _photos(f) -> tuple[list[bytes], list[str], str]:
+    """Hochgeladene Fotos (speichern) + bereits gespeicherte (erneute Analyse / „Nochmal versuchen“)."""
     images, stored = [], []
     for up in f.getlist("photos")[:MAX_PHOTOS]:
         if getattr(up, "filename", "") and (data := await up.read()):
             if len(data) > 25_000_000:
-                return _page(request, db, code=code, ort=ort, error="Foto zu groß (max. 25 MB).")
+                return [], [], "Foto zu groß (max. 25 MB)."
             images.append(data)
             stored.append(store_upload(data, up.filename))
-    for name in f.getlist("stored")[:MAX_PHOTOS]:  # erneute Analyse mit Hinweis (Rückfragen beantwortet)
+    for name in f.getlist("stored")[:MAX_PHOTOS]:
         data = recognize.stored_image_bytes(name)
-        if data and name not in stored:
+        if data and name not in stored and len(stored) < MAX_PHOTOS:
             images.append(data)
             stored.append(name)
-    sug = recognize.empty_suggestion()
-    sug["images"] = stored[:MAX_PHOTOS]
-    lab = parse_label(code) if code else None
-    if lab:
-        recognize.apply_label(sug, lab)
-    if images:
-        if not vision.active(db):
-            if not lab:
-                return _page(request, db, code=code, ort=ort, error="Die Foto-Erkennung ist nicht eingerichtet (Verwaltung › Info-Provider › Bilderkennung). "
-                                                                   "Tüten-Etikett scannen oder Daten von Hand eintragen.")
-        else:
-            try:
-                res = await vision.analyze(images, vision.load_config(db), hint, recognize.category_choices(db), recognize.param_names(db))
-                recognize.apply_vision(sug, res)
-            except vision.VisionError as e:
-                if not lab:
-                    return _page(request, db, code=code, ort=ort, error=str(e))
-                sug["hinweise"].append(str(e))
-    elif not lab:
-        return _page(request, db, code=code, ort=ort, error="Bitte ein Foto aufnehmen oder ein Tüten-Etikett scannen.")
-    if hint:
-        sug["hinweise"].insert(0, f"Dein Hinweis: {hint}")
-    await recognize.add_offers(db, sug)
-    recognize.add_existing(db, sug)
+    return images, stored, ""
+
+
+@router.post("/artikel/erkennen")
+async def analyze(request: Request, db: Session = Depends(get_db), ctx=Depends(require("items", 3))):
+    """Ohne JavaScript: Erkennung in der Anfrage. Mit JavaScript läuft derselbe Weg über /start + Fortschritt."""
+    f = await request.form()
+    code, ort, hint = (f.get("code") or "").strip(), (f.get("ort") or "").strip(), (f.get("hint") or "").strip()[:500]
+    images, stored, err = await _photos(f)
+    if err:
+        return _page(request, db, code=code, ort=ort, error=err)
+    sug, err, kind = await recognize.run_recognition(db, images, stored, hint, code)
+    if sug is None:
+        return _page(request, db, code=code, ort=ort, error=err, retry=stored, kind=kind, hint=hint)
     return _page(request, db, sug, code=code, ort=ort)
+
+
+@router.post("/artikel/erkennen/start")
+async def start(request: Request, db: Session = Depends(get_db), ctx=Depends(require("items", 3))):
+    """v0.38.6: Erkennung im Hintergrund starten; die Seite zeigt den Fortschritt und lädt danach das Ergebnis."""
+    f = await request.form()
+    code, ort, hint = (f.get("code") or "").strip(), (f.get("ort") or "").strip(), (f.get("hint") or "").strip()[:500]
+    images, stored, err = await _photos(f)
+    if err:
+        return JSONResponse({"error": err}, status_code=400)
+    job_id = recognize.start_job(images, stored, hint, code, ort, ctx.user_id)
+    recognize.JOBS[job_id]["hint"] = hint
+    return {"job": job_id, "result": f"/artikel/erkennen/ergebnis/{job_id}"}
+
+
+def _own_job(job_id: str, ctx) -> dict | None:
+    st = recognize.job(job_id)
+    return st if st is not None and st.get("user_id") == ctx.user_id else None
+
+
+@router.get("/artikel/erkennen/stand/{job_id}")
+async def status(job_id: str, ctx=Depends(require("items", 3))):
+    st = _own_job(job_id, ctx)
+    if st is None:
+        return JSONResponse({"error": "Erkennung nicht gefunden – bitte neu starten."}, status_code=404)
+    return {"step": st["step"], "steps": st["steps"][-6:], "done": st["done"], "error": st["error"],
+            "seconds": int(time.time() - st["started"])}
+
+
+@router.get("/artikel/erkennen/ergebnis/{job_id}")
+async def result(request: Request, job_id: str, db: Session = Depends(get_db), ctx=Depends(require("items", 3))):
+    st = _own_job(job_id, ctx)
+    if st is None:
+        return _page(request, db, error="Diese Erkennung ist abgelaufen – bitte das Foto noch einmal senden.")
+    if not st["done"]:
+        await asyncio.wait({st["task"]}, timeout=240)
+    if st["sug"] is None:
+        return _page(request, db, code=st["code"], ort=st["ort"], error=st["error"] or "Erkennung läuft noch – bitte kurz warten.",
+                     retry=st["stored"], kind=st["kind"], hint=st.get("hint", ""))
+    sug = st["sug"]
+    recognize.add_existing(db, sug)
+    return _page(request, db, sug, code=st["code"], ort=st["ort"])
 
 
 @router.post("/artikel/erkennen/anlegen")
@@ -109,6 +153,10 @@ async def create(request: Request, db: Session = Depends(get_db), ctx=Depends(re
         c = ensure_category_path(db, cat)
         item.category_id = c.id if c else None
     set_parameters_from_form(db, item, f.getlist("param_name"), f.getlist("param_value"), f.getlist("param_unit"))
+    for raw in f.getlist("weblink")[:5]:  # v0.38.6: Suchlinks (eBay, Google, Radiomuseum) für Teile ohne Shop-Treffer
+        label, _, url = str(raw).partition("|")
+        if url.startswith("https://") and label:
+            db.add(Attachment(owner_type="item", owner_id=item.id, kind="other", title=f"Suche: {label[:40]}", url=url[:1000]))
     img = f.get("image") or ""
     if recognize.stored_image_bytes(img) is not None:
         item.image = img
