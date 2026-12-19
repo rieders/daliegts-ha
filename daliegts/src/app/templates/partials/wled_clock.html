@@ -10,7 +10,16 @@
     <div><label>Farbe Stunden</label><input type="color" :value="'#' + cfg.color_h" @input="cfg.color_h = $event.target.value.slice(1).toUpperCase()"></div>
     <div><label>Farbe Minuten</label><input type="color" :value="'#' + cfg.color_m" @input="cfg.color_m = $event.target.value.slice(1).toUpperCase()"></div>
     <div x-show="cfg.seconds"><label>Farbe Sekunden</label><input type="color" :value="'#' + cfg.color_s" @input="cfg.color_s = $event.target.value.slice(1).toUpperCase()"></div>
-    <div><label>Helligkeit (1–255)</label><input type="number" min="1" max="255" x-model.number="cfg.brightness"></div>
+    <div><label>Helligkeit gesamt (1–255)</label><input type="number" min="1" max="255" x-model.number="cfg.brightness">
+      <span class="small muted">Obergrenze für die ganze Uhr</span></div>
+    <template x-for="g in (cfg.seconds ? ['h', 'm', 's'] : ['h', 'm'])" :key="g">
+      <div data-clock-bri><label x-text="'Helligkeit ' + ({h: 'Stunden', m: 'Minuten', s: 'Sekunden'})[g] + ' (%)'"></label>
+        <span class="row bri-row">
+          <i class="bri-dot" :style="`background:${lwDimPreview(cfg['color_' + g], cfg['bri_' + g])}`"></i>
+          <input type="range" min="1" max="100" x-model.number="cfg['bri_' + g]">
+          <input type="number" min="1" max="100" x-model.number="cfg['bri_' + g]" style="width:4.5em">
+          <button type="button" class="btn sm ghost" @click="cfg['bri_' + g] = 100" title="Standard: 100 %">Standard</button></span></div>
+    </template>
     <div><label>an von</label><input type="time" x-model="cfg.from"></div>
     <div><label>bis</label><input type="time" x-model="cfg.to"></div>
     <div><label>Zeitzone</label><input x-model="tz" placeholder="Europe/Berlin"></div>

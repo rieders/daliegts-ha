@@ -27,8 +27,10 @@ from ..services.wled import (
     clamp_duration,
     clean_color,
     controller_infos,
+    dim,
     manager,
     purpose_colors,
+    purpose_levels,
     resolve_targets,
     targets_for_locations,
 )
@@ -219,6 +221,8 @@ class LocateBody(BaseModel):
     # Umbuchen: Ziel-Fach(er) – Quelle leuchtet in der Auslagern-, Ziel in der Einlagern-Farbe, gleichzeitig
     target_location_id: int | None = None
     target_location_ids: list[int] | None = None
+    # v0.38.12: Helligkeit 1–100 % – überschreibt die Helligkeit des Anlasses (Farbe wird skaliert, nicht „bri“ des Controllers)
+    brightness: float | None = None
 
 
 @router.post("/locate")
@@ -248,16 +252,36 @@ async def api_locate(body: LocateBody, db: Session = Depends(get_db), ctx=Depend
         return {"ok": False, "message": f"Unbekannter Anlass „{body.purpose}“ (erlaubt: {', '.join(PURPOSES)}).", "targets": []}
     dest_ids = ([body.target_location_id] if body.target_location_id else []) + (body.target_location_ids or [])
     dest = [x for x in (db.get(Location, i) for i in dest_ids) if x is not None]
+    if body.brightness is not None and not 1 <= body.brightness <= 100:
+        return {"ok": False, "message": f"Helligkeit muss zwischen 1 und 100 (%) liegen, nicht {body.brightness:g}.", "targets": []}
     colors = purpose_colors(db)
+    levels = purpose_levels(db)
     color = clean_color(body.color)
+    src_purpose = body.purpose
     if not color and body.purpose == "um" and dest:
         color = colors["aus"]  # Quelle wie Auslagern, Ziel wie Einlagern
+        src_purpose = "aus"
     elif not color and body.purpose:
         color = colors[body.purpose]
-    targets = targets_for_locations(db, locs, [color] if color else None)
+
+    def level(purpose: str | None) -> float:
+        """v0.38.12: API-Angabe vor Anlass-Helligkeit; ohne beides 100 %."""
+        if body.brightness is not None:
+            return body.brightness
+        return levels[purpose] if purpose in levels else 100
+
+    def lit(tgs, pct: float):
+        for t in tgs:
+            t.color = dim(t.color, pct)
+        return tgs
+
+    targets = lit(targets_for_locations(db, locs, [color] if color else None), level(src_purpose))
     if dest:
-        targets += targets_for_locations(db, dest, [colors["ein"] if body.purpose == "um" else (color or colors["ein"])])
-    targets += targets_for_locations(db, palette_locs, MULTI_PALETTE if multi else ([color] if color else None))
+        dest_purpose = "ein" if body.purpose == "um" else (body.purpose or "ein")
+        targets += lit(targets_for_locations(db, dest, [colors["ein"] if body.purpose == "um" else (color or colors["ein"])]), level(dest_purpose))
+    # „Alle Treffer anzeigen“: je Artikel eigene Farbe, Helligkeit des Anlasses „Suchen“
+    targets += lit(targets_for_locations(db, palette_locs, MULTI_PALETTE if multi else ([color] if color else None)),
+                   level(body.purpose or "suche") if multi else level(src_purpose))
     if not targets:
         return {"ok": False, "message": "Für diesen Ort sind keine LEDs zugeordnet.", "targets": []}
     infos = controller_infos(db)

@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.38.12 – 2026-12-19
+
+### Helligkeit je Farbe (Anlässe und Binäruhr)
+- **Farben je Anlass** (Einlagern, Auslagern, Umbuchen, Suchen/Anzeigen/💡, Inventur):
+  - Neben jedem Farbwähler ein Helligkeitsregler 1–100 % (Standard 100 %).
+  - Ein Vorschau-Punkt zeigt die Farbe in der eingestellten Helligkeit, „Standard“ setzt auf 100 % zurück.
+  - Die Farbpunkte in der Überschrift zeigen die Helligkeit mit an.
+- **Binäruhr:** zusätzlich zur Gesamthelligkeit (1–255, bleibt die Obergrenze) ein eigener Regler 1–100 % je Gruppe (Stunden, Minuten, Sekunden). Die Vorschau der Uhr zeigt die gedimmten Farben.
+- **Umsetzung:**
+  - Die Farbe wird vor dem Senden skaliert: RGB × Prozent mit Gamma-Ausgleich für die Gamma-Korrektur 2,8 von WLED. So ergeben 30 % auch etwa 30 % Licht und kleine Werte gehen nicht aus. Jeder leuchtende Kanal bleibt mindestens 1.
+  - Die Gesamthelligkeit des Controllers („bri“) wird nicht je Anlass geändert. Gleichzeitige Anzeigen mit verschiedenen Farben bleiben richtig, z. B. Quelle und Ziel beim Umbuchen in je eigener Helligkeit.
+- **Gilt überall, wo Anlassfarben verwendet werden:** Wand antippen, 💡 Zeigen, Scanner-Info, Umbuchen (Quelle = Auslagern, Ziel = Einlagern), Inventur, Kommissionieren.
+  - „Alle Treffer anzeigen“ nutzt für jede Artikel-Farbe die Helligkeit von „Suchen“.
+  - Die API `/api/v1/locate` nimmt optional `"brightness": 1–100`. Das überschreibt die Helligkeit des Anlasses und wirkt auch ohne Anlass; Werte außerhalb ergeben eine Meldung.
+- **Gespeichert** wie die Farben, für alle Controller (Einstellung `wled.brightness`; Uhr: `bri_h`/`bri_m`/`bri_s`), und damit in Sicherung und Export enthalten. Vorhandene Einstellungen ohne Helligkeit gelten als 100 %.
+
 ## v0.38.11 – 2026-12-19
 
 ### Altbestand und Zeitwert, Preisfelder sichtbar, Wert schätzen

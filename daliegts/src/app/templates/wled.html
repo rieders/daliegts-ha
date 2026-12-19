@@ -30,14 +30,23 @@
 {% else %}<p class="muted">Noch kein Controller. Lege unten deinen ESP32/ESP8266 mit WLED an.</p>{% endfor %}
 {% if ctrls and me.can('wled_config', 2) %}
 <details class="card"><summary><b>🎨 Farben je Anlass</b> <span class="small muted">gilt für alle Controller</span>
-  {% for k, (label, _d) in purposes.items() %}<span class="swatch" title="{{ label }}" style="display:inline-block;width:12px;height:12px;border-radius:50%;background:#{{ pcolors[k] }};border:1px solid #0006;vertical-align:middle"></span>{% endfor %}</summary>
+  {% for k, (label, _d) in purposes.items() %}<span class="swatch" title="{{ label }} – {{ plevels[k] }} %" style="display:inline-block;width:12px;height:12px;border-radius:50%;background:#{{ pcolors[k] }};opacity:{{ [0.25, plevels[k] / 100]|max }};border:1px solid #0006;vertical-align:middle"></span>{% endfor %}</summary>
   <form method="post" action="/wled/farben">
     <div class="fields">
       {% for k, (label, d) in purposes.items() %}
-      <div><label>{{ label }}</label><input type="color" value="#{{ pcolors[k] }}" oninput="this.nextElementSibling.value=this.value.slice(1)"><input type="hidden" name="{{ k }}" value="{{ pcolors[k] }}"> <span class="small muted">Standard #{{ d }}</span></div>
+      <div x-data="{ c: '{{ pcolors[k] }}', b: {{ plevels[k] }} }" data-purpose="{{ k }}"><label>{{ label }}</label>
+        <span class="row bri-row">
+          <input type="color" value="#{{ pcolors[k] }}" @input="c = $event.target.value.slice(1).toUpperCase()" style="flex:0 0 auto">
+          <input type="hidden" name="{{ k }}" :value="c" value="{{ pcolors[k] }}">
+          <i class="bri-dot" :style="`background:${lwDimPreview(c, b)}`" title="Vorschau in der eingestellten Helligkeit"></i>
+          <input type="range" min="1" max="100" x-model.number="b" aria-label="Helligkeit {{ label }}">
+          <input type="number" name="{{ k }}_bri" min="1" max="100" x-model.number="b" value="{{ plevels[k] }}" style="width:4.5em"> %
+          <button type="button" class="btn sm ghost" @click="b = 100" title="Helligkeit auf 100 % zurücksetzen">Standard</button></span>
+        <span class="small muted">Standard #{{ d }}, 100 %</span></div>
       {% endfor %}
     </div>
-    <p class="small muted">Einlagern/Einräumen, Auslagern/Entnehmen/Kommissionieren, Umbuchen, Suchen (Antippen in der Wand, 💡, Scanner-Info), Inventur. Beim Umbuchen leuchten <b>Quelle</b> in der Auslagern- und <b>Ziel</b> in der Einlagern-Farbe gleichzeitig. Mehrere Artikel auf einmal („Alle Treffer anzeigen“) bekommen weiterhin je Artikel eine eigene Farbe. Die API <span class="mono">/api/v1/locate</span> nimmt dafür <span class="mono">"purpose": "ein|aus|um|suche|inventur"</span>; ohne Anlass gilt wie bisher die Farbe des Fachs bzw. Controllers.</p>
+    <p class="small muted">Einlagern/Einräumen, Auslagern/Entnehmen/Kommissionieren, Umbuchen, Suchen (Antippen in der Wand, 💡, Scanner-Info), Inventur. Beim Umbuchen leuchten <b>Quelle</b> in der Auslagern- und <b>Ziel</b> in der Einlagern-Farbe gleichzeitig. Mehrere Artikel auf einmal („Alle Treffer anzeigen“) bekommen weiterhin je Artikel eine eigene Farbe. Die API <span class="mono">/api/v1/locate</span> nimmt dafür <span class="mono">"purpose": "ein|aus|um|suche|inventur"</span>; ohne Anlass gilt wie bisher die Farbe des Fachs bzw. Controllers.
+      <b>Helligkeit je Farbe</b> (1–100 %): Die Farbe wird vor dem Senden gedimmt (mit Gamma-Ausgleich, damit auch kleine Werte sichtbar bleiben) – die Gesamthelligkeit des Controllers bleibt unverändert, so leuchten z. B. Quelle und Ziel beim Umbuchen gleichzeitig in ihrer eigenen Helligkeit. „Alle Treffer anzeigen“ nutzt die Helligkeit von „Suchen“; die API nimmt optional <span class="mono">"brightness": 1–100</span>.</p>
     <button class="btn primary">Farben speichern</button>
   </form>
 </details>

@@ -12,7 +12,7 @@ from ..services import audit
 from ..services import power as power_svc
 from ..services import locations as locsvc
 from ..services import wled_clock as clk
-from ..services.wled import PURPOSES, CtrlInfo, LightTarget, clean_color, controller_infos, load_clocks, manager, purpose_colors
+from ..services.wled import PURPOSES, CtrlInfo, LightTarget, clean_color, controller_infos, load_clocks, manager, purpose_colors, purpose_levels
 from ..web import back, flash, redirect, render
 
 router = APIRouter()
@@ -38,7 +38,7 @@ def page(request: Request, db: Session = Depends(get_db), ctx=Depends(require("w
     pcfg = power_svc.load(db)
     clocks = {c.id: clk.load(get_setting(db, f"wled.clock.{c.id}")) for c in ctrls}
     return render(request, "wled.html", {"ctrls": ctrls, "status": manager.status(), "counts": counts,
-                                         "purposes": PURPOSES, "pcolors": purpose_colors(db), "clocks": clocks,
+                                         "purposes": PURPOSES, "pcolors": purpose_colors(db), "plevels": purpose_levels(db), "clocks": clocks,
                                          "clock_hint": {c.id: clock_suggestion(db, c.id) for c in ctrls},
                                          "clock_tz": get_setting(db, "app.timezone", clk.DEFAULT_TZ),
                                          "paused": manager.paused_idle, "presence": manager.presence,
@@ -65,6 +65,13 @@ def clock_suggestion(db: Session, cid: int) -> dict:
     return {"start": 12, "end": None, "text": "LED 12"}
 
 
+def _pct_ok(v) -> bool:
+    try:
+        return 1 <= float(str(v).replace(",", ".").replace("%", "").strip()) <= 100
+    except ValueError:
+        return False
+
+
 @router.post("/wled/farben")
 async def colors_save(request: Request, db: Session = Depends(get_db), ctx=Depends(require("wled_config", 2))):
     """v0.38.0: Leuchtfarbe je Anlass – gilt für alle Controller."""
@@ -73,9 +80,15 @@ async def colors_save(request: Request, db: Session = Depends(get_db), ctx=Depen
     if bad:
         flash(request, "Keine gültige Farbe für: " + ", ".join(bad) + " – nichts gespeichert.", "err")
         return redirect("/wled")
+    bad = [PURPOSES[k][0] for k in PURPOSES if str(f.get(f"{k}_bri") or "").strip() and not _pct_ok(f.get(f"{k}_bri"))]
+    if bad:
+        flash(request, "Helligkeit muss 1–100 % sein für: " + ", ".join(bad) + " – nichts gespeichert.", "err")
+        return redirect("/wled")
     cols = {k: clean_color(f.get(k), PURPOSES[k][1]) for k in PURPOSES}
+    levels = {k: clk.clean_percent(f.get(f"{k}_bri"), 100) for k in PURPOSES}  # v0.38.12: Helligkeit je Anlass
     set_setting(db, "wled.colors", cols)
-    audit.log(db, ctx.user_id, "update", "wled", None, "Farben je Anlass: " + ", ".join(f"{PURPOSES[k][0]} #{v}" for k, v in cols.items()))
+    set_setting(db, "wled.brightness", levels)
+    audit.log(db, ctx.user_id, "update", "wled", None, "Farben je Anlass: " + ", ".join(f"{PURPOSES[k][0]} #{v} {levels[k]} %" for k, v in cols.items()))
     db.commit()
     flash(request, "Farben je Anlass gespeichert.")
     return redirect("/wled")

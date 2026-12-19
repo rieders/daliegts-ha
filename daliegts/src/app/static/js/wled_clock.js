@@ -35,6 +35,16 @@ function clockInWindow(from, to, t) {
 }
 
 // Formular je Controller im Menü „WLED“
+// v0.38.12: Vorschau einer Farbe in x % Helligkeit (Bildschirm: sRGB, Gamma ~2,2 – wirkt etwa wie die LED)
+function lwDimPreview(hex, pct) {
+  const p = Math.max(1, Math.min(100, Number(pct) || 100)) / 100, f = Math.pow(p, 1 / 2.2);
+  const c = String(hex || "000000").replace("#", "");
+  return "#" + [0, 2, 4].map((i) => {
+    const v = parseInt(c.slice(i, i + 2), 16) || 0;
+    return (v ? Math.max(1, Math.round(v * f)) : 0).toString(16).padStart(2, "0");
+  }).join("");
+}
+
 function wledClock(cid, cfg, hint, tz) {
   return {
     cid, cfg: { ...cfg }, hint, tz, error: "", saved: "", now: clockNow(tz), timer: null,
@@ -51,7 +61,7 @@ function wledClock(cid, cfg, hint, tz) {
       const t = this.now, v = clockValues(t.h, t.m, this.cfg.seconds ? t.s : 0);
       return (v[x.key] & x.w) !== 0;
     },
-    colorOf(x) { return "#" + (this.cfg["color_" + x.g] || "000000"); },
+    colorOf(x) { return lwDimPreview(this.cfg["color_" + x.g] || "000000", this.cfg["bri_" + x.g] || 100); },
     useHint() { this.cfg.start = this.hint.start; this.cfg.count = Math.max(this.needed, this.hint.end ? this.hint.end - this.hint.start : this.needed); },
     async save() {
       this.error = ""; this.saved = "";

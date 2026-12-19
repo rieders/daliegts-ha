@@ -15,7 +15,11 @@ from datetime import UTC, datetime, timedelta, timezone
 FORMATS = {"bin": "binär", "bcd": "BCD"}
 DEFAULT_TZ = "Europe/Berlin"
 DEFAULTS = {"enabled": False, "start": 12, "count": 19, "format": "bin", "seconds": True, "msb": "left",
-            "color_h": "FF3000", "color_m": "00A0FF", "color_s": "40FF40", "brightness": 24, "from": "07:00", "to": "22:00"}
+            "color_h": "FF3000", "color_m": "00A0FF", "color_s": "40FF40", "brightness": 24, "from": "07:00", "to": "22:00",
+            "bri_h": 100, "bri_m": 100, "bri_s": 100}  # v0.38.12: Helligkeit je Gruppe in % (brightness 1–255 bleibt die Obergrenze)
+# v0.38.12: WLED wendet auf Farben standardmäßig eine Gamma-Korrektur von 2,8 an. Damit „30 %“ auch etwa 30 % Licht ergibt
+# (und kleine Prozentwerte nicht ganz ausgehen), wird mit p^(1/2,8) skaliert; jeder leuchtende Kanal bleibt mindestens 1.
+GAMMA = 2.8
 _HM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 _HEX = re.compile(r"^[0-9A-Fa-f]{6}$")
 
@@ -58,10 +62,31 @@ def values(h: int, m: int, s: int) -> dict[str, int]:
     return {"h": h, "m": m, "s": s, "h10": h // 10, "h1": h % 10, "m10": m // 10, "m1": m % 10, "s10": s // 10, "s1": s % 10}
 
 
+def clean_percent(v, default: int = 100) -> int:
+    """Helligkeit in % (1–100); leer/ungültig -> default."""
+    try:
+        n = round(float(str(v).replace(",", ".").replace("%", "").strip()))
+    except (TypeError, ValueError):
+        return default
+    return max(1, min(100, n))
+
+
+def dim(hex_color: str, percent: float | None) -> str:
+    """Farbe auf percent % Helligkeit (1–100) – mit Gamma-Ausgleich, jeder leuchtende Kanal mindestens 1."""
+    if percent is None or percent >= 100:
+        return hex_color.upper()
+    f = (max(1.0, float(percent)) / 100) ** (1 / GAMMA)
+    out = []
+    for i in (0, 2, 4):
+        c = int(hex_color[i:i + 2], 16)
+        out.append(0 if c == 0 else max(1, min(255, round(c * f))))
+    return "".join(f"{c:02X}" for c in out)
+
+
 def frame(cfg: dict, h: int, m: int, s: int) -> list[str]:
-    """Farben der Uhr-LEDs ab cfg['start'] (Länge = needed)."""
+    """Farben der Uhr-LEDs ab cfg['start'] (Länge = needed); je Gruppe mit ihrer Helligkeit (v0.38.12)."""
     v = values(h, m, s)
-    cols = {"h": cfg["color_h"], "m": cfg["color_m"], "s": cfg["color_s"]}
+    cols = {g: dim(cfg[f"color_{g}"], cfg.get(f"bri_{g}", 100)) for g in ("h", "m", "s")}
     return [cols[x.group] if x.key and v[x.key] & x.weight else "000000" for x in slots(cfg["format"], cfg["seconds"], cfg["msb"])]
 
 
@@ -150,6 +175,8 @@ def clean(raw: dict, led_count: int | None = None) -> dict:
     cfg["start"] = num("start", 0, 4999, "Uhr: Start-LED")
     cfg["count"] = num("count", 1, 5000, "Uhr: Anzahl LEDs")
     cfg["brightness"] = num("brightness", 1, 255, "Uhr: Helligkeit")
+    for g, label in (("h", "Stunden"), ("m", "Minuten"), ("s", "Sekunden")):
+        cfg[f"bri_{g}"] = num(f"bri_{g}", 1, 100, f"Uhr: Helligkeit {label} (%)")
     for k, label in (("color_h", "Stunden"), ("color_m", "Minuten"), ("color_s", "Sekunden")):
         v = str(raw.get(k) or DEFAULTS[k]).strip().lstrip("#")
         if not _HEX.match(v):

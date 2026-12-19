@@ -41,6 +41,17 @@ def purpose_colors(db: Session) -> dict[str, str]:
     return {k: clean_color(saved.get(k), d) for k, (_label, d) in PURPOSES.items()}
 
 
+def purpose_levels(db: Session) -> dict[str, int]:
+    """v0.38.12: Helligkeit je Anlass in % (Einstellung „wled.brightness“; fehlt sie = 100 %)."""
+    from ..security import get_setting
+
+    saved = get_setting(db, "wled.brightness", {}) or {}
+    return {k: clk.clean_percent(saved.get(k), 100) for k in PURPOSES}
+
+
+dim = clk.dim  # Farbe auf x % (Gamma-Ausgleich, Mindestwert 1 je leuchtendem Kanal)
+
+
 def purpose_color(db: Session, purpose: str | None) -> str | None:
     """Farbe für einen Anlass; None (unbekannt/kein Anlass) = wie bisher die Farbe des Fachs bzw. Controllers."""
     return purpose_colors(db).get(purpose) if purpose in PURPOSES else None

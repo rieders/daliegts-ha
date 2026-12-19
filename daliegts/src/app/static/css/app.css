@@ -843,3 +843,8 @@ body.ls-open { overflow: hidden; }
 .pricebar .pv-edit { flex-basis: 100%; gap: 6px; align-items: center; margin-top: 4px; }
 .pricebar .pv-sugg { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 4px; padding: 6px 8px;
   border: 1px solid var(--border, #ddd); border-radius: 8px; background: var(--hover, rgba(0,0,0,.03)); }
+/* v0.38.12: Helligkeit je Farbe (WLED) */
+.bri-dot { display: inline-block; flex: 0 0 auto; width: 16px; height: 16px; border-radius: 50%; border: 1px solid #0006; }
+.bri-row { gap: 6px; align-items: center; flex-wrap: wrap; min-width: 0; max-width: 100%; }
+.bri-row input[type=range] { flex: 1 1 90px; min-width: 70px; width: auto; }
+.bri-row input[type=number] { flex: 0 0 4.5em; }
