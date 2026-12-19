@@ -28,6 +28,8 @@
     {% if me.can('wled_config', 2) %}<button class="btn sm" hx-post="/wled/{{ c.id }}/durchzaehlen" hx-swap="none" onclick="toast('Jede 10. LED leuchtet weiß (0, 10, 20 …)')">LEDs durchzählen</button>{% endif %}
   </div>
   {% if me.can('wled_config', 2) %}{% with c=c %}{% include "partials/wled_form.html" %}{% endwith %}
+  {% if st.get('clock_held') and clocks[c.id].enabled %}<div class="flash small row" data-clock-held="{{ c.id }}"><span>⏸ Binäruhr pausiert bis zur nächsten Nutzung (spätestens bis zum nächsten Beginn des Zeitfensters um {{ clocks[c.id]['from'] }}).</span>
+    <form method="post" action="/wled/{{ c.id }}/uhr-starten" class="inline"><button class="btn sm">Uhr jetzt wieder starten</button></form></div>{% endif %}
   {% with c=c, ck=clocks[c.id], hint=clock_hint[c.id] %}{% include "partials/wled_clock.html" %}{% endwith %}
   {% with c=c, fc=fades[c.id] %}{% include "partials/wled_fade.html" %}{% endwith %}
   {% if me.can('wled_config', 4) %}<form method="post" action="/wled/{{ c.id }}/loeschen" style="margin-top:8px"><button class="btn sm danger" data-confirm="Controller und alle LED-Zuordnungen löschen?">Löschen</button></form>{% endif %}{% endif %}

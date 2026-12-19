@@ -37,7 +37,7 @@
   </div>
   <p class="small muted">Ablesen: In jeder Gruppe die Zahlen über den leuchtenden LEDs addieren – z. B. <b>Std</b> 16 + 2 = 18, <b>Min</b> 16 + 8 + 2 = 26, <b>Sek</b> 32 + 8 + 4 + 1 = 45 → 18:26:45. Bei BCD ergibt jede Gruppe eine Ziffer (×10 = Zehner). Dunkle LEDs zwischen den Gruppen sind Lücken.
     Jetzt: <b x-text="String(now.h).padStart(2,'0') + ':' + String(now.m).padStart(2,'0') + (cfg.seconds ? ':' + String(now.s).padStart(2,'0') : '')"></b> <span x-show="!clockInWindow(cfg.from, cfg.to, now)">(außerhalb des Zeitfensters – Uhr aus)</span></p>
-  <p class="small muted">Die Uhr setzt nur ihre eigenen LEDs und sendet nur bei Änderung (jede Sekunde, ohne Sekunden jede Minute). Zeigt {{ APP_NAME }} ein Fach an, pausiert sie und erscheint danach wieder; „Alle LEDs aus“ pausiert sie bis zur nächsten Minute. Ein Ruhemodus-Effekt (Preset/Bestandsampel) hat Vorrang.</p>
+  <p class="small muted">Die Uhr setzt nur ihre eigenen LEDs und sendet nur bei Änderung (jede Sekunde, ohne Sekunden jede Minute). Zeigt {{ APP_NAME }} ein Fach an, pausiert sie und erscheint danach wieder; „Alle LEDs aus“ und „Langsam ausschalten“ halten sie bis zur nächsten Nutzung (Fach, 💡, Scan, Wand) bzw. bis zum nächsten Beginn ihres Zeitfensters an. Ein Ruhemodus-Effekt (Preset/Bestandsampel) hat Vorrang.</p>
   <p class="flash err small" x-show="error" x-text="'⚠ ' + error"></p>
   <p class="small" x-show="saved" x-text="saved"></p>
   <button type="button" class="btn primary sm" @click="save()">Uhr speichern</button>

@@ -295,7 +295,11 @@ class CtrlState:
     clock_last: tuple | None = None  # zuletzt gesendete Uhr-Farben
     clock_dirty: bool = True  # jemand anderes hat den Streifen geändert -> nächste Uhr-Anzeige vollständig
     clock_shown: bool = False
-    clock_pause_until: float = 0.0  # „Alle LEDs aus“: Uhr pausiert bis zur nächsten Minute (time.time())
+    clock_pause_until: float = 0.0  # kurze Pause der Uhr (time.time()), z. B. nach dem Countdown bis zur nächsten Minute
+    # v0.38.16: „Alle LEDs aus“ / „Langsam ausschalten“: Uhr pausiert bis zur nächsten Nutzung oder zum nächsten
+    # Beginn des Zeitfensters (Ortszeit; wird beim ersten Uhr-Takt nach dem Anhalten berechnet)
+    clock_hold: bool = False
+    clock_hold_until: datetime | None = None
     clock_fail: int = 0
     clock_retry: float = 0.0  # Backoff nach Fehlern (time.time())
     clock_warning: str = ""
@@ -425,6 +429,7 @@ class WledManager:
         (letzter Zustand gewinnt) – der Aufruf wartet nicht."""
         if targets:  # v0.38.15: jede Anzeige bricht die Pause vor „Steckdose aus“ ab
             self.cancel_power_off()
+            self.release_clock()  # v0.38.16: nächste Nutzung startet die angehaltene Uhr wieder
         self._token += 1
         token = self._token
         by_ctrl: dict[int, list[LightTarget]] = {}
@@ -599,7 +604,7 @@ class WledManager:
             st.idle_active = False
             st.saved_state = None
             st.last_activity = time.monotonic()
-            st.clock_pause_until = (int(time.time() // 60) + 1) * 60  # Binäruhr erst ab der nächsten Minute
+            self.hold_clock(st)  # v0.38.16: Binäruhr bis zur nächsten Nutzung bzw. zum nächsten Zeitfenster
             st.clock_shown = False
             if power.enabled and not power.ready:  # Steckdose aus bzw. WLED startet: nichts zu löschen, nichts senden
                 st.saved_seg = None
@@ -633,9 +638,15 @@ class WledManager:
                 continue
             if st.fading:  # v0.38.14: Countdown läuft – Uhr schweigt
                 continue
+            local = clk.local_now(self.clock_tz, utc)
+            if st.clock_hold:  # v0.38.16: angehalten bis zur nächsten Nutzung oder zum nächsten Beginn des Zeitfensters
+                if st.clock_hold_until is None:
+                    st.clock_hold_until = clk.next_window_start(cfg, local)
+                if local < st.clock_hold_until:
+                    continue
+                self.release_clock(cid)
             if st.idle_active or now < st.clock_pause_until or now < st.clock_retry:
                 continue
-            local = clk.local_now(self.clock_tz, utc)
             if power.enabled and not power.ready:
                 # v0.38.13: Steckdose aus/unbekannt oder WLED startet: im aktiven Zeitfenster selbst einschalten
                 # (nicht nach „Alle LEDs aus“), außerhalb nicht – und nichts senden, nichts als Fehler zählen
@@ -733,7 +744,7 @@ class WledManager:
         return max(0, math.ceil(self.power_off_at - time.monotonic()))
 
     async def fade_off(self, infos: dict[int, CtrlInfo], power_off: bool = False, cfgs: dict[int, dict] | None = None,
-                       power_by_setting: bool = False) -> list[int]:
+                       power_by_setting: bool = False, hold_clock: bool | None = None) -> list[int]:
         """Countdown starten (im Hintergrund, nicht blockierend). power_off: danach Steckdose aus (Inaktivität, Uhr-Ende);
         power_by_setting: Steckdose aus nur, wenn „Steckdose aus nach … s“ eingestellt ist (Knopf, „Alle LEDs aus“).
         Vor dem Ausschalten wartet die eingestellte Pause. cfgs: abweichende Einstellung (Vorschau). Rückgabe: Controller-IDs."""
@@ -744,6 +755,8 @@ class WledManager:
             st.info = info
             self._cancel_fade(st)
             self._stop_activity(st)
+            if power_by_setting if hold_clock is None else hold_clock:  # v0.38.16: Knopf / „Alle LEDs aus“
+                self.hold_clock(st)
             cfg = (cfgs or {}).get(cid) or self.fade_cfg(cid)
             st.fade_task = asyncio.get_running_loop().create_task(self._fade_run(st, cfg))
             tasks.append(st.fade_task)
@@ -812,14 +825,35 @@ class WledManager:
     def clock_wants_power(self, utc: datetime | None = None) -> bool:
         """v0.38.13: Eine eingeschaltete Uhr ist gerade in ihrem Zeitfenster – die Steckdose soll dann nicht ausgehen."""
         local = clk.local_now(self.clock_tz, utc).strftime("%H:%M")
-        return any(cfg.get("enabled") and clk.in_window(cfg, local) for cfg in self.clocks.values())
+        return any(cfg.get("enabled") and clk.in_window(cfg, local) and not self.clock_held(cid)  # v0.38.16
+                   for cid, cfg in self.clocks.items())
+
+    # ---------------------------------------------------------- Uhr anhalten (v0.38.16)
+    @staticmethod
+    def hold_clock(st: CtrlState) -> None:
+        st.clock_hold, st.clock_hold_until = True, None
+        st.clock_shown, st.clock_last, st.clock_dirty = False, None, True
+
+    def release_clock(self, cid: int | None = None) -> bool:
+        """Uhr wieder starten (nächste Nutzung, nächstes Zeitfenster, Knopf). cid None = alle. True, wenn eine angehalten war."""
+        hit = False
+        for k, st in self.states.items():
+            if (cid is None or k == cid) and st.clock_hold:
+                st.clock_hold, st.clock_hold_until = False, None
+                st.clock_pause_until, st.clock_dirty = 0.0, True
+                hit = True
+        return hit
+
+    def clock_held(self, cid: int) -> bool:
+        st = self.states.get(cid)
+        return bool(st and st.clock_hold)
 
     def status(self) -> dict[int, dict]:
         starting = self.starting
         return {cid: {"error": "" if starting else st.last_error, "last_ok": st.last_ok, "active": len(st.highlights), "idle": st.idle_active,
                       "warning": st.warning, "last_cmd": st.last_cmd, "clock_warning": "" if starting else st.clock_warning,
                       "clock_shown": st.clock_shown, "starting": starting, "pending": len(self.pending.get(cid, [])),
-                      "fading": st.fading, "power_off_in": self.power_off_in()}
+                      "fading": st.fading, "power_off_in": self.power_off_in(), "clock_held": st.clock_hold}
                 for cid, st in self.states.items()}
 
 

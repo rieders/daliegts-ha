@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.38.16 – 2026-12-19
+
+### „Langsam ausschalten“ pausiert auch die Binäruhr
+- **Problem:** „Langsam ausschalten“ im Uhr-Zeitfenster wirkte tagsüber praktisch nicht. Die Binäruhr startete zur nächsten Minute wieder, brach damit die Pause vor „Steckdose aus“ ab, und die Steckdose blieb an.
+- **Jetzt halten „Langsam ausschalten“ und „Alle LEDs aus“ die Uhr an,** bis
+  - zur nächsten Nutzung (Fach, 💡, Scan, API locate, Wand antippen) oder
+  - zum nächsten Beginn des Uhr-Zeitfensters, also meist am nächsten Morgen. Bei ganztägigem Zeitfenster ist das der nächste Tag zur Startzeit.
+  Einen automatischen Neustart zur nächsten Minute gibt es nicht mehr. Die angehaltene Uhr weckt die Steckdose nicht und hält sie auch nicht an.
+- **WLED-Seite:** Bei der Uhr steht „⏸ Binäruhr pausiert bis zur nächsten Nutzung“ mit Knopf „Uhr jetzt wieder starten“.
+- **Unverändert wie in v0.38.15:** automatisches Ausschalten nach Inaktivität und Ende des Zeitfensters.
+
 ## v0.38.15 – 2026-12-19
 
 ### Pause zwischen letzter LED und „Steckdose aus“

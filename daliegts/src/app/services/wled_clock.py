@@ -99,6 +99,15 @@ def command(cfg: dict, segment_id: int, colors: list[str], full: bool) -> dict:
     return {"seg": seg}
 
 
+def next_window_start(cfg: dict, local: datetime) -> datetime:
+    """v0.38.16: nächster Beginn des Zeitfensters nach `local` (gleiche Zeitzone). Ganztägig (von = bis): nächster Tag zur Startzeit."""
+    h, m = (int(x) for x in cfg["from"].split(":"))
+    start = local.replace(hour=h, minute=m, second=0, microsecond=0)
+    if start <= local:
+        start += timedelta(days=1)
+    return start
+
+
 def in_window(cfg: dict, hm: str) -> bool:
     a, b = cfg["from"], cfg["to"]
     if a == b:

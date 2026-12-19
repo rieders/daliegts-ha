@@ -364,6 +364,17 @@ async def slow_off(request: Request, db: Session = Depends(get_db), ctx=Depends(
     return back(request, "/wled")
 
 
+@router.post("/wled/{cid}/uhr-starten")
+async def clock_resume(cid: int, request: Request, db: Session = Depends(get_db), ctx=Depends(require("wled_show", 1))):
+    """v0.38.16: angehaltene Binäruhr sofort wieder starten."""
+    c = _ctrl(db, cid)
+    if manager.release_clock(c.id):
+        flash(request, f"Binäruhr „{c.name}“ läuft wieder.")
+    if request.headers.get("hx-request"):
+        return {"ok": True}
+    return back(request, "/wled")
+
+
 @router.post("/wled/anlassen")
 async def keep_power(request: Request, ctx=Depends(require("wled_show", 1))):
     """v0.38.15: Pause vor „Steckdose aus“ abbrechen – die Steckdose bleibt an."""
