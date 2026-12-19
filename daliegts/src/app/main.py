@@ -164,7 +164,8 @@ async def _idle_loop() -> None:
         try:  # WiFi-Steckdose nach Inaktivität ausschalten (nicht, solange noch etwas leuchtet)
             from .services.power import power
 
-            busy = any(st.highlights for st in manager.states.values())
+            # v0.38.13: nicht ausschalten, solange etwas leuchtet, gerade gestartet wird oder die Binäruhr in ihrem Zeitfenster ist
+            busy = any(st.highlights for st in manager.states.values()) or manager.pending or power.booting or manager.clock_wants_power()
             if await power.idle_tick(busy=busy):
                 for st in manager.states.values():
                     st.idle_active, st.saved_state = False, None
@@ -265,10 +266,17 @@ def create_app(background_jobs: bool = True) -> FastAPI:
 
         if (power.enabled and power.cfg.get("wake_on_pages") and request.method == "GET" and request.url.path.startswith(WAKE_PREFIXES)
                 and "text/html" in request.headers.get("accept", "") and request.cookies.get("daliegts_ha" if settings.ha_ingress else "lagerwerk")):
-            if power.is_on:
+            if power.ready:
                 power.touch()
-            elif power.is_on is not True:
-                asyncio.create_task(power.ensure_on())
+            elif not power.booting:  # v0.38.13: einschalten und WLED im Hintergrund abfragen (nicht blind warten)
+                from .services.wled import controller_infos
+
+                db = dbmod.SessionLocal()
+                try:
+                    infos = list(controller_infos(db).values())
+                finally:
+                    db.close()
+                manager.wake_background(infos)
         return await call_next(request)
 
     @app.middleware("http")

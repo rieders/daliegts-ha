@@ -1,5 +1,26 @@
 # Changelog
 
+## v0.38.13 – 2026-12-19
+
+### WLED nach dem Einschalten der Steckdose abwarten
+- **Ursache** der Meldung „Binäruhr: 5× nicht erreichbar (ConnectError …) – nächster Versuch in 80 s“:
+  - Nach einem Neustart von DaLiegt’s (z. B. Update der HA-App) ist der Zustand der Steckdose unbekannt. Die Binäruhr hat dann einfach gesendet, auch wenn die Steckdose aus war.
+  - Die Uhr hat die Steckdose nie selbst eingeschaltet. Der Inaktivitäts-Timer hat sie auch mitten im Uhr-Zeitfenster ausgeschaltet.
+  - Wurde die Steckdose eingeschaltet (Fach anzeigen oder „beim Öffnen von Suche/Orten einschalten“), galt sie sofort als „an“. Die Uhr und gleichzeitige Anzeigen sendeten, während WLED noch bootete. Der Seitenaufruf wartete nur blind 10 s, ohne WLED abzufragen.
+  - Jeder dieser Versuche zählte als Fehler mit wachsendem Abstand. Sobald WLED im WLAN war, ging es von selbst.
+- **Startphase nach dem Einschalten:**
+  - WLED wird bis zu 45 s über `/json/info` abgefragt; gesendet wird, sobald es antwortet. Eine höhere „Startzeit nach dem Einschalten“ in den Einstellungen verlängert die Abfrage.
+  - Alle Beteiligten warten auf denselben Start: Anzeige, Seitenaufruf und Binäruhr.
+  - Währenddessen steht „Steckdose an – WLED startet …“ (WLED-Seite, Meldung nach 💡) statt eines Fehlers.
+- **Anzeigen während des Starts** werden gesammelt und danach gesendet; der letzte Zustand gewinnt. Der Aufruf wartet nicht mehr bis zu 10 s. „Alle LEDs aus“ verwirft gesammelte Anzeigen.
+- **Binäruhr:**
+  - Im aktiven Zeitfenster schaltet sie die Steckdose bei Bedarf selbst ein, auch wenn deren Zustand nach einem Neustart unbekannt ist.
+  - Außerhalb des Zeitfensters, bei ausgeschalteter Uhr und nach „Alle LEDs aus“ schaltet sie nicht ein.
+  - Fehlerzähler und Backoff beginnen erst nach der Startzeit.
+  - Lässt sich die Steckdose selbst nicht schalten, versucht die Uhr es höchstens einmal pro Minute.
+- **Fehlermeldung** nur, wenn WLED nach Einschalten und Startzeit weiter nicht antwortet, dann mit Hinweis: „Steckdose an? IP-Adresse von WLED (…) richtig?“
+- **Ausschalten nach Inaktivität** (wie bisher nach X Minuten ohne Nutzung) erfolgt nicht, solange die Binäruhr in ihrem Zeitfenster läuft, etwas leuchtet oder WLED gerade startet.
+
 ## v0.38.12 – 2026-12-19
 
 ### Helligkeit je Farbe (Anlässe und Binäruhr)

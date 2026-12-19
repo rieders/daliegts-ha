@@ -286,8 +286,12 @@ async def api_locate(body: LocateBody, db: Session = Depends(get_db), ctx=Depend
         return {"ok": False, "message": "Für diesen Ort sind keine LEDs zugeordnet.", "targets": []}
     infos = controller_infos(db)
     await manager.show(infos, targets, clamp_duration(body.duration))
-    errors = {infos[c].name: s["error"] for c, s in manager.status().items() if s["error"] and c in infos}
     notes = sorted({t.note for t in targets if t.note})
+    if manager.starting:  # v0.38.13: Steckdose eingeschaltet, WLED startet – Anzeige folgt, kein Fehler
+        from ..services.power import STARTING_TEXT
+
+        return {"ok": True, "starting": True, "targets": len(targets), "notes": [STARTING_TEXT, *notes], "errors": {}}
+    errors = {infos[c].name: s["error"] for c, s in manager.status().items() if s["error"] and c in infos}
     return {"ok": not errors, "targets": len(targets), "notes": notes, "errors": errors}
 
 

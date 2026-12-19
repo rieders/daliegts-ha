@@ -311,6 +311,10 @@ class WledManager:
         self.presence: bool | None = None
         self.clocks: dict[int, dict] = {}  # Controller-ID -> Uhr-Einstellung (wled_clock.load)
         self.clock_tz = clk.DEFAULT_TZ
+        # v0.38.13: Anzeigen, die während des WLED-Starts (Steckdose gerade eingeschaltet) ankommen – je Controller
+        # die Liste der Aufrufe (info, targets, duration, token, exclusive); eine neue exklusive Anzeige ersetzt alles davor
+        self.pending: dict[int, list[tuple]] = {}
+        self._flush_task: asyncio.Task | None = None
 
     @property
     def client(self) -> httpx.AsyncClient:
@@ -340,6 +344,8 @@ class WledManager:
             return True
         except Exception as exc:  # noqa: BLE001
             st.last_error = f"{type(exc).__name__}: {exc}"[:300]
+            if power.enabled:  # v0.38.13: mit Hinweis (die Startzeit nach dem Einschalten ist zu diesem Zeitpunkt vorbei)
+                st.last_error = (power.boot_error or st.last_error) + f" – Steckdose an? IP-Adresse von WLED ({info.host}) richtig?"
             log.warning("WLED %s nicht erreichbar: %s", info.name, st.last_error)
             return False
 
@@ -367,6 +373,20 @@ class WledManager:
         return {k: v.get("n", f"Preset {k}") for k, v in data.items() if k != "0" and isinstance(v, dict)}
 
     # ---------------------------------------------------------- Anzeige
+    def probe(self, infos: list[CtrlInfo]):
+        """Abfrage für die Startphase: True, sobald einer der Controller auf /json/info antwortet."""
+        async def _up() -> bool:
+            for info in infos:
+                try:
+                    r = await self.client.get(f"{info.url}/json/info", timeout=1.5)
+                    if r.status_code == 200:
+                        return True
+                except Exception:  # noqa: BLE001
+                    continue
+            return False
+
+        return _up
+
     async def wake(self, info: CtrlInfo | None) -> None:
         """Schaltet bei Bedarf die WiFi-Steckdose ein und wartet, bis der Controller antwortet (echte Nutzung, kein Ruhemodus)."""
         if not power.enabled:
@@ -374,27 +394,53 @@ class WledManager:
         if info is None:
             power.touch()
             return
+        await power.ensure_on(self.probe([info]))
 
-        async def _up() -> bool:
-            try:
-                r = await self.client.get(f"{info.url}/json/info", timeout=1.5)
-                return r.status_code == 200
-            except Exception:  # noqa: BLE001
-                return False
+    def wake_background(self, infos: list[CtrlInfo]) -> None:
+        """Steckdose einschalten, ohne zu warten (Seitenaufruf, Binäruhr); WLED wird im Hintergrund abgefragt."""
+        if power.enabled and infos and not power.ready:
+            power.start(self.probe(infos))
+        elif power.enabled:
+            power.touch()
 
-        await power.ensure_on(_up)
+    @property
+    def starting(self) -> bool:
+        return power.enabled and power.booting
 
     async def show(self, infos: dict[int, CtrlInfo], targets: list[LightTarget], duration: float | None = None, exclusive: bool = True) -> int:
-        """Zeigt Ziele an. exclusive=True ersetzt bisherige Anzeigen auf den betroffenen Controllern."""
-        if power.enabled and targets:
-            await self.wake(next((infos[t.controller_id] for t in targets if t.controller_id in infos), None))
+        """Zeigt Ziele an. exclusive=True ersetzt bisherige Anzeigen auf den betroffenen Controllern.
+        v0.38.13: Ist die Steckdose aus oder WLED startet noch, wird die Anzeige gesammelt und nach dem Start gesendet
+        (letzter Zustand gewinnt) – der Aufruf wartet nicht."""
         self._token += 1
         token = self._token
         by_ctrl: dict[int, list[LightTarget]] = {}
         for t in targets:
             by_ctrl.setdefault(t.controller_id, []).append(t)
-        await asyncio.gather(*(self._show_on(infos[cid], tgs, duration, token, exclusive) for cid, tgs in by_ctrl.items() if cid in infos))
+        by_ctrl = {cid: tgs for cid, tgs in by_ctrl.items() if cid in infos}
+        if power.enabled and by_ctrl and not power.ready:
+            for cid, tgs in by_ctrl.items():
+                calls = [] if exclusive else self.pending.get(cid, [])
+                self.pending[cid] = [*calls, (infos[cid], tgs, duration, token, exclusive)]
+            power.start(self.probe([infos[c] for c in by_ctrl]))
+            if self._flush_task is None or self._flush_task.done():
+                self._flush_task = asyncio.get_running_loop().create_task(self._flush_after_boot())
+            return token
+        if power.enabled and by_ctrl:
+            power.touch()
+        await asyncio.gather(*(self._show_on(infos[cid], tgs, duration, token, exclusive) for cid, tgs in by_ctrl.items()))
         return token
+
+    async def _flush_after_boot(self) -> None:
+        """Nach der Startphase die gesammelten Anzeigen senden (auch wenn WLED nicht antwortet – dann mit Fehlermeldung)."""
+        while power.booting and power._boot_task is not None:
+            try:
+                await asyncio.shield(power._boot_task)
+            except Exception:  # noqa: BLE001
+                break
+        pending, self.pending = self.pending, {}
+        for calls in pending.values():
+            for info, tgs, duration, token, exclusive in calls:
+                await self._show_on(info, tgs, duration, token, exclusive)
 
     async def _show_on(self, info: CtrlInfo, targets: list[LightTarget], duration: float | None, token: int, exclusive: bool) -> None:
         st = self.states.get(info.id)
@@ -538,9 +584,13 @@ class WledManager:
             st.last_activity = time.monotonic()
             st.clock_pause_until = (int(time.time() // 60) + 1) * 60  # Binäruhr erst ab der nächsten Minute
             st.clock_shown = False
+            if power.enabled and not power.ready:  # Steckdose aus bzw. WLED startet: nichts zu löschen, nichts senden
+                st.saved_seg = None
+                return
             await self.post_state(info, {"on": False, "seg": self._seg_back(st)})
             st.saved_seg = None
 
+        self.pending.clear()  # v0.38.13: gesammelte Anzeigen verwerfen
         await asyncio.gather(*(_one(i) for i in infos.values()))
 
     async def count_through(self, info: CtrlInfo, step: int = 10) -> None:
@@ -566,9 +616,17 @@ class WledManager:
                 continue
             if st.idle_active or now < st.clock_pause_until or now < st.clock_retry:
                 continue
-            if power.enabled and power.is_on is False:  # Steckdose aus: nicht wecken, nicht als Fehler zählen
-                continue
             local = clk.local_now(self.clock_tz, utc)
+            if power.enabled and not power.ready:
+                # v0.38.13: Steckdose aus/unbekannt oder WLED startet: im aktiven Zeitfenster selbst einschalten
+                # (nicht nach „Alle LEDs aus“), außerhalb nicht – und nichts senden, nichts als Fehler zählen
+                if (not power.booting and cfg.get("enabled") and not st.manual_off and power.may_retry()
+                        and clk.in_window(cfg, local.strftime("%H:%M"))):
+                    self.wake_background([info])
+                    st.clock_dirty = True
+                elif power.boot_error and not power.booting:
+                    st.clock_warning = f"Binäruhr: {power.boot_error}"
+                continue
             if not cfg.get("enabled") or not clk.in_window(cfg, local.strftime("%H:%M")):
                 # Uhr war an: einmal ausschalten
                 if st.clock_shown and await self.post_state(info, {"on": False, "seg": {"id": info.segment_id, "frz": False}}, clock=True):
@@ -592,10 +650,16 @@ class WledManager:
                                     f"nächster Versuch in {delay} s.")
         return sent
 
+    def clock_wants_power(self, utc: datetime | None = None) -> bool:
+        """v0.38.13: Eine eingeschaltete Uhr ist gerade in ihrem Zeitfenster – die Steckdose soll dann nicht ausgehen."""
+        local = clk.local_now(self.clock_tz, utc).strftime("%H:%M")
+        return any(cfg.get("enabled") and clk.in_window(cfg, local) for cfg in self.clocks.values())
+
     def status(self) -> dict[int, dict]:
-        return {cid: {"error": st.last_error, "last_ok": st.last_ok, "active": len(st.highlights), "idle": st.idle_active,
-                      "warning": st.warning, "last_cmd": st.last_cmd, "clock_warning": st.clock_warning,
-                      "clock_shown": st.clock_shown}
+        starting = self.starting
+        return {cid: {"error": "" if starting else st.last_error, "last_ok": st.last_ok, "active": len(st.highlights), "idle": st.idle_active,
+                      "warning": st.warning, "last_cmd": st.last_cmd, "clock_warning": "" if starting else st.clock_warning,
+                      "clock_shown": st.clock_shown, "starting": starting, "pending": len(self.pending.get(cid, []))}
                 for cid, st in self.states.items()}
 
 
