@@ -80,7 +80,7 @@ class SearchQuery:
     origin: str = ""
     needs_review: bool = False
     params: list[ParamFilter] = field(default_factory=list)
-    special: str = ""  # platzhalter | ohne_ort | ohne_bestand
+    special: str = ""  # platzhalter | ohne_ort | ohne_bestand | ohne_preis | inventree_ohne_preis | altbestand | altbestand_ohne_wert
     limit: int = 200
     offset: int = 0
 
@@ -117,6 +117,18 @@ def search(db: Session, sq: SearchQuery) -> tuple[list[Item], int]:
         stmt = stmt.where(exists().where(and_(StockLot.item_id == Item.id, StockLot.location_id.is_(None))))
     elif sq.special == "ohne_bestand":
         stmt = stmt.where(~exists().where(StockLot.item_id == Item.id))
+    elif sq.special in ("ohne_preis", "inventree_ohne_preis"):  # v0.38.11: kein Einkaufspreis, kein Shop-Preis, kein Wert
+        from ..models import ExternalId, PriceInfo
+
+        stmt = stmt.where(Item.purchase_price.is_(None), Item.collector_value.is_(None),
+                          ~exists().where(PriceInfo.item_id == Item.id))
+        if sq.special == "inventree_ohne_preis":
+            stmt = stmt.where(exists().where(and_(ExternalId.source == "inventree", ExternalId.entity == "item",
+                                                  ExternalId.entity_id == Item.id)))
+    elif sq.special == "altbestand":
+        stmt = stmt.where(Item.legacy_stock.is_(True))
+    elif sq.special == "altbestand_ohne_wert":
+        stmt = stmt.where(Item.legacy_stock.is_(True), Item.collector_value.is_(None))
     if sq.footprint_id:
         stmt = stmt.where(Item.footprint_id == sq.footprint_id)
     if sq.origin:

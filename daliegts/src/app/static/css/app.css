@@ -838,3 +838,8 @@ body.ls-open { overflow: hidden; }
 @media (max-width: 600px) {
   .row > .grow:has(> .lp-wrap), .row > .lp-wrap { flex: 1 1 100%; min-width: 0 !important; }
 }
+/* v0.38.11: Preis & Wert am Artikel */
+.pricebar .pv-tap { text-decoration: none; color: inherit; cursor: pointer; border-bottom: 1px dashed var(--border, #bbb); }
+.pricebar .pv-edit { flex-basis: 100%; gap: 6px; align-items: center; margin-top: 4px; }
+.pricebar .pv-sugg { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 4px; padding: 6px 8px;
+  border: 1px solid var(--border, #ddd); border-radius: 8px; background: var(--hover, rgba(0,0,0,.03)); }

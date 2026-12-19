@@ -5,6 +5,9 @@ Wert je Einheit (in dieser Reihenfolge):
 2. zuletzt bezahlter Preis aus der Einkaufsliste (Wareneingang)
 3. günstigster aktueller Shop-Preis der kleinsten Staffel (Wiederbeschaffungswert)
 Artikel ohne jeden Preis werden gezählt und verlinkt, aber nicht bewertet.
+
+v0.38.11: Altbestand (nicht gekauft) wird nie mit Einkaufs-/Shop-Preisen bewertet, sondern mit seinem Zeitwert je Einheit
+(Item.collector_value, meist geschätzt). „Einkaufswert“ und „Zeitwert Altbestand“ stehen getrennt, value ist die Summe.
 """
 from __future__ import annotations
 
@@ -23,7 +26,8 @@ from .locations import TreeCache
 
 IN_KINDS = {"created", "added", "returned", "imported"}
 OUT_KINDS = {"removed", "loan"}
-SOURCES = {"kauf": "Kaufpreis", "einkauf": "zuletzt bezahlt", "shop": "Shop-Preis"}
+SOURCES = {"kauf": "Kaufpreis", "einkauf": "zuletzt bezahlt", "shop": "Shop-Preis", "zeitwert": "Zeitwert (Altbestand)",
+           "zeitwert_geschaetzt": "Zeitwert geschätzt (Altbestand)"}
 
 
 def unit_values(db: Session) -> dict[int, tuple[float, str]]:
@@ -44,6 +48,11 @@ def unit_values(db: Session) -> dict[int, tuple[float, str]]:
     # 1. Kaufpreis
     for iid, price in db.execute(select(Item.id, Item.purchase_price).where(Item.purchase_price.is_not(None), Item.purchase_price > 0)):
         out[iid] = (price, "kauf")
+    # v0.38.11: Altbestand nur mit Zeitwert
+    for iid, cv, meta in db.execute(select(Item.id, Item.collector_value, Item.value_meta).where(Item.legacy_stock.is_(True))):
+        out.pop(iid, None)
+        if cv is not None:
+            out[iid] = (cv, "zeitwert_geschaetzt" if (meta or {}).get("estimated") else "zeitwert")
     return out
 
 
@@ -60,7 +69,11 @@ class Inventory:
     items: int = 0
     lots: int = 0
     qty: float = 0
-    value: float = 0
+    value: float = 0              # Summe aus Einkaufswert und Zeitwert Altbestand
+    purchase_value: float = 0     # v0.38.11: Einkaufswert (gekaufte Ware)
+    legacy_value: float = 0       # v0.38.11: Zeitwert Altbestand
+    legacy_estimated: float = 0   # davon geschätzt
+    legacy_items: int = 0
     valued_items: int = 0
     unpriced: list = field(default_factory=list)  # Artikel mit Bestand, aber ohne Preis
     coarse_items: int = 0
@@ -90,7 +103,9 @@ def inventory(db: Session, kind_names: dict[str, str] | None = None) -> Inventor
     items = {i.id: i for i in db.scalars(select(Item).where(Item.active.is_(True))).unique()}
     inv.items = len(items)
     for it in items.values():
-        if it.collector_value:
+        if it.legacy_stock:
+            inv.legacy_items += 1
+        elif it.collector_value:
             inv.collector_value += it.collector_value
     for lot in db.scalars(select(StockLot).where(StockLot.status.notin_(("lost", "used")))):
         it = items.get(lot.item_id)
@@ -104,6 +119,12 @@ def inventory(db: Session, kind_names: dict[str, str] | None = None) -> Inventor
         value = qty * price[0] if price else 0.0
         inv.qty += qty
         inv.value += value
+        if it.legacy_stock:
+            inv.legacy_value += value
+            if price and price[1] == "zeitwert_geschaetzt":
+                inv.legacy_estimated += value
+        else:
+            inv.purchase_value += value
         rec = per_item.setdefault(it.id, [it, 0.0, 0.0, price[1] if price else ""])
         rec[1] += qty
         rec[2] += value

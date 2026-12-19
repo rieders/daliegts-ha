@@ -32,20 +32,52 @@
         {% if item.variant_of %}<span class="badge">Variante von <a href="/artikel/{{ item.variant_of_id }}">{{ item.variant_of.name }}</a></span>{% endif %}
       </div>
       <div style="font-size:1.4rem;margin-top:8px"><b>{{ stock_label(item) }}</b>{% if item.min_stock %} <span class="muted small">min. {{ item.min_stock|qty }}</span>{% endif %}</div>
-      {# v0.38.5: Preis sichtbar – Einkaufspreis, günstigste bekannte Quelle, Bestandswert #}
+      {# v0.38.5: Preis sichtbar · v0.38.11: Altbestand/Zeitwert, „Nachkauf ab …“, Tipp auf die Anzeige = Direkt-Eingabe #}
       {% if me.can('prices') or me.can('purchasing') %}
-      <div class="pricebar small" id="preis">
-        {% if price.purchase_price is not none %}<span>Einkauf <b>{{ price.purchase_price|price }}</b>/{{ item.unit }}</span>{% endif %}
-        {% if price.best %}{% set bsp = price.best[0] %}<span>günstigste Quelle <b>{{ price.best_unit|price }}</b>/{{ item.unit }} bei <a href="#bezug">{{ bsp.supplier.name }}</a>{% if is_marketplace(bsp.supplier) %} <span class="badge warn" title="Marktplatz: Lieferzeit und Versand beachten">Marktplatz</span>{% endif %}
+      {% set can_price = me.can('prices', 2) and me.can('items', 2) %}{% set u = item.unit %}
+      <div class="pricebar small" id="preis" x-data="{edit: false}">
+        {% if pv.legacy %}
+        <span data-price-main="altbestand">{% if can_price %}<button type="button" class="linkbtn pv-tap" @click="edit = !edit" title="Tippen: Wert eingeben">{% endif %}<span class="badge">Altbestand</span> ·
+          {% if pv.value is not none %}Wert <b>{{ pv.value|price }}</b>/{{ u }}{% if pv.value_estimated %} <span class="muted" title="{{ pv.value_label }}">(geschätzt)</span>{% endif %}
+          {% else %}Wert unbekannt{% endif %}{% if can_price %}</button>{% endif %}
+          {% if pv.value is none and can_price %} – <form method="post" action="/artikel/{{ item.id }}/wert-schaetzen" class="inline"><button class="linkbtn">schätzen</button></form>{% endif %}</span>
+        {% elif pv.purchase is not none %}
+        <span data-price-main="einkauf">{% if can_price %}<button type="button" class="linkbtn pv-tap" @click="edit = !edit" title="Tippen: Preis ändern">{% endif %}Einkauf <b>{{ pv.purchase|price }}</b>/{{ u }}{% if can_price %}</button>{% endif %}</span>
+        {% endif %}
+        {% if price.best %}{% set bsp = price.best[0] %}<span data-price-reorder>Nachkauf ab <b>{{ price.best_unit|price }}</b>/{{ u }} bei <a href="#bezug">{{ bsp.supplier.name }}</a>{% if is_marketplace(bsp.supplier) %} <span class="badge warn" title="Marktplatz: Lieferzeit und Versand beachten">Marktplatz</span>{% endif %}
           <span class="muted">({{ price_basis }}{% if need != 1 %}, für {{ need|qty }}{% endif %})</span></span>{% endif %}
-        {% if price.stock_value is not none %}<span>Bestandswert <b>{{ price.stock_value|euro }}</b>{% if price.estimated %} <span class="muted">(aus Shop-Preis geschätzt)</span>{% endif %}</span>{% endif %}
-        {% if price.purchase_price is none and not price.best %}
+        {% if not pv.legacy and pv.value is not none %}<span data-price-value>{{ 'Zeitwert' if pv.value_estimated else 'Sammlerwert' }} <b>{{ pv.value|price }}</b>/{{ u }}{% if pv.value_estimated %} <span class="muted" title="{{ pv.value_label }}">(geschätzt)</span>{% endif %}</span>{% endif %}
+        {% if pv.stock_value is not none %}<span>{{ 'Zeitwert Bestand' if pv.stock_value_kind == 'zeitwert' else 'Bestandswert' }} <b>{{ pv.stock_value|euro }}</b>{% if pv.stock_value_kind == 'shop' %} <span class="muted">(aus Shop-Preis geschätzt)</span>{% elif pv.stock_value_kind == 'zeitwert' and pv.value_estimated %} <span class="muted">(geschätzt)</span>{% endif %}</span>{% endif %}
+        {% if pv.nothing %}
           {% if online_active and me.can('items', 2) %}<a class="btn sm" href="/artikel/{{ item.id }}/online">Kein Preis – Online suchen</a>
           {% else %}<span class="muted">Kein Preis bekannt</span>{% if me.can('items', 2) %} <a href="#bezug">Bezugsquelle eintragen</a>{% endif %}{% endif %}
+          {% if can_price %}<button type="button" class="linkbtn" @click="edit = !edit">Preis eingeben</button>{% endif %}
         {% endif %}
-        {% if price.suggestion and me.can('prices', 2) and me.can('items', 2) %}
+        {% if price.suggestion and not pv.legacy and can_price %}
         <form method="post" action="/artikel/{{ item.id }}/einkaufspreis" class="inline"><input type="hidden" name="price" value="{{ price.suggestion[0] }}">
           <span class="muted">Einkaufspreis leer –</span> <button class="linkbtn">Vorschlag {{ price.suggestion[0]|price }} ({{ price.suggestion[1] }}) übernehmen</button></form>{% endif %}
+        {% if can_price %}
+        <form method="post" action="/artikel/{{ item.id }}/wert" class="pv-edit row" x-show="edit" x-cloak data-direct-entry>
+          <input type="hidden" name="modus" value="{{ pv.edit_mode }}">
+          {% set cur = pv.value if pv.edit_mode == 'wert' else pv.purchase %}
+          <label class="inline">{{ 'Wert' if pv.edit_mode == 'wert' else 'Preis' }} je {{ u }}
+            <input name="wert" inputmode="decimal" style="width:7em" value="{{ ('%g'|format(cur))|replace('.', ',') if cur is not none else '' }}" placeholder="0,00"> €</label>
+          <button class="btn sm primary">Speichern</button>
+          {% if pv.edit_mode == 'wert' %}<button class="btn sm" formaction="/artikel/{{ item.id }}/wert-schaetzen">Wert schätzen</button>
+          {% elif online_active and me.can('items', 2) %}<a class="btn sm" href="/artikel/{{ item.id }}/online">Online suchen</a>{% endif %}
+        </form>{% endif %}
+        {% if pv.suggestion and can_price %}{% set sg = pv.suggestion %}
+        <div class="pv-sugg" data-value-suggestion>
+          <span>Schätzung{% if sg.rare %} <span class="badge warn" title="Seltenes Alt-Teil: kein Wert aus Neuteilen – bitte prüfen">selten – bitte prüfen</span>{% endif %}:
+            <b>{{ sg.suggested|price }}</b>/{{ u }} · Spanne {{ sg.low|price }}–{{ sg.high|price }} · <span class="muted">{{ value_sources.get(sg.source, sg.source) }}</span></span>
+          <form method="post" action="/artikel/{{ item.id }}/wert-uebernehmen" class="inline"><button class="btn sm primary">Übernehmen</button></form>
+          {% if pv.value is not none %}<span class="muted">(ersetzt {{ pv.value|price }})</span>{% endif %}
+          <form method="post" action="/artikel/{{ item.id }}/wert-verwerfen" class="inline"><button class="linkbtn">verwerfen</button></form>
+          {% if sg.reason or sg.basis %}<div class="muted">{{ sg.reason }}{% if sg.basis and sg.source == 'shop' %} – {{ sg.basis }}{% endif %}</div>{% endif %}
+        </div>{% endif %}
+        {% if pv.suggest_legacy and me.can('items', 2) %}
+        <form method="post" action="/artikel/{{ item.id }}/altbestand" class="inline" data-suggest-legacy><input type="hidden" name="an" value="1">
+          <span class="muted">Herkunft {{ item.origin }} –</span> <button class="linkbtn">als Altbestand markieren (nicht gekauft)?</button></form>{% endif %}
       </div>{% endif %}
       {% if buy_state(item.id) %}<div style="margin-top:4px">{{ buy_badge(item.id, detail=True) }}</div>
       {% elif item.below_min %}<div class="small" style="margin-top:4px"><span class="badge warn">unter Mindestbestand</span> <a href="#bezug">noch nicht bestellt – auf die Einkaufsliste setzen</a></div>{% endif %}
@@ -165,7 +197,8 @@
       {% if item.historic_manufacturer %}<dt>Hist. Hersteller</dt><dd>{{ item.historic_manufacturer }}</dd>{% endif %}
       {% if item.date_code %}<dt>Datumscode</dt><dd>{{ item.date_code }}</dd>{% endif %}
       {% if item.condition %}<dt>Zustand</dt><dd>{{ item.condition }}</dd>{% endif %}
-      {% if item.collector_value %}<dt>Sammlerwert</dt><dd>{{ '%.2f'|format(item.collector_value) }} €</dd>{% endif %}
+      {% if item.legacy_stock %}<dt>Altbestand</dt><dd>ja (nicht gekauft)</dd>{% endif %}
+      {% if item.collector_value is not none %}<dt>Zeit-/Sammlerwert</dt><dd>{{ item.collector_value|price }}/{{ item.unit }}{% if pv.value_label %} <span class="small muted">({{ pv.value_label }})</span>{% endif %}</dd>{% endif %}
       {% if item.tags %}<dt>Tags</dt><dd>{{ item.tags }}</dd>{% endif %}
       <dt>Einheit</dt><dd>{{ item.unit }} · {{ STOCK_MODES.get(item.stock_mode) }}</dd>
       {% if item.purchase_date %}<dt>Gekauft</dt><dd>{{ item.purchase_date|dt }}{% if item.purchase_vendor %} bei {{ item.purchase_vendor }}{% endif %}{% if item.purchase_price %} · {{ '%.2f'|format(item.purchase_price) }} €{% endif %}</dd>{% endif %}

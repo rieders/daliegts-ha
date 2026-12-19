@@ -1,10 +1,33 @@
 {% extends "base.html" %}
 {% from "partials/macros.html" import locpicker %}
-{% block title %}{{ 'Bearbeiten' if item else 'Neuer Artikel' }}{% endblock %}
+{% block title %}{{ 'Bearbeiten' if item else 'Neuer Artikel' }}<script>
+// v0.38.11: Abschnitt „Preis & Wert“ – Altbestand bei Ost-Herkunft vorschlagen (nicht erzwingen), „Wert schätzen“ ohne Speichern
+function itemPriceForm(legacy, origin, itemId) {
+  return {
+    legacy, origin, legacyTouched: false, estBusy: false, estMsg: "", estSug: null,
+    async estimate() {
+      this.estBusy = true; this.estMsg = "schätze …"; this.estSug = null;
+      try {
+        const r = await fetch(lwUrl("/artikel/" + itemId + "/wert-schaetzen"), { method: "POST", credentials: "same-origin", headers: { Accept: "application/json" } });
+        const j = await r.json();
+        if (j.ok && j.suggestion) {
+          const s = j.suggestion, f = (v) => Number(v).toFixed(2).replace(".", ",") + " €";
+          this.estSug = s.suggested;
+          this.estMsg = "Schätzung " + f(s.suggested) + " (" + f(s.low) + "–" + f(s.high) + ")" + (s.rare ? " – seltenes Alt-Teil, bitte prüfen" : "") + (s.reason ? ": " + s.reason : "");
+        } else this.estMsg = j.message || j.detail || "Keine Schätzung möglich.";
+      } catch (e) { this.estMsg = "Schätzen fehlgeschlagen."; }
+      this.estBusy = false;
+    },
+  };
+}
+</script>
+{% endblock %}
 {% block content %}
 <h1>{{ item.name if item else 'Neuer Artikel' }}</h1>
 {% if not item %}<div class="note" style="margin-bottom:12px">Gängiges Bauteil? Im <a href="/katalog">Bauteil-Katalog</a> geht es schneller – Beschreibung, Parameter und Bild werden übernommen.</div>{% endif %}
-<form method="post" enctype="multipart/form-data" action="{{ '/artikel/%d/bearbeiten'|format(item.id) if item else '/artikel/neu' }}" data-draft="{{ 'artikel-%d'|format(item.id) if item else 'artikel-neu' }}">
+<form method="post" enctype="multipart/form-data" action="{{ '/artikel/%d/bearbeiten'|format(item.id) if item else '/artikel/neu' }}" data-draft="{{ 'artikel-%d'|format(item.id) if item else 'artikel-neu' }}"
+  x-data='itemPriceForm({{ "true" if item and item.legacy_stock else "false" }}, {{ (item.origin if item else "")|tojson }}, {{ item.id if item else "null" }})'
+  @change="if ($event.target.name === 'origin') origin = $event.target.value">
 <div class="cols-2">
 <div>
   <div class="card">
@@ -64,18 +87,42 @@
     <label>oder Bild-URL</label><input name="image_url" type="url" placeholder="https://…">
   </div>
   <details class="card more" {{ 'open' if item and (item.origin or item.historic_manufacturer) }}><summary>Alt-/DDR-Bauteil</summary>
-    <label>Herkunft</label><select name="origin"><option value="">–</option>{% for o in ['DDR','UdSSR','CSSR','West','unbekannt'] %}<option {{ 'selected' if item and item.origin == o }}>{{ o }}</option>{% endfor %}</select>
+    <label>Herkunft</label><select name="origin" @change="if (['DDR','UdSSR','CSSR'].includes($event.target.value) && !legacyTouched) legacy = true"><option value="">–</option>{% for o in ['DDR','UdSSR','CSSR','West','unbekannt'] %}<option {{ 'selected' if item and item.origin == o }}>{{ o }}</option>{% endfor %}</select>
     <label>Hist. Hersteller</label><input name="historic_manufacturer" list="histm" value="{{ item.historic_manufacturer if item else '' }}">
     <datalist id="histm"><option>HFO</option><option>Mikroelektronik Erfurt</option><option>ZMD</option><option>RFT</option><option>WF Berlin</option><option>KWH</option><option>Robotron</option><option>Tesla</option><option>Frolyt</option></datalist>
     <div class="fields"><div><label>Datumscode</label><input name="date_code" value="{{ item.date_code if item else '' }}"></div>
-      <div><label>Zustand</label><input name="condition" list="cond" value="{{ item.condition if item else '' }}"><datalist id="cond"><option>neu/OVP</option><option>gebraucht</option><option>ausgebaut</option><option>defekt</option></datalist></div>
-      <div><label>Sammlerwert €</label><input name="collector_value" value="{{ item.collector_value or '' if item else '' }}"></div></div>
+      <div><label>Zustand</label><input name="condition" list="cond" value="{{ item.condition if item else '' }}"><datalist id="cond"><option>neu/OVP</option><option>gebraucht</option><option>ausgebaut</option><option>defekt</option></datalist></div></div>
+    <p class="small muted">Zeit-/Sammlerwert und „Altbestand“ stehen im Abschnitt „Preis &amp; Wert“.</p>
   </details>
-  <details class="card more" {{ 'open' if item and item.kind in ('werkzeug','geraet') }}><summary>Werkzeug / Gerät: Kauf & Garantie</summary>
-    <div class="fields">
+  {# v0.38.11: Preis & Wert – immer sichtbar, für alle Artikelarten #}
+  {% set vm = (item.value_meta or {}) if item else {} %}
+  <div class="card" id="preis-wert" data-price-section>
+    <h2>Preis &amp; Wert</h2>
+    <input type="hidden" name="price_section" value="1">
+    <label class="inline"><input type="checkbox" name="legacy_stock" value="1" x-model="legacy" @change="legacyTouched = true"> Altbestand (nicht gekauft)</label>
+    <p class="small muted" x-show="legacy" x-cloak>Kein Einkaufspreis – der Wert ist ein Zeit-/Sammlerwert (meist geschätzt).</p>
+    <p class="small muted" x-show="!legacy && ['DDR','UdSSR','CSSR'].includes(origin)" x-cloak>Ost-Herkunft: meist Altbestand – Häkchen setzen, wenn nicht gekauft.</p>
+    <div class="fields" x-show="!legacy">
+      <div><label>Einkaufspreis je Einheit €</label><input name="purchase_price" inputmode="decimal" value="{{ ('%g'|format(item.purchase_price))|replace('.', ',') if item and item.purchase_price is not none else '' }}"></div>
+      <div><label>Gekauft bei</label><input name="purchase_vendor" value="{{ item.purchase_vendor if item else '' }}"></div>
       <div><label>Kaufdatum</label><input type="date" name="purchase_date" value="{{ item.purchase_date or '' if item else '' }}"></div>
-      <div><label>Händler</label><input name="purchase_vendor" value="{{ item.purchase_vendor if item else '' }}"></div>
-      <div><label>Preis €</label><input name="purchase_price" value="{{ item.purchase_price or '' if item else '' }}"></div>
+    </div>
+    <div class="fields">
+      <div><label>Zeit-/Sammlerwert je Einheit €</label><input name="collector_value" inputmode="decimal" x-ref="cv"
+        value="{{ ('%g'|format(item.collector_value))|replace('.', ',') if item and item.collector_value is not none else '' }}"></div>
+      <div><label class="inline" style="margin-top:1.6em"><input type="checkbox" name="value_estimated" value="1" x-ref="est"
+        {{ 'checked' if (not item) or item.collector_value is none or vm.get('estimated') or (item.value_meta is none and (item.legacy_stock or item.origin in ('DDR', 'UdSSR', 'CSSR'))) }}> geschätzt</label></div>
+    </div>
+    {% if item and vm.get('estimated') %}<p class="small muted" data-value-meta>Geschätzt{% if vm.get('date') %} am {{ vm.date[8:10] }}.{{ vm.date[5:7] }}.{{ vm.date[:4] }}{% endif %}{% if vm.get('source') %} · {{ value_sources.get(vm.source, vm.source) }}{% endif %}{% if vm.get('low') is not none and vm.get('high') is not none %} · Spanne {{ vm.low|price }}–{{ vm.high|price }}{% endif %}</p>{% endif %}
+    {% if item %}
+    <div class="row" style="margin-top:6px">
+      <button type="button" class="btn sm" :disabled="estBusy" @click="estimate()">Wert schätzen</button>
+      <span class="small" x-text="estMsg"></span>
+      <button type="button" class="btn sm" x-show="estSug !== null" x-cloak @click="$refs.cv.value = String(estSug).replace('.', ','); $refs.est.checked = true; estMsg = 'übernommen – mit „Speichern“ sichern'; estSug = null">Übernehmen</button>
+    </div>{% endif %}
+  </div>
+  <details class="card more" {{ 'open' if item and (item.kind in ('werkzeug','geraet') or item.warranty_until) }}><summary>Werkzeug / Gerät: Garantie</summary>
+    <div class="fields">
       <div><label>Garantie bis</label><input type="date" name="warranty_until" value="{{ item.warranty_until or '' if item else '' }}"></div>
     </div>
     <p class="small muted">Rechnung als Anhang (Art „Rechnung“) auf der Artikelseite hinzufügen.</p>
@@ -88,4 +135,25 @@
 </div>
 <div class="row"><button class="btn primary big">Speichern</button><a class="btn" href="{{ '/artikel/%d'|format(item.id) if item else '/suche' }}">Abbrechen</a></div>
 </form>
+<script>
+// v0.38.11: Abschnitt „Preis & Wert“ – Altbestand bei Ost-Herkunft vorschlagen (nicht erzwingen), „Wert schätzen“ ohne Speichern
+function itemPriceForm(legacy, origin, itemId) {
+  return {
+    legacy, origin, legacyTouched: false, estBusy: false, estMsg: "", estSug: null,
+    async estimate() {
+      this.estBusy = true; this.estMsg = "schätze …"; this.estSug = null;
+      try {
+        const r = await fetch(lwUrl("/artikel/" + itemId + "/wert-schaetzen"), { method: "POST", credentials: "same-origin", headers: { Accept: "application/json" } });
+        const j = await r.json();
+        if (j.ok && j.suggestion) {
+          const s = j.suggestion, f = (v) => Number(v).toFixed(2).replace(".", ",") + " €";
+          this.estSug = s.suggested;
+          this.estMsg = "Schätzung " + f(s.suggested) + " (" + f(s.low) + "–" + f(s.high) + ")" + (s.rare ? " – seltenes Alt-Teil, bitte prüfen" : "") + (s.reason ? ": " + s.reason : "");
+        } else this.estMsg = j.message || j.detail || "Keine Schätzung möglich.";
+      } catch (e) { this.estMsg = "Schätzen fehlgeschlagen."; }
+      this.estBusy = false;
+    },
+  };
+}
+</script>
 {% endblock %}

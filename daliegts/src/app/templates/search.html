@@ -13,12 +13,16 @@
     <div class="fields">
       <div><label>Kategorie</label><select name="kategorie"><option value="">alle</option>{% for id, p in cats %}<option value="{{ id }}" {{ 'selected' if sq.category_id == id }}>{{ p }}</option>{% endfor %}</select></div>
       <div><label>Art</label><select name="art"><option value="">alle</option>{% for k, v in ITEM_KINDS.items() %}<option value="{{ k }}" {{ 'selected' if sq.kind == k }}>{{ v }}</option>{% endfor %}</select></div>
-      <div><label>Herkunft</label><select name="herkunft"><option value="">alle</option>{% for o in ['DDR','UdSSR','West'] %}<option {{ 'selected' if sq.origin == o }}>{{ o }}</option>{% endfor %}</select></div>
+      <div><label>Herkunft</label><select name="herkunft"><option value="">alle</option>{% for o in ['DDR','UdSSR','CSSR','West'] %}<option {{ 'selected' if sq.origin == o }}>{{ o }}</option>{% endfor %}</select></div>
       <div><label>Lagerort (inkl. Unterorte)</label><input name="ort" value="{{ ort }}" data-locpicker placeholder="Name, Pfad oder Code"></div>
       <div><label>Nur</label><select name="nur"><option value="">alle Artikel</option>
         <option value="platzhalter" {{ 'selected' if nur == 'platzhalter' }}>Platzhalter aus dem Import („Unbenannt …“)</option>
         <option value="ohne_ort" {{ 'selected' if nur == 'ohne_ort' }}>Bestand ohne Lagerort</option>
-        <option value="ohne_bestand" {{ 'selected' if nur == 'ohne_bestand' }}>ohne Bestand</option></select></div>
+        <option value="ohne_bestand" {{ 'selected' if nur == 'ohne_bestand' }}>ohne Bestand</option>
+        <option value="ohne_preis" {{ 'selected' if nur == 'ohne_preis' }}>ohne Preis und Wert</option>
+        <option value="inventree_ohne_preis" {{ 'selected' if nur == 'inventree_ohne_preis' }}>aus InvenTree importiert, ohne Preis</option>
+        <option value="altbestand" {{ 'selected' if nur == 'altbestand' }}>Altbestand</option>
+        <option value="altbestand_ohne_wert" {{ 'selected' if nur == 'altbestand_ohne_wert' }}>Altbestand ohne Wert</option></select></div>
     </div>
     <div class="row" style="margin-top:8px">
       <label class="inline"><input type="checkbox" name="unter_min" value="1" {{ 'checked' if sq.below_min }}> unter Mindestbestand</label>
@@ -39,30 +43,35 @@
 
 {% if items %}
 {% set can_bulk = me.can('items', 2) or me.can('stock', 2) or me.can('labels') %}
-<form method="post" action="/artikel/sammel" x-data="{sel: [], act: '', ids: {{ items|map(attribute='id')|list|tojson }} }" @submit="if (!sel.length) { $event.preventDefault(); toast('Bitte Artikel auswählen'); }">
+<form method="post" action="/artikel/sammel" x-data="{sel: [], act: '', all: false, ids: {{ items|map(attribute='id')|list|tojson }} }" @submit="if (!sel.length && !(all && ['altbestand', 'wert_schaetzen'].includes(act))) { $event.preventDefault(); toast('Bitte Artikel auswählen'); }">
+<input type="hidden" name="filter" value="{{ request.query_params|string }}">
 <div class="row spread" style="margin-bottom:8px">
   <span class="row">{% if can_bulk %}<label class="inline" title="Alle auf dieser Seite"><input type="checkbox" @change="sel = $event.target.checked ? [...ids] : []" :checked="sel.length === ids.length"> alle</label>{% endif %}
   <span class="muted">{{ total }} {{ 'Treffer' if (sq.q or sq.category_id or sq.location_id or sq.kind or nur or sq.below_min or sq.needs_review) else 'Artikel insgesamt (A–Z)' }}{% if total > 100 %} · Seite {{ seite }} von {{ ((total - 1) // 100) + 1 }}{% endif %}</span></span>
+  {% if me.can('items', 2) %}<button type="button" class="btn sm ghost" @click="all = true; act = act || 'altbestand'" title="Altbestand markieren oder Wert schätzen – für alle Treffer dieses Filters">Alle {{ total }} Treffer …</button>{% endif %}
   {% if has_wled() and me.can('wled_show') %}<button class="btn btn-led sm" data-locate='{"item_ids": {{ items[:40]|map(attribute="id")|list|tojson }} }'>💡 Alle Treffer anzeigen</button>{% endif %}
 </div>
 <div class="itemlist">{% for item in items %}
   {% if can_bulk %}<div class="selrow" :class="{on: sel.includes({{ item.id }})}"><input type="checkbox" name="ids" value="{{ item.id }}" x-model.number="sel" aria-label="{{ item.name }} auswählen">{{ item_row(item, tc) }}</div>
   {% else %}{{ item_row(item, tc) }}{% endif %}{% endfor %}</div>
 {% if can_bulk %}
-<div class="bulkbar" x-show="sel.length" x-cloak>
-  <b x-text="sel.length + ' ausgewählt'"></b>
+<div class="bulkbar" x-show="sel.length || all" x-cloak>
+  <b x-text="all ? 'alle {{ total }} Treffer' : sel.length + ' ausgewählt'"></b>
+  <input type="hidden" name="alle_treffer" :value="all ? '1' : ''">
   <select name="action" x-model="act" required style="width:auto">
     <option value="">Aktion wählen …</option>
-    {% if me.can('stock', 2) %}<option value="umlagern">Alle Bestände umlagern nach …</option>{% endif %}
-    {% if me.can('items', 2) %}<option value="kategorie">Kategorie setzen …</option>{% endif %}
-    {% if me.can('labels') %}<option value="etiketten">🏷 Etiketten drucken</option>{% endif %}
-    {% if me.has_right('items', 4) %}<option value="loeschen">Löschen (inkl. Bestände)</option>{% endif %}
+    {% if me.can('stock', 2) %}<option value="umlagern" x-show="!all">Alle Bestände umlagern nach …</option>{% endif %}
+    {% if me.can('items', 2) %}<option value="kategorie" x-show="!all">Kategorie setzen …</option>
+    <option value="altbestand">Als Altbestand markieren</option>
+    <option value="wert_schaetzen">Wert schätzen (nur ohne Wert)</option>{% endif %}
+    {% if me.can('labels') %}<option value="etiketten" x-show="!all">🏷 Etiketten drucken</option>{% endif %}
+    {% if me.has_right('items', 4) %}<option value="loeschen" x-show="!all">Löschen (inkl. Bestände)</option>{% endif %}
   </select>
   <input name="ziel" data-locpicker placeholder="Ziel-Lagerort" x-show="act === 'umlagern'" :required="act === 'umlagern'" style="width:220px">
   <select name="kategorie" x-show="act === 'kategorie'" style="width:auto"><option value="">– keine –</option>{% for id, p in cats %}<option value="{{ id }}">{{ p }}</option>{% endfor %}</select>
   <button class="btn primary" :class="{warn: act === 'loeschen'}" :disabled="!act"
           @click="if (act === 'loeschen' && !confirm(sel.length + ' Artikel inkl. Bestände endgültig löschen?')) $event.preventDefault()">Ausführen</button>
-  <button type="button" class="btn ghost" @click="sel = []">✕</button>
+  <button type="button" class="btn ghost" @click="sel = []; all = false">✕</button>
 </div>
 {% endif %}
 </form>

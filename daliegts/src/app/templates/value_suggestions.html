@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Wert-Vorschläge{% endblock %}
+{% block content %}
+<h1>Wert-Vorschläge <span class="badge">{{ rows|length }}</span></h1>
+<p class="muted">Geschätzte Zeit-/Sammlerwerte je Einheit, die noch bestätigt werden müssen – seltene Alt-Teile und KI-Schätzungen.
+  Ein vorhandener Wert wird nur ersetzt, wenn du es ausdrücklich ankreuzt. Gewöhnliche Teile mit Shop-Preis wurden in der Massenaktion bereits eingetragen (gekennzeichnet „geschätzt“).</p>
+
+{% if job %}
+<div class="card" data-value-job x-data="{st: null}" x-init="const tick = async () => { const r = await fetch(lwUrl('/jobs/{{ job }}'), {credentials: 'same-origin'}); if (!r.ok) return; st = await r.json(); if (!st.finished) setTimeout(tick, 1500); else setTimeout(() => lwGo('/wertvorschlaege'), 1500) }; tick()">
+  <div class="row spread"><b>Wert schätzen läuft</b>
+    <button type="button" class="btn sm ghost" x-show="st && !st.finished" @click="fetch(lwUrl('/jobs/{{ job }}/abbrechen'), {method: 'POST', credentials: 'same-origin'})">Abbrechen</button></div>
+  <template x-if="st"><div class="small">
+    <span x-text="st.done + ' von ' + st.total + ' Artikeln · ' + st.linked + ' eingetragen · ' + st.asked + ' Vorschläge'"></span>
+    <span x-show="st.finished" class="muted"> – fertig</span>
+    <ul class="muted"><template x-for="m in st.messages.slice(-8)"><li x-text="m"></li></template></ul>
+  </div></template>
+  <p class="small muted">Gedrosselt (Shops werden geschont). Bei Abbruch setzt der Nachtlauf mit den restlichen Artikeln fort.</p>
+</div>
+{% endif %}
+
+{% if rows %}
+<form method="post" action="/wertvorschlaege" x-data="{sel: {{ rows|rejectattr('collector_value', 'ne', none)|map(attribute='id')|list|tojson }} }">
+<div class="table-wrap"><table>
+  <tr><th></th><th>Artikel</th><th class="num">Vorschlag</th><th>Spanne</th><th>Quelle / Begründung</th><th class="num">jetzt</th></tr>
+  {% for it in rows %}{% set sg = it.value_suggestion %}
+  <tr data-suggestion-row="{{ it.id }}">
+    <td><input type="checkbox" name="ids" value="{{ it.id }}" x-model.number="sel" aria-label="{{ it.name }} auswählen"></td>
+    <td><a href="/artikel/{{ it.id }}#preis">{{ it.name }}</a>{% if it.origin %} <span class="badge warn">{{ it.origin }}</span>{% endif %}
+      {% if sg.rare %}<span class="badge warn" title="Seltenes Alt-Teil: kein Wert aus Neuteilen">selten – bitte prüfen</span>{% endif %}</td>
+    <td class="num"><b>{{ sg.suggested|price }}</b>/{{ it.unit }}</td>
+    <td class="small">{{ sg.low|price }} – {{ sg.high|price }}</td>
+    <td class="small muted">{{ SOURCES.get(sg.source, sg.source) }}{% if sg.reason %}: {{ sg.reason }}{% endif %}</td>
+    <td class="num small">{% if it.collector_value is not none %}{{ it.collector_value|price }}
+      <label class="inline"><input type="checkbox" name="ersetzen_{{ it.id }}" value="1"> ersetzen</label>{% else %}–{% endif %}</td>
+  </tr>{% endfor %}
+</table></div>
+{% if me.can('prices', 2) and me.can('items', 2) %}
+<div class="row" style="margin-top:8px">
+  <button class="btn primary" name="action" value="uebernehmen" :disabled="!sel.length">Ausgewählte übernehmen</button>
+  <button class="btn" name="action" value="verwerfen" :disabled="!sel.length">Ausgewählte verwerfen</button>
+  <span class="small muted" x-text="sel.length + ' ausgewählt'"></span>
+</div>{% endif %}
+</form>
+{% elif not job %}
+<div class="card"><p class="muted">Keine offenen Vorschläge. Werte schätzen: in der <a href="/suche?nur=altbestand_ohne_wert">Artikelliste</a> Artikel wählen › „Wert schätzen“.</p></div>
+{% endif %}
+{% endblock %}

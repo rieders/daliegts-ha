@@ -294,7 +294,13 @@ class Item(Base, TimestampMixin):
     historic_manufacturer: Mapped[str] = mapped_column(String(120), default="")
     date_code: Mapped[str] = mapped_column(String(40), default="")
     condition: Mapped[str] = mapped_column(String(40), default="")
-    collector_value: Mapped[float | None] = mapped_column(Float, nullable=True)
+    collector_value: Mapped[float | None] = mapped_column(Float, nullable=True)  # Zeit-/Sammlerwert je Einheit
+    # v0.38.11: Altbestand (nicht gekauft – kein Einkaufspreis, Wert = Zeitwert); Herkunft des Werts
+    # value_meta: {"estimated": bool, "source", "date", "low", "high", "reason"}; value_suggestion: offener Schätzvorschlag
+    # {"suggested", "low", "high", "source", "basis", "reason", "date", "rare"} – wird nur auf Tipp übernommen
+    legacy_stock: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    value_meta: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    value_suggestion: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     is_template: Mapped[bool] = mapped_column(Boolean, default=False)
     variant_of_id: Mapped[int | None] = mapped_column(ForeignKey("items.id"), nullable=True)
     catalog_key: Mapped[str | None] = mapped_column(String(80), nullable=True)

@@ -514,6 +514,13 @@ async def ask(images: list[bytes], prompt: str, conf: dict, client: httpx.AsyncC
     raise AssertionError("unreachable")
 
 
+async def ask_text(prompt: str, conf: dict, client: httpx.AsyncClient | None = None, max_tokens: int = 800) -> str:
+    """v0.38.11: reine Textanfrage (ohne Foto) beim gewählten Anbieter – z. B. für die Wertschätzung."""
+    if not conf.get("api_key"):
+        raise VisionError("Kein API-Schlüssel für die KI hinterlegt (Verwaltung › Info-Provider).", "key")
+    return await _backend(conf)[0]([], prompt, conf, client, max_tokens)
+
+
 async def analyze(images: list[bytes], conf: dict, hint: str = "", categories: list[str] | None = None, params: list[str] | None = None,
                   client: httpx.AsyncClient | None = None, progress=None, retry_wait: float = 2.0) -> dict:
     text = await ask(images, build_prompt(hint, categories or [], params or []), conf, client, progress=progress, retry_wait=retry_wait)

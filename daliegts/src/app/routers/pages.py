@@ -53,25 +53,42 @@ def dashboard(request: Request, db: Session = Depends(get_db), ctx=Depends(curre
                                               "favorites": favorites, "exp": exp, "today": date.today(), "soon": date.today() + timedelta(days=30)})
 
 
-@router.get("/suche")
-def search_page(request: Request, q: str = "", kategorie: str = "", ort: str = "", art: str = "",
-                unter_min: int = 0, pruefen: int = 0, herkunft: str = "", nur: str = "", seite: int = 1, db: Session = Depends(get_db),
-                ctx=Depends(require("items", 1))):
-    qp = request.query_params
-    kategorie = int(kategorie) if kategorie.strip().isdigit() else None  # leeres Filterfeld („alle“) darf keinen Fehler auslösen
+SPECIALS = ("platzhalter", "ohne_ort", "ohne_bestand", "ohne_preis", "inventree_ohne_preis", "altbestand", "altbestand_ohne_wert")
+
+
+def search_query_from(db: Session, qp, request: Request | None = None) -> tuple[SearchQuery, str]:
+    """Filter der Artikelliste aus den Query-Parametern (auch für Massenaktionen „alle Treffer“, v0.38.11)."""
+    from .items import try_resolve_location
+
+    def g(k: str, d: str = "") -> str:
+        return str(qp.get(k) or d)
+
+    kategorie = int(g("kategorie")) if g("kategorie").strip().isdigit() else None  # leeres Filterfeld („alle“) darf keinen Fehler auslösen
     pfs = []
     for i in range(1, 4):
         n = qp.get(f"p{i}")
         if n:
             pfs.append(ParamFilter(n, qp.get(f"p{i}min", ""), qp.get(f"p{i}max", ""), qp.get(f"p{i}txt", "")))
-    from .items import try_resolve_location
-
+    ort = g("ort")
     ort_id, err = try_resolve_location(db, ort) if ort.strip() else (None, "")
-    if err:
+    if err and request is not None:
         flash(request, err + " – Filter ignoriert.", "warn")
-    nur = nur if nur in ("platzhalter", "ohne_ort", "ohne_bestand") else ""
-    sq = SearchQuery(q=q, category_id=kategorie, location_id=ort_id, kind=art, below_min=bool(unter_min), needs_review=bool(pruefen),
-                     origin=herkunft, params=pfs, special=nur, limit=100, offset=(max(1, seite) - 1) * 100)
+    nur = g("nur") if g("nur") in SPECIALS else ""
+    seite = int(g("seite", "1")) if g("seite", "1").isdigit() else 1
+    sq = SearchQuery(q=g("q"), category_id=kategorie, location_id=ort_id, kind=g("art"), below_min=g("unter_min") not in ("", "0"),
+                     needs_review=g("pruefen") not in ("", "0"), origin=g("herkunft"), params=pfs, special=nur, limit=100,
+                     offset=(max(1, seite) - 1) * 100)
+    return sq, ort
+
+
+@router.get("/suche")
+def search_page(request: Request, q: str = "", kategorie: str = "", ort: str = "", art: str = "",
+                unter_min: int = 0, pruefen: int = 0, herkunft: str = "", nur: str = "", seite: int = 1, db: Session = Depends(get_db),
+                ctx=Depends(require("items", 1))):
+    sq, ort = search_query_from(db, request.query_params, request)
+    pfs = sq.params
+    kategorie = sq.category_id
+    nur = sq.special
     # Code direkt erkannt? -> sofort springen
     if q.strip() and not any([kategorie, ort, art, unter_min, pfs]):
         r = resolve(db, q)

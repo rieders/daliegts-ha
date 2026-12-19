@@ -20,6 +20,8 @@ from ..services.items import (catalog_part, catalog_search, category_path, creat
 from ..services.items import ITEM_IMAGE_MAX, ImageError, store_item_image
 from ..services.locations import TreeCache
 from ..services.search import remove_from_index
+from ..services.valuation import SOURCES as VALUE_SOURCES
+from ..services.valuation import price_view
 from ..web import back, flash, redirect, render
 
 router = APIRouter()
@@ -193,6 +195,7 @@ def _form_ctx(db: Session, item: Item | None = None) -> dict:
         "manufacturers": list(db.scalars(select(Manufacturer).order_by(Manufacturer.name))),
         "param_templates": list(db.scalars(select(ParameterTemplate).order_by(ParameterTemplate.name))),
         "templates": list(db.scalars(select(Item).where(Item.is_template.is_(True)).order_by(Item.name))),
+        "value_sources": VALUE_SOURCES,
     }
 
 
@@ -225,8 +228,12 @@ async def _apply_form(request: Request, db: Session, item: Item) -> None:
     item.historic_manufacturer = f.get("historic_manufacturer", "")
     item.date_code = f.get("date_code", "")
     item.condition = f.get("condition", "")
-    cv = (f.get("collector_value") or "").replace(",", ".")
-    item.collector_value = float(cv) if cv else None
+    from ..services import valuation
+
+    if "legacy_stock" in f or "price_section" in f:  # v0.38.11: Abschnitt „Preis & Wert“
+        valuation.mark_legacy(item, bool(f.get("legacy_stock")))
+    cv = (f.get("collector_value") or "").replace(",", ".").replace("€", "").strip()
+    valuation.set_manual(item, float(cv) if cv else None, estimated=bool(f.get("value_estimated")) if "price_section" in f else True)
     item.is_template = bool(f.get("is_template"))
     item.variant_of_id = int(f["variant_of_id"]) if f.get("variant_of_id") else None
     item.purchase_vendor = f.get("purchase_vendor", "")
@@ -395,7 +402,7 @@ def item_detail(item_id: int, request: Request, db: Session = Depends(get_db), c
         "lit": (lit := _lit_locations(db, item)), "has_lights": bool(lit),
         "walls_of": {lot.id: w.id for lot in item.lots if (w := walls.wall_of(lot.location)) is not None},
         "need": need, "offers": (offers := pur.offers_for(item, need, sparts)), "shop_link": pur.shop_link, "format_tiers": pur.format_tiers,
-        "price": pur.price_summary(item, offers), "ship_for": pur.shipping_for, "price_basis": popts.get("price_basis") or "brutto", "is_marketplace": pur.is_marketplace,
+        "price": (psum := pur.price_summary(item, offers)), "pv": price_view(item, psum), "value_sources": VALUE_SOURCES, "ship_for": pur.shipping_for, "price_basis": popts.get("price_basis") or "brutto", "is_marketplace": pur.is_marketplace,
         "search_link": pur.search_link, "suppliers": list(db.scalars(select(Supplier).where(Supplier.active.is_(True)).order_by(Supplier.name))),
         "on_list": db.scalar(select(ShoppingItem).where(ShoppingItem.item_id == item.id, ShoppingItem.status.in_(("open", "ordered"))).limit(1)),
         "online_active": bool(_active_providers(db)),
@@ -484,8 +491,17 @@ async def bulk(request: Request, db: Session = Depends(get_db), ctx=Depends(requ
     """Mehrfachauswahl in der Artikelliste: umlagern, Kategorie setzen, löschen."""
     f = await request.form()
     ids = [int(x) for x in f.getlist("ids") if str(x).isdigit()][:1000]
-    items = [i for i in (db.get(Item, x) for x in ids) if i is not None]
     action = str(f.get("action") or "")
+    if f.get("alle_treffer") and action in ("altbestand", "wert_schaetzen"):  # v0.38.11: auf alle Treffer des Filters
+        from urllib.parse import parse_qsl
+
+        from ..services.search import search
+        from .pages import search_query_from
+
+        sq, _ort = search_query_from(db, dict(parse_qsl(str(f.get("filter") or ""))))
+        sq.limit, sq.offset = 100000, 0
+        ids = [i.id for i in search(db, sq)[0]]
+    items = [i for i in (db.get(Item, x) for x in ids) if i is not None]
     if not items:
         flash(request, "Keine Artikel ausgewählt.", "err")
         return back(request, "/suche")
@@ -523,6 +539,24 @@ async def bulk(request: Request, db: Session = Depends(get_db), ctx=Depends(requ
                 reindex(db, item)
             audit.log(db, ctx.user_id, "update", "item", None, f"Kategorie für {len(items)} Artikel gesetzt")
             msg = f"Kategorie für {len(items)} Artikel gesetzt."
+        elif action == "altbestand":  # v0.38.11
+            check(ctx, "items", 2)
+            on = str(f.get("altbestand_an") or "1") == "1"
+            n = 0
+            from ..services import valuation
+
+            for item in items:
+                n += valuation.mark_legacy(item, on)
+            audit.log(db, ctx.user_id, "update", "item", None, f"{n} Artikel {'als Altbestand markiert' if on else 'nicht mehr Altbestand'}")
+            msg = f"{n} Artikel als Altbestand markiert." if on else f"{n} Artikel sind kein Altbestand mehr."
+        elif action == "wert_schaetzen":  # v0.38.11: Hintergrundauftrag, nur Artikel ohne Wert
+            check(ctx, "items", 2)
+            from ..services import valuation
+
+            job, n = valuation.start_job(db, [i.id for i in items], label=f"Wert schätzen ({len(items)} Artikel)")
+            flash(request, f"Wert wird für {n} von {len(items)} Artikeln geschätzt (nur ohne Wert) – Vorschläge unten bestätigen."
+                  if n else "Alle gewählten Artikel haben schon einen Wert oder einen offenen Vorschlag.")
+            return redirect(f"/wertvorschlaege?job={job}" if n else "/wertvorschlaege")
         else:
             raise ValueError("Bitte eine Aktion wählen.")
     except (ValueError, stocksvc.StockError) as e:

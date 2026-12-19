@@ -48,8 +48,12 @@
 </div>
 
 <div class="stats" style="margin-top:12px">
-  {% if show_value %}<div class="card stat hero"><span class="muted small">Lagerwert</span><b>{{ inv.value|euro }}</b>
-    <span class="small muted">{{ inv.valued_items }} von {{ inv.items }} Artikeln bewertet</span></div>{% endif %}
+  {% if show_value %}<div class="card stat hero" data-stock-value><span class="muted small">Lagerwert gesamt</span><b>{{ inv.value|euro }}</b>
+    <span class="small muted">{{ inv.valued_items }} von {{ inv.items }} Artikeln bewertet</span></div>
+  <div class="card stat" data-purchase-value><span class="muted small">Einkaufswert</span><b>{{ inv.purchase_value|euro }}</b>
+    <span class="small muted">gekaufte Ware (Kauf-, Einkaufs- oder Shop-Preis)</span></div>
+  <div class="card stat" data-legacy-value><span class="muted small">Zeitwert Altbestand</span><b>{{ inv.legacy_value|euro }}</b>
+    <span class="small muted">{{ inv.legacy_items }} Artikel nicht gekauft{% if inv.legacy_estimated %} · davon {{ inv.legacy_estimated|euro }} geschätzt{% endif %}</span></div>{% endif %}
   <div class="card stat"><span class="muted small">Artikel</span><b>{{ inv.items }}</b><span class="small muted">{{ inv.lots }} Bestände</span></div>
   <div class="card stat"><span class="muted small">Stückzahl gesamt</span><b>{{ inv.qty|qty }}</b><span class="small muted">{{ inv.coarse_items }} Artikel grob (Ampel)</span></div>
   <div class="card stat"><span class="muted small">Buchungen ({{ PERIODS[act.days] }})</span><b>{{ act.totals.bookings }}</b>

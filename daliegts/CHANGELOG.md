@@ -1,5 +1,47 @@
 # Changelog
 
+## v0.38.11 – 2026-12-19
+
+### Altbestand und Zeitwert, Preisfelder sichtbar, Wert schätzen
+- **Altbestand (nicht gekauft):**
+  - Neues Häkchen am Artikel. Ein Altbestand hat keinen Einkaufspreis, sein Wert ist ein Zeit-/Sammlerwert je Einheit.
+  - Bei Herkunft DDR, UdSSR oder CSSR wird das Häkchen vorgeschlagen, aber nicht erzwungen: im Formular vorbelegt, auf der Artikelseite als Hinweis „als Altbestand markieren?“.
+  - Ein bisheriger „Sammlerwert“ gilt beim Markieren als geschätzt.
+  - **Massenaktion „Als Altbestand markieren“** in der Artikelliste, für die Auswahl oder mit „Alle … Treffer“ für den ganzen Filter.
+  - Neue Filter unter „Nur“: „ohne Preis und Wert“, „aus InvenTree importiert, ohne Preis“, „Altbestand“, „Altbestand ohne Wert“. Herkunft CSSR ist auch filterbar.
+- **Formular: Abschnitt „Preis & Wert“**, immer sichtbar und für alle Artikelarten:
+  - Altbestand-Häkchen.
+  - Einkaufspreis je Einheit, Gekauft bei, Kaufdatum. Bei Altbestand ausgeblendet.
+  - Zeit-/Sammlerwert je Einheit mit Häkchen „geschätzt“. Datum, Quelle und Spanne einer Schätzung stehen darunter.
+  - Knopf „Wert schätzen“: Der Vorschlag wird angezeigt und erst mit „Übernehmen“ + „Speichern“ eingetragen.
+  - „Kauf & Garantie“ heißt jetzt „Werkzeug / Gerät: Garantie“ und enthält nur noch die Garantie. Der Sammlerwert ist aus „Alt-/DDR-Bauteil“ hierher gewandert.
+- **Preisanzeige oben (neben der Menge):**
+  - Altbestand mit Wert: „Altbestand · Wert 0,25 €/Stk (geschätzt)“, dazu „Zeitwert Bestand“.
+  - Altbestand ohne Wert: „Altbestand · Wert unbekannt – schätzen“.
+  - Sonst in dieser Reihenfolge: Einkaufspreis → „Nachkauf ab … €“ (günstigste Bezugsquelle) → Zeit-/Sammlerwert (gekennzeichnet).
+  - „Kein Preis – Online suchen“ erscheint nur noch, wenn gar nichts bekannt ist und es kein Altbestand ist.
+  - „Nachkauf ab … €“ steht bei jeder vorhandenen Bezugsquelle, auch bei Altbestand.
+- **Direkt-Eingabe:**
+  - Ein Tipp auf die Preis- oder Wertanzeige öffnet ein kleines Feld zum sofortigen Speichern: bei Altbestand „Wert je Stk“, sonst „Preis je Stk“.
+  - Daneben „Wert schätzen“ bzw. „Online suchen“.
+- **Lagerwert/Statistik:**
+  - „Einkaufswert“ und „Zeitwert Altbestand“ (mit „davon … geschätzt“) stehen getrennt, „Lagerwert gesamt“ ist die Summe.
+  - Altbestand wird nie mit Einkaufs- oder Shop-Preisen bewertet.
+  - In der Wertliste (CSV) steht als Wertquelle „Zeitwert (Altbestand)“ bzw. „Zeitwert geschätzt (Altbestand)“.
+- **Zeitwert schätzen** (Knopf, Massenaktion „Wert schätzen“, Nachtlauf):
+  - Erste Grundlage: ein gleichwertiges aktuelles Teil bei den aktiven Shops, gesucht über die Parameter (Art, Wert, Spannung, Bauform), z. B. „Keramikkondensator 68 nF radial“.
+    - Treffer mit anderem Wert zählen nicht.
+    - Gerechnet wird mit dem Kleinmengenpreis je Stück, brutto (netto-Preise × 1,19, USD umgerechnet).
+    - Shops „nur Suchlink“ werden nie ausgelesen.
+  - Sonst: KI-Schätzung über die eingestellte Bilderkennung (ohne Foto) aus Name, Typ, Herkunft, Zustand und Parametern, mit kurzer Begründung.
+  - **Seltene Alt-/DDR-Teile** bekommen keinen Wert aus Neuteilen, nur einen KI-Vorschlag zum Bestätigen. Dazu zählen Röhren, ICs/Schaltkreise, Relais und Transistoren mit Ost-Herkunft, historischem Hersteller oder TGL, z. B. KD607 oder RFT-Relais TGL 200-3796.
+  - Ergebnis: Spanne von–bis plus Vorschlagswert, gekennzeichnet „geschätzt“ mit Datum und Quelle.
+  - **Nie stillschweigend überschreiben:** Eine Einzelschätzung wird zum Vorschlag, die Übernahme geht mit einem Tipp. Ein vorhandener Wert bleibt bis dahin.
+  - **Massenaktion** für Auswahl oder Filter, z. B. „Altbestand ohne Wert“:
+    - Nur Artikel ohne Wert, gedrosselt, abbrechbar, Fortschritt auf der neuen Seite „Wert-Vorschläge“.
+    - Shop-Werte gewöhnlicher Teile werden direkt eingetragen (geschätzt). KI- und Seltenteil-Vorschläge warten auf der Seite „Wert-Vorschläge“ auf die Sammelbestätigung; einen vorhandenen Wert ersetzt die Sammelbestätigung nur mit Häkchen „ersetzen“.
+  - **Nachtlauf:** Abgebrochene Massenaktionen werden fortgesetzt. Bei eingeschaltetem Info-Provider-Nachtlauf kommt zusätzlich Altbestand ohne Wert dran, bis zu 30 Artikel je Nacht, Wiederholung frühestens nach 30 Tagen.
+
 ## v0.38.10 – 2026-12-19
 
 ### Ortssuche versteht Pfade und Kurzformen
