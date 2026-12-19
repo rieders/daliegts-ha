@@ -246,6 +246,11 @@ class PowerManager:
             return True
         return await asyncio.shield(self.start(wait_for))
 
+    def idle_due(self) -> bool:
+        """v0.38.14: Die Steckdose wäre jetzt wegen Inaktivität auszuschalten."""
+        return (self.enabled and self.is_on is not False and not self.booting
+                and time.monotonic() - self.last_activity >= self.cfg["idle_min"] * 60)
+
     async def idle_tick(self, busy: bool = False) -> bool:
         """Periodisch: nach idle_min Minuten ohne Nutzung ausschalten. Rückgabe: True, wenn ausgeschaltet wurde."""
         if not self.enabled or self.is_on is False or busy:

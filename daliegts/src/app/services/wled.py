@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session
 from ..config import settings
 from ..models import Location, LocationLight, WledController
 from . import wled_clock as clk
+from . import wled_fade as fade
 from .power import power
 
 log = logging.getLogger("lagerwerk.wled")
@@ -298,6 +299,12 @@ class CtrlState:
     clock_fail: int = 0
     clock_retry: float = 0.0  # Backoff nach Fehlern (time.time())
     clock_warning: str = ""
+    # Abschalt-Animation (v0.38.14)
+    fade_task: asyncio.Task | None = None
+
+    @property
+    def fading(self) -> bool:
+        return self.fade_task is not None and not self.fade_task.done()
 
 
 class WledManager:
@@ -315,6 +322,10 @@ class WledManager:
         # die Liste der Aufrufe (info, targets, duration, token, exclusive); eine neue exklusive Anzeige ersetzt alles davor
         self.pending: dict[int, list[tuple]] = {}
         self._flush_task: asyncio.Task | None = None
+        # v0.38.14: Abschalt-Animation je Controller (wled_fade.load + "_color" = fertig gedimmte Farbe)
+        self.fades: dict[int, dict] = {}
+        self.fade_sleep = asyncio.sleep  # in Tests ersetzbar
+        self._fade_group: asyncio.Task | None = None
 
     @property
     def client(self) -> httpx.AsyncClient:
@@ -447,6 +458,8 @@ class WledManager:
         if st is None:
             st = self.states[info.id] = CtrlState(info)
         st.info = info
+        if st.fading:  # v0.38.14: eine echte Anzeige bricht den Countdown sofort ab
+            self._cancel_fade(st)
         if not st.highlights and not st.idle_active and st.saved_seg is None and st.saved_state is None and not st.capturing:
             # Zustand vor der ersten Anzeige: für „vorherigen Zustand“ ganz, sonst nur Effekt/Farbe des Segments; dabei Segment prüfen
             st.capturing = True
@@ -577,6 +590,7 @@ class WledManager:
             st.highlights.clear()
             if st.task and not st.task.done():
                 st.task.cancel()
+            self._cancel_fade(st)  # v0.38.14: „Alle LEDs aus“ während des Countdowns = sofort aus
             # „Aus“ heißt aus: kein Effekt, kein Wiederherstellen – bis wieder etwas angezeigt wird
             st.manual_off = True
             st.idle_active = False
@@ -614,6 +628,8 @@ class WledManager:
             if st.highlights or st.capturing:  # Fach-Anzeige hat Vorrang – danach vollständig neu
                 st.clock_dirty = True
                 continue
+            if st.fading:  # v0.38.14: Countdown läuft – Uhr schweigt
+                continue
             if st.idle_active or now < st.clock_pause_until or now < st.clock_retry:
                 continue
             local = clk.local_now(self.clock_tz, utc)
@@ -628,7 +644,12 @@ class WledManager:
                     st.clock_warning = f"Binäruhr: {power.boot_error}"
                 continue
             if not cfg.get("enabled") or not clk.in_window(cfg, local.strftime("%H:%M")):
-                # Uhr war an: einmal ausschalten
+                # Uhr war an: einmal ausschalten – v0.38.14 mit Countdown, wenn eingeschaltet
+                fcfg = self.fades.get(cid)
+                if st.clock_shown and cfg.get("enabled") and fcfg and fcfg.get("enabled"):
+                    st.clock_shown, st.clock_last = False, None
+                    await self.fade_off({cid: info}, power_off=power.idle_due())
+                    continue
                 if st.clock_shown and await self.post_state(info, {"on": False, "seg": {"id": info.segment_id, "frz": False}}, clock=True):
                     st.clock_shown, st.clock_last = False, None
                     sent += 1
@@ -650,6 +671,96 @@ class WledManager:
                                     f"nächster Versuch in {delay} s.")
         return sent
 
+    # ---------------------------------------------------------- Abschalt-Animation (v0.38.14)
+    def fading(self, cid: int | None = None) -> bool:
+        if cid is not None:
+            st = self.states.get(cid)
+            return bool(st and st.fading)
+        return any(st.fading for st in self.states.values()) or bool(self._fade_group and not self._fade_group.done())
+
+    def fade_cfg(self, cid: int) -> dict:
+        return self.fades.get(cid) or {**fade.DEFAULTS, "_color": "FFFFFF"}
+
+    def fade_wanted(self, infos: dict[int, CtrlInfo]) -> list[int]:
+        """Controller, deren Countdown beim automatischen Ausschalten laufen soll."""
+        return [cid for cid in infos if self.fade_cfg(cid).get("enabled")]
+
+    @staticmethod
+    def _cancel_fade(st: CtrlState) -> None:
+        if st.fade_task is not None and not st.fade_task.done():
+            st.fade_task.cancel()
+        st.fade_task = None
+
+    def _stop_activity(self, st: CtrlState) -> None:
+        """Alles andere beenden: Fach-Anzeigen, Ruhemodus-Effekt, gesammelte Anzeigen; Uhr zeichnet danach neu."""
+        st.highlights.clear()
+        if st.task and not st.task.done():
+            st.task.cancel()
+        self.pending.pop(st.info.id, None)
+        st.idle_active = False
+        st.saved_state = None
+        st.clock_shown, st.clock_last, st.clock_dirty = False, None, True
+
+    async def fade_off(self, infos: dict[int, CtrlInfo], power_off: bool = False, cfgs: dict[int, dict] | None = None) -> list[int]:
+        """Countdown starten (im Hintergrund, nicht blockierend). power_off: danach Steckdose aus, wenn alle Countdowns
+        durchgelaufen sind und nichts anderes leuchtet. cfgs: abweichende Einstellung (Vorschau). Rückgabe: Controller-IDs."""
+        tasks = []
+        for cid, info in infos.items():
+            st = self.states.setdefault(cid, CtrlState(info))
+            st.info = info
+            self._cancel_fade(st)
+            self._stop_activity(st)
+            cfg = (cfgs or {}).get(cid) or self.fade_cfg(cid)
+            st.fade_task = asyncio.get_running_loop().create_task(self._fade_run(st, cfg))
+            tasks.append(st.fade_task)
+        if tasks:
+            self._fade_group = asyncio.get_running_loop().create_task(self._fade_finish(tasks, power_off))
+        return list(infos)
+
+    async def _fade_run(self, st: CtrlState, cfg: dict) -> bool:
+        info = st.info
+        n = max(0, info.led_count)
+        color = cfg.get("_color") or "FFFFFF"
+        ok = await self.post_state(info, fade.all_on(info.segment_id, n, color, info.brightness))
+        if ok:
+            step = fade.interval(cfg, n)
+            for led in fade.order(n, cfg.get("direction", "down")):
+                await self.fade_sleep(step)
+                if not await self.post_state(info, fade.step_off(info.segment_id, led)):
+                    ok = False  # WLED nicht mehr erreichbar: Rest überspringen
+                    log.warning("WLED %s: Countdown abgebrochen (%s)", info.name, st.last_error)
+                    break
+        if ok:
+            await self.post_state(info, {"on": False, "seg": self._seg_back(st)})
+        st.saved_seg = None
+        st.manual_off = True  # kein Ruhemodus-Effekt bis zur nächsten echten Anzeige
+        st.last_activity = time.monotonic()
+        st.clock_pause_until = (int(time.time() // 60) + 1) * 60
+        return ok
+
+    async def _fade_finish(self, tasks: list[asyncio.Task], power_off: bool) -> None:
+        results = await asyncio.gather(*tasks, return_exceptions=True)
+        if not power_off or not power.enabled:
+            return
+        if any(r is not True and not isinstance(r, bool) for r in results):  # abgebrochen (Anzeige, „Alle LEDs aus“)
+            return
+        if any(st.highlights for st in self.states.values()) or self.pending:
+            return
+        ok, _ = await power.switch(False)
+        if ok:
+            for st in self.states.values():
+                st.idle_active, st.saved_state = False, None
+
+    async def all_off(self, infos: dict[int, CtrlInfo]) -> list[int]:
+        """„Alle LEDs aus“: sofort – mit Countdown nur, wo „auch bei Alle LEDs aus“ eingestellt ist und noch keiner läuft."""
+        slow = {cid: i for cid, i in infos.items() if self.fade_cfg(cid).get("on_all_off") and not self.fading(cid)}
+        fast = {cid: i for cid, i in infos.items() if cid not in slow}
+        if fast:
+            await self.clear(fast)
+        if slow:
+            await self.fade_off(slow)
+        return list(slow)
+
     def clock_wants_power(self, utc: datetime | None = None) -> bool:
         """v0.38.13: Eine eingeschaltete Uhr ist gerade in ihrem Zeitfenster – die Steckdose soll dann nicht ausgehen."""
         local = clk.local_now(self.clock_tz, utc).strftime("%H:%M")
@@ -659,7 +770,8 @@ class WledManager:
         starting = self.starting
         return {cid: {"error": "" if starting else st.last_error, "last_ok": st.last_ok, "active": len(st.highlights), "idle": st.idle_active,
                       "warning": st.warning, "last_cmd": st.last_cmd, "clock_warning": "" if starting else st.clock_warning,
-                      "clock_shown": st.clock_shown, "starting": starting, "pending": len(self.pending.get(cid, []))}
+                      "clock_shown": st.clock_shown, "starting": starting, "pending": len(self.pending.get(cid, [])),
+                      "fading": st.fading}
                 for cid, st in self.states.items()}
 
 
@@ -671,12 +783,16 @@ def load_clocks(db: Session) -> None:
     from ..security import get_setting
 
     manager.clock_tz = get_setting(db, "app.timezone", clk.DEFAULT_TZ) or clk.DEFAULT_TZ
-    out = {}
+    out, fades = {}, {}
+    search_color, search_level = purpose_colors(db)["suche"], purpose_levels(db)["suche"]
     for c in db.scalars(select(WledController).where(WledController.enabled.is_(True))):
         raw = get_setting(db, f"wled.clock.{c.id}")
         if raw:
             out[c.id] = clk.load(raw)
+        fcfg = fade.load(get_setting(db, f"wled.fade.{c.id}"))  # v0.38.14
+        fades[c.id] = {**fcfg, "_color": fade.resolve_color(fcfg, search_color, search_level)}
     manager.clocks = out
+    manager.fades = fades
 
 
 def controller_infos(db: Session) -> dict[int, CtrlInfo]:

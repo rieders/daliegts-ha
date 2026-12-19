@@ -318,7 +318,7 @@ async def api_where(q: str = "", licht: int = 1, db: Session = Depends(get_db), 
 
 @router.post("/leds/off")
 async def api_leds_off(db: Session = Depends(get_db), ctx=Depends(require("wled_show", 1))):
-    await manager.clear(controller_infos(db))
+    await manager.all_off(controller_infos(db))  # v0.38.14: mit Countdown nur, wenn „auch bei Alle LEDs aus“ eingestellt
     return {"ok": True}
 
 

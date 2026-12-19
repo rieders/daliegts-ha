@@ -1,5 +1,26 @@
 # Changelog
 
+## v0.38.14 – 2026-12-19
+
+### Abschalt-Animation: LEDs zählen langsam herunter
+- **Ablauf:**
+  1. Binäruhr, Ruhemodus-Effekt und laufende Fach-Anzeigen stoppen, gesammelte Anzeigen verwerfen.
+  2. Alle eingerichteten LEDs des Controllers leuchten (Anzahl aus der Controller-Einstellung, Kantenleisten auf dem Controller eingeschlossen).
+  3. Im Takt geht eine LED nach der anderen aus. Gesendet wird je Schritt nur der eine Bereich (`"i":[n, n+1, "000000"]`), nicht das ganze Bild; der Takt läuft im Hintergrund.
+  4. Zum Schluss geht der Controller aus, beim automatischen Ausschalten danach die Steckdose.
+- **Wann:**
+  - Beim automatischen Ausschalten der Steckdose nach X Minuten ohne Nutzung.
+  - Am Ende des Uhr-Zeitfensters. Die Steckdose geht danach nur aus, wenn die Inaktivitätszeit ebenfalls abgelaufen ist.
+  - Per neuem Knopf „Langsam ausschalten“ auf der WLED-Seite (alle Controller; die Steckdose bleibt an).
+  - „Alle LEDs aus“ (auch `/api/v1/leds/off`) bleibt sofort aus, außer bei der Option „auch bei Alle LEDs aus“.
+- **Abbruch:** Eine Anzeige (Fach, 💡, Scan, API locate) bricht den Countdown sofort ab und zeigt normal an; die Steckdose bleibt dann an und der Inaktivitäts-Timer beginnt neu. Erneutes „Alle LEDs aus“ während des Countdowns schaltet sofort aus. Ist WLED mittendrin nicht erreichbar, wird der Rest übersprungen.
+- **Einstellungen je Controller** (Abschnitt „Ausschalten“):
+  - An/aus, Takt (0,1–5 s, Standard 1 s) oder Gesamtdauer.
+  - Richtung: Ende → Anfang, Anfang → Ende oder von außen zur Mitte.
+  - Farbe und Helligkeit, Standard wie „Suchen“.
+  - Option „auch bei Alle LEDs aus“ und Knopf „Countdown testen“ (ungespeichert).
+  - Gespeichert unter `wled.fade.<id>`, damit in Sicherung und Export enthalten.
+
 ## v0.38.13 – 2026-12-19
 
 ### WLED nach dem Einschalten der Steckdose abwarten

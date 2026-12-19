@@ -5,6 +5,7 @@
 <div class="row spread"><h1>WLED-Controller</h1>
   <div class="row">
     <form method="post" action="/wled/aus" class="inline"><button class="btn">Alle LEDs aus</button></form>
+    <form method="post" action="/wled/langsam-aus" class="inline"><button class="btn" title="Alle LEDs an, dann eine nach der anderen aus (Einstellung je Controller unter „Ausschalten“)">Langsam ausschalten</button></form>
     <form method="post" action="/wled/ruhemodus" class="inline"><input type="hidden" name="paused" value="{{ 0 if paused else 1 }}"><button class="btn">{{ 'Ruhemodus fortsetzen' if paused else 'Ruhemodus pausieren' }}</button></form>
   </div>
 </div>
@@ -14,7 +15,7 @@
 <details class="card" {{ 'open' if ctrls|length == 1 }}>
   <summary class="row spread"><b>{{ c.name }}</b>
     <span class="row small"><span class="mono">{{ c.host }}</span> · {{ c.led_count }} LEDs · {{ counts.get(c.id, 0) }} Zuordnungen
-      {% if not c.enabled %}<span class="badge">deaktiviert</span>{% elif pstatus.starting %}<span class="badge" data-wled-starting>Steckdose an – WLED startet …</span>{% elif st.get('error') %}<span class="badge err" title="{{ st.error }}">Fehler</span>{% elif st.get('last_ok') %}<span class="badge ok">OK</span>{% endif %}</span></summary>
+      {% if not c.enabled %}<span class="badge">deaktiviert</span>{% elif st.get('fading') %}<span class="badge" data-wled-fading>zählt herunter …</span>{% elif pstatus.starting %}<span class="badge" data-wled-starting>Steckdose an – WLED startet …</span>{% elif st.get('error') %}<span class="badge err" title="{{ st.error }}">Fehler</span>{% elif st.get('last_ok') %}<span class="badge ok">OK</span>{% endif %}</span></summary>
   {% if st.get('error') %}<p class="flash err small">{{ st.error }}</p>{% endif %}
   {% if st.get('warning') %}<p class="flash err small">⚠ {{ st.warning }}</p>{% endif %}
   {% if st.get('clock_warning') %}<p class="flash err small">⚠ {{ st.clock_warning }}</p>{% endif %}
@@ -25,6 +26,7 @@
   </div>
   {% if me.can('wled_config', 2) %}{% with c=c %}{% include "partials/wled_form.html" %}{% endwith %}
   {% with c=c, ck=clocks[c.id], hint=clock_hint[c.id] %}{% include "partials/wled_clock.html" %}{% endwith %}
+  {% with c=c, fc=fades[c.id] %}{% include "partials/wled_fade.html" %}{% endwith %}
   {% if me.can('wled_config', 4) %}<form method="post" action="/wled/{{ c.id }}/loeschen" style="margin-top:8px"><button class="btn sm danger" data-confirm="Controller und alle LED-Zuordnungen löschen?">Löschen</button></form>{% endif %}{% endif %}
 </details>
 {% else %}<p class="muted">Noch kein Controller. Lege unten deinen ESP32/ESP8266 mit WLED an.</p>{% endfor %}

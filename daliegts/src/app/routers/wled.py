@@ -12,6 +12,7 @@ from ..services import audit
 from ..services import power as power_svc
 from ..services import locations as locsvc
 from ..services import wled_clock as clk
+from ..services import wled_fade as fade
 from ..services.wled import PURPOSES, CtrlInfo, LightTarget, clean_color, controller_infos, load_clocks, manager, purpose_colors, purpose_levels
 from ..web import back, flash, redirect, render
 
@@ -37,7 +38,9 @@ def page(request: Request, db: Session = Depends(get_db), ctx=Depends(require("w
     counts = {c.id: len(list(db.scalars(select(LocationLight.id).where(LocationLight.controller_id == c.id)))) for c in ctrls}
     pcfg = power_svc.load(db)
     clocks = {c.id: clk.load(get_setting(db, f"wled.clock.{c.id}")) for c in ctrls}
-    return render(request, "wled.html", {"ctrls": ctrls, "status": manager.status(), "counts": counts,
+    fades = {c.id: fade.load(get_setting(db, f"wled.fade.{c.id}")) for c in ctrls}
+    return render(request, "wled.html", {"ctrls": ctrls, "status": manager.status(), "counts": counts, "fades": fades,
+                                         "fade_dirs": fade.DIRECTIONS,
                                          "purposes": PURPOSES, "pcolors": purpose_colors(db), "plevels": purpose_levels(db), "clocks": clocks,
                                          "clock_hint": {c.id: clock_suggestion(db, c.id) for c in ctrls},
                                          "clock_tz": get_setting(db, "app.timezone", clk.DEFAULT_TZ),
@@ -90,6 +93,7 @@ async def colors_save(request: Request, db: Session = Depends(get_db), ctx=Depen
     set_setting(db, "wled.brightness", levels)
     audit.log(db, ctx.user_id, "update", "wled", None, "Farben je Anlass: " + ", ".join(f"{PURPOSES[k][0]} #{v} {levels[k]} %" for k, v in cols.items()))
     db.commit()
+    load_clocks(db)  # v0.38.14: Countdown-Farbe folgt „Suchen“
     flash(request, "Farben je Anlass gespeichert.")
     return redirect("/wled")
 
@@ -308,9 +312,58 @@ async def presets(cid: int, db: Session = Depends(get_db), ctx=Depends(require("
     return await manager.presets(CtrlInfo.of(_ctrl(db, cid)))
 
 
+def _fade_form(f) -> dict:
+    raw = {k: f.get(k) for k in ("step_s", "total_s", "direction", "color", "bri")}
+    raw["enabled"] = bool(f.get("enabled"))
+    raw["on_all_off"] = bool(f.get("on_all_off"))
+    if f.get("use_search_color"):
+        raw["color"] = ""
+    return fade.clean(raw)
+
+
+@router.post("/wled/{cid}/ausschalten")
+async def fade_save(cid: int, request: Request, db: Session = Depends(get_db), ctx=Depends(require("wled_config", 2))):
+    """v0.38.14: Abschalt-Animation je Controller speichern – oder mit „Countdown testen“ (test=1) ungespeichert vorführen."""
+    c = _ctrl(db, cid)
+    f = await request.form()
+    try:
+        cfg = _fade_form(f)
+    except ValueError as exc:
+        flash(request, f"{exc} Nichts gespeichert.", "err")
+        return redirect("/wled")
+    if f.get("test"):
+        info = controller_infos(db).get(c.id)
+        if info is None:
+            flash(request, "Controller ist deaktiviert.", "err")
+            return redirect("/wled")
+        lv = purpose_levels(db)["suche"]
+        await manager.fade_off({c.id: info}, cfgs={c.id: {**cfg, "_color": fade.resolve_color(cfg, purpose_colors(db)["suche"], lv)}})
+        flash(request, f"Countdown läuft: {c.led_count} LEDs, ca. {round(fade.interval(cfg, c.led_count) * c.led_count)} s (nicht gespeichert).")
+        return redirect("/wled")
+    set_setting(db, f"wled.fade.{c.id}", cfg)
+    audit.log(db, ctx.user_id, "update", "wled", c.id, f"Ausschalten {c.name}: {'Countdown' if cfg['enabled'] else 'sofort'}, "
+                                                        f"{fade.DIRECTIONS[cfg['direction']]}, "
+                                                        + (f"Gesamtdauer {cfg['total_s']} s" if cfg["total_s"] else f"Takt {cfg['step_s']} s"))
+    db.commit()
+    load_clocks(db)
+    flash(request, f"Ausschalten für „{c.name}“ gespeichert.")
+    return redirect("/wled")
+
+
+@router.post("/wled/langsam-aus")
+async def slow_off(request: Request, db: Session = Depends(get_db), ctx=Depends(require("wled_show", 1))):
+    """v0.38.14: „Langsam ausschalten“ – Countdown auf allen Controllern (Steckdose bleibt an)."""
+    infos = controller_infos(db)
+    await manager.fade_off(infos)
+    if request.headers.get("hx-request"):
+        return {"ok": True}
+    flash(request, "LEDs zählen herunter …")
+    return back(request, "/wled")
+
+
 @router.post("/wled/aus")
 async def all_off(request: Request, db: Session = Depends(get_db), ctx=Depends(require("wled_show", 1))):
-    await manager.clear(controller_infos(db))
+    await manager.all_off(controller_infos(db))
     if request.headers.get("hx-request"):
         return {"ok": True}
     return back(request, "/wled")
