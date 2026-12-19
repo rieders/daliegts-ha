@@ -96,16 +96,11 @@ async def template_create(tpl_id: int, request: Request, db: Session = Depends(g
 
 @router.get("/orte/suche")
 def suggest(q: str = "", db: Session = Depends(get_db), ctx=Depends(require("locations", 1))):
-    """Autovervollständigung: liefert Pfad + Code (für datalist)."""
-    tc = locsvc.TreeCache(db)
-    ql = q.lower().strip()
-    out = []
-    for lid, node in tc.nodes.items():
-        path = tc.path(lid)
-        if not ql or ql in path.lower() or ql == node.code.lower():
-            out.append({"id": lid, "code": node.code, "path": path})
-    out.sort(key=lambda r: (len(r["path"]), locsvc.natural_key(r["path"])))
-    return out[:30]
+    """Autovervollständigung: liefert Pfad + Code (für datalist). v0.38.10: Suche über den vollen Pfad (services/locsearch)."""
+    from ..services import locsearch
+
+    hits = locsearch.search(locsvc.TreeCache(db), q, 30)
+    return [{"id": h.id, "code": h.code, "path": h.path, "exact": h.exact} for h in hits]
 
 
 @router.get("/orte/{loc_id}")

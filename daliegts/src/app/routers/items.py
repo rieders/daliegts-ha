@@ -47,6 +47,14 @@ def resolve_location(db: Session, value: str | int | None) -> int | None:
         return hits[0]
     if len(hits) > 1:
         raise ValueError(f"„{v}“ gibt es mehrfach – bitte genauer angeben, z. B. „{tc.path(hits[0])}“ oder „{tc.path(hits[1])}“.")
+    # v0.38.10: Ortssuche wie in den Vorschlägen („Fach7/3“, „Regal2 Fach7/3“, „2/7/3“) – nur bei eindeutigem Treffer
+    from ..services import locsearch
+
+    lid, found = locsearch.best(tc, v)
+    if lid is not None:
+        return lid
+    if len(found) > 1:
+        raise ValueError(f"„{v}“ passt zu mehreren Orten – bitte genauer angeben, z. B. „{found[0].path}“ oder „{found[1].path}“.")
     raise ValueError(f"Lagerort „{v}“ nicht gefunden.")
 
 

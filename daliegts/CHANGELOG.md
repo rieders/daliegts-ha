@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.38.10 – 2026-12-19
+
+### Ortssuche versteht Pfade und Kurzformen
+- **Gilt für alle Lagerort-Felder** (Einlagern, „Umlagern nach …“, Neuer Artikel, Scanner-Schnellanlage usw.) und für das Absenden eines getippten Ortes.
+- **Mehrere Suchwörter:** Alle Wörter müssen irgendwo im vollen Pfad vorkommen, Groß/Klein egal.
+  - „Kleinteilemagazin2 Fach7“ findet Fach7 in diesem Magazin (vor seinen Abteilen).
+  - Leerzeichen zwischen Buchstaben und Zahl sind egal: „Fach 7“ = „Fach7“.
+- **„/“ und „>“ trennen Pfadstufen:** Das letzte Stück ist der Ort selbst, die Stücke davor übergeordnete Orte in dieser Reihenfolge.
+  - „Fach7/3“ findet den Ort „3“ oder „Fach7.3“ unter „Fach7“.
+  - Kurzform „2/7/3“: Magazin mit Nummer 2 → Fach7 → Abteil 3.
+  - Abteile wie „Fach7.3“ auch über „7/3“, „7-3“, „7 3“ oder „7.3“. Zahlen zählen nur ganz: „3“ findet nicht „Fach7.13“.
+- **Kurzbegriffe:** „Regal“, „Magazin“, „KM“ finden „Kleinteilemagazin“, z. B. „Regal2 Fach7/3“ → Kleinteilemagazin2 / Fach7 / Fach7.3. Die Liste ist erweiterbar (`SYNONYMS` in `app/services/locsearch.py`).
+- **Reihenfolge:** Exakter Name/Code zuerst, dann Orte, die selbst passen (statt nur über einen übergeordneten Ort), dann kürzere Pfade.
+- **Vorschlagsliste:**
+  - Eigene Liste statt der Browser-Liste, die Treffer wie „Regal2 Fach7/3“ selbst wieder ausblendete. Jeder Vorschlag zeigt den vollen Pfad und den Code.
+  - ↑/↓ wählen, Enter übernimmt den markierten Vorschlag. Gibt es genau einen Treffer, übernimmt Enter ihn direkt, auch wenn die Liste noch nicht geladen war. Der volle Pfad steht danach unter dem Feld.
+- **Getippten Ort absenden** (z. B. „Regal2 Fach7/3“ beim Umlagern) funktioniert, wenn die Eingabe eindeutig ist; sonst kommt eine Meldung mit Beispielen statt „nicht gefunden“.
+
 ## v0.38.9 – 2026-12-16
 
 ### Kamera-Scan direkt im Lagerort-Feld

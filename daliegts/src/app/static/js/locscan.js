@@ -39,9 +39,6 @@ function initLocScan(root = document) {
     btn.setAttribute("aria-label", "Lagerort per Kamera scannen");
     btn.addEventListener("click", (e) => { e.preventDefault(); lwLocScan.open(inp); });
     wrap.append(btn);
-    // datalist (aus initLocPickers) bleibt beim Feld
-    const dl = inp.getAttribute("list") && document.getElementById(inp.getAttribute("list"));
-    if (dl) wrap.append(dl);
     inp.addEventListener("input", (e) => { if (e.isTrusted) lwLocScan.showPath(inp, ""); });
   });
 }

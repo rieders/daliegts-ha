@@ -816,6 +816,11 @@ body.lw-picking [data-drop-loc], body.lw-picking .wcell[data-id] { cursor: copy;
 .row > .lp-wrap { flex: 1 1 180px; width: auto; }
 .lp-wrap > input { flex: 1 1 auto; min-width: 0; width: auto; }
 .lp-scan { flex: 0 0 auto; padding-left: 10px; padding-right: 10px; }
+.lp-sugg { position: fixed; z-index: 90; margin: 0; padding: 4px 0; list-style: none; max-height: 50vh; overflow: auto; max-width: calc(100vw - 16px);
+  background: var(--card, #fff); color: var(--text, inherit); border: 1px solid var(--border, #ccc); border-radius: 8px; box-shadow: 0 6px 24px rgba(0,0,0,.18); }
+.lp-sugg[hidden] { display: none; }
+.lp-sugg li { padding: 6px 10px; cursor: pointer; overflow-wrap: anywhere; }
+.lp-sugg li.on, .lp-sugg li:hover { background: var(--hover, rgba(0,0,0,.06)); }
 .lp-path { color: var(--ok, #1a7f37); margin-top: 3px; overflow-wrap: anywhere; }
 .ls-bg { position: fixed; inset: 0; z-index: 80; background: rgba(0,0,0,.55); display: none; align-items: center; justify-content: center; padding: 10px; }
 .ls-bg.open { display: flex; }

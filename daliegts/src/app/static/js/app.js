@@ -142,28 +142,86 @@ document.addEventListener("keydown", (e) => {
 });
 
 // Lagerort-Auswahl mit Vorschlägen: <input data-locpicker name="location">
+// v0.38.10: eigene Vorschlagsliste statt <datalist> (die filtert selbst nach Teiltext und blendet Treffer wie
+// „Regal2 Fach7/3“ aus). Zeigt immer den vollen Pfad; ↑/↓ wählen, Enter übernimmt – bei genau einem Treffer direkt.
 function initLocPickers(root = document) {
   root.querySelectorAll("input[data-locpicker]").forEach((inp) => {
     if (inp._lp) return;
     inp._lp = true;
-    const dl = document.createElement("datalist");
-    dl.id = "dl-" + Math.random().toString(36).slice(2);
-    inp.setAttribute("list", dl.id);
     inp.setAttribute("autocomplete", "off");
-    inp.after(dl);
-    let timer;
+    const ul = document.createElement("ul");
+    ul.className = "lp-sugg";
+    ul.setAttribute("role", "listbox");
+    ul.hidden = true;
+    document.body.appendChild(ul);
+    const st = { q: "", rows: [], idx: -1, timer: null, pending: null };
+    inp._lpState = st;
+    const close = () => { ul.hidden = true; st.idx = -1; };
+    const place = () => {
+      const r = inp.getBoundingClientRect();
+      ul.style.left = r.left + "px"; ul.style.top = r.bottom + 2 + "px"; ul.style.width = Math.max(r.width, 260) + "px";
+    };
+    const render = () => {
+      ul.innerHTML = "";
+      st.rows.forEach((row, i) => {
+        const li = document.createElement("li");
+        li.setAttribute("role", "option");
+        li.className = i === st.idx ? "on" : "";
+        li.innerHTML = '<span class="lp-p"></span> <span class="lp-c small muted"></span>';
+        li.querySelector(".lp-p").textContent = row.path;
+        li.querySelector(".lp-c").textContent = row.code;
+        li.addEventListener("mousedown", (e) => { e.preventDefault(); choose(row); });
+        ul.appendChild(li);
+      });
+      if (st.rows.length && document.activeElement === inp) { place(); ul.hidden = false; } else close();
+    };
+    const choose = (row) => {
+      inp.value = row.code;
+      st.q = row.code; st.rows = [row];
+      close();
+      if (typeof lwLocScan !== "undefined") lwLocScan.showPath(inp, row.path);
+      inp.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+    const load = (q) => {
+      st.pending = fetch(lwUrl("/orte/suche?q=" + encodeURIComponent(q)), { credentials: "same-origin" })
+        .then((r) => (r.ok ? r.json() : []))
+        .then((rows) => { if (inp.value.trim() === q) { st.q = q; st.rows = rows; st.idx = -1; render(); } return rows; })
+        .catch(() => [])
+        .finally(() => { st.pending = null; });
+      return st.pending;
+    };
     inp.addEventListener("input", () => {
-      clearTimeout(timer);
-      timer = setTimeout(async () => {
-        const q = inp.value.trim();
-        if (q.length < 2 || /^L-\d{5}$/i.test(q)) return;
-        const r = await fetch("/orte/suche?q=" + encodeURIComponent(q), { credentials: "same-origin" });
-        if (!r.ok) return;
-        const rows = await r.json();
-        dl.innerHTML = "";
-        rows.forEach((row) => { const o = document.createElement("option"); o.value = row.code; o.label = row.path; o.textContent = row.path; dl.appendChild(o); });
-      }, 180);
+      clearTimeout(st.timer);
+      const q = inp.value.trim();
+      if (q.length < 2 || /^L-\d{5}$/i.test(q)) { st.q = ""; st.rows = []; close(); return; }
+      st.timer = setTimeout(() => load(q), 180);
     });
+    inp.addEventListener("keydown", async (e) => {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        if (!st.rows.length) return;
+        e.preventDefault();
+        if (ul.hidden) { render(); return; }
+        st.idx = e.key === "ArrowDown" ? Math.min(st.rows.length - 1, st.idx + 1) : Math.max(0, st.idx - 1);
+        render();
+      } else if (e.key === "Escape" && !ul.hidden) {
+        e.preventDefault(); close();
+      } else if (e.key === "Enter") {
+        const q = inp.value.trim();
+        if (!ul.hidden && st.idx >= 0) { e.preventDefault(); choose(st.rows[st.idx]); return; }
+        if (q.length < 2 || /^L-\d{5}$/i.test(q)) return;
+        if (st.q === q && !st.pending) {  // Vorschläge zu genau dieser Eingabe liegen vor
+          if (st.rows.length === 1 && st.rows[0].code !== q) { e.preventDefault(); choose(st.rows[0]); }
+          return;
+        }
+        e.preventDefault();  // noch nicht gesucht: jetzt suchen, bei genau einem Treffer übernehmen
+        clearTimeout(st.timer);
+        const rows = await (st.pending || load(q));
+        if (inp.value.trim() === q && rows.length === 1) choose(rows[0]);
+      }
+    });
+    inp.addEventListener("blur", () => setTimeout(close, 120));
+    window.addEventListener("scroll", () => { if (!ul.hidden) place(); }, true);
+    window.addEventListener("resize", () => { if (!ul.hidden) place(); });
   });
 }
 
