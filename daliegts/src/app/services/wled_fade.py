@@ -18,7 +18,9 @@ DEFAULTS: dict = {
     "color": "",           # leer = Farbe „Suchen“
     "bri": 0,              # 1–100 %, 0 = Helligkeit von „Suchen“
     "on_all_off": False,   # auch „Alle LEDs aus“ mit Countdown
+    "power_off_s": 10,     # v0.38.15: Steckdose so viele s nach der letzten LED aus (None = Steckdose bleibt an)
 }
+POWER_OFF_MAX = 600
 STEP_MIN, STEP_MAX = 0.1, 5.0
 TOTAL_MAX = 3600
 MIN_INTERVAL = 0.05  # schneller sendet DaLiegt’s nicht (WLED nicht überfluten)
@@ -63,6 +65,18 @@ def clean(raw: dict | None) -> dict:
         if not 0 <= bri <= 100:
             raise ValueError("Ausschalten: Helligkeit muss zwischen 1 und 100 (%) liegen.")
         cfg["bri"] = bri
+    if "power_off_s" in raw:  # leer = Steckdose bleibt an
+        v = raw["power_off_s"]
+        if v is None or str(v).strip() == "":
+            cfg["power_off_s"] = None
+        else:
+            try:
+                sec = int(float(str(v).replace(",", ".")))
+            except ValueError:
+                raise ValueError("Ausschalten: „Steckdose aus nach“ muss eine Zahl sein (0–600 s) oder leer bleiben.") from None
+            if not 0 <= sec <= POWER_OFF_MAX:
+                raise ValueError(f"Ausschalten: „Steckdose aus nach“ muss zwischen 0 und {POWER_OFF_MAX} s liegen (leer = Steckdose bleibt an).")
+            cfg["power_off_s"] = sec
     return cfg
 
 

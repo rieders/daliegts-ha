@@ -24,8 +24,10 @@
         <input type="number" name="bri" min="1" max="100" x-model.number="b" value="{{ fc.bri or plevels['suche'] }}" style="width:4.5em"></span>
       <span class="small muted">Standard: Helligkeit von „Suchen“ ({{ plevels['suche'] }} %)</span></div>
     <div><label class="inline"><input type="checkbox" name="on_all_off" value="1" {{ 'checked' if fc.on_all_off }}> auch bei „Alle LEDs aus“</label></div>
+    <div><label>Steckdose aus nach … s</label><input type="number" name="power_off_s" min="0" max="600" step="1" value="{{ '' if fc.power_off_s is none else fc.power_off_s }}" placeholder="leer = bleibt an" data-fade-power>
+      <span class="small muted">Pause nach der letzten LED (0–600 s, 0 = sofort, leer = Steckdose bleibt an). Gilt nur mit eingerichteter WiFi-Steckdose.</span></div>
   </div>
-  <p class="small muted">Ablauf: Binäruhr, Ruhemodus-Effekt und Fach-Anzeigen stoppen, dann leuchten alle {{ c.led_count }} LEDs (auch Kantenleisten auf diesem Controller) und gehen im Takt eine nach der anderen aus; zum Schluss geht der Controller aus und – beim automatischen Ausschalten – die Steckdose. Zeigt währenddessen etwas ein Fach an, bricht der Countdown sofort ab; erneutes „Alle LEDs aus“ schaltet sofort aus.</p>
+  <p class="small muted">Ablauf: Binäruhr, Ruhemodus-Effekt und Fach-Anzeigen stoppen, dann leuchten alle {{ c.led_count }} LEDs (auch Kantenleisten auf diesem Controller) und gehen im Takt eine nach der anderen aus; zum Schluss geht der Controller aus und nach der eingestellten Pause die Steckdose (bei „Langsam ausschalten“, „Alle LEDs aus“ mit Countdown und beim automatischen Ausschalten; am Ende des Uhr-Zeitfensters nur, wenn auch die Inaktivitätszeit abgelaufen ist). Zeigt währenddessen etwas ein Fach an, bricht der Countdown sofort ab; erneutes „Alle LEDs aus“ schaltet sofort aus.</p>
   <div class="row"><button class="btn primary">Ausschalten speichern</button>
     <button class="btn" name="test" value="1" data-fade-test>Countdown testen</button></div>
   </fieldset>

@@ -45,7 +45,8 @@ def page(request: Request, db: Session = Depends(get_db), ctx=Depends(require("w
                                          "clock_hint": {c.id: clock_suggestion(db, c.id) for c in ctrls},
                                          "clock_tz": get_setting(db, "app.timezone", clk.DEFAULT_TZ),
                                          "paused": manager.paused_idle, "presence": manager.presence,
-                                         "pcfg": power_svc.public(pcfg), "pkinds": power_svc.KINDS, "pstatus": power_svc.power.status()})
+                                         "pcfg": power_svc.public(pcfg), "pkinds": power_svc.KINDS, "pstatus": power_svc.power.status(),
+                                         "power_off_in": manager.power_off_in() if power_svc.power.enabled else None})
 
 
 def clock_suggestion(db: Session, cid: int) -> dict:
@@ -314,6 +315,8 @@ async def presets(cid: int, db: Session = Depends(get_db), ctx=Depends(require("
 
 def _fade_form(f) -> dict:
     raw = {k: f.get(k) for k in ("step_s", "total_s", "direction", "color", "bri")}
+    if "power_off_s" in f:  # v0.38.15: leeres Feld = Steckdose bleibt an; fehlt es ganz, gilt der Standard
+        raw["power_off_s"] = f.get("power_off_s")
     raw["enabled"] = bool(f.get("enabled"))
     raw["on_all_off"] = bool(f.get("on_all_off"))
     if f.get("use_search_color"):
@@ -352,12 +355,22 @@ async def fade_save(cid: int, request: Request, db: Session = Depends(get_db), c
 
 @router.post("/wled/langsam-aus")
 async def slow_off(request: Request, db: Session = Depends(get_db), ctx=Depends(require("wled_show", 1))):
-    """v0.38.14: „Langsam ausschalten“ – Countdown auf allen Controllern (Steckdose bleibt an)."""
+    """v0.38.14: „Langsam ausschalten“ – Countdown auf allen Controllern; v0.38.15: danach Steckdose aus nach der Pause."""
     infos = controller_infos(db)
-    await manager.fade_off(infos)
+    await manager.fade_off(infos, power_by_setting=True)
     if request.headers.get("hx-request"):
         return {"ok": True}
     flash(request, "LEDs zählen herunter …")
+    return back(request, "/wled")
+
+
+@router.post("/wled/anlassen")
+async def keep_power(request: Request, ctx=Depends(require("wled_show", 1))):
+    """v0.38.15: Pause vor „Steckdose aus“ abbrechen – die Steckdose bleibt an."""
+    if manager.cancel_power_off():
+        flash(request, "Steckdose bleibt an.")
+    if request.headers.get("hx-request"):
+        return {"ok": True}
     return back(request, "/wled")
 
 

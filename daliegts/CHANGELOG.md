@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.38.15 – 2026-12-19
+
+### Pause zwischen letzter LED und „Steckdose aus“
+- **Neue Einstellung** im Abschnitt „⏻ Ausschalten“ je Controller: „Steckdose aus nach … s“.
+  - 0–600 s, Standard 10 s, 0 = sofort, leer = Steckdose bleibt an.
+  - Gespeichert unter `wled.fade.<id>`, damit in Sicherung und Export enthalten. Ältere Einstellungen ohne das Feld bekommen 10 s.
+- **Gilt für:**
+  - Knopf „Langsam ausschalten“: schaltet jetzt auch die Steckdose aus, nach der Pause.
+  - „Alle LEDs aus“ mit Option Countdown.
+  - Automatisches Ausschalten nach Inaktivität: bisher sofort nach dem Countdown, jetzt nach der Pause; ist das Feld leer, weiter sofort.
+  - Ende des Uhr-Zeitfensters: weiter nur, wenn auch die Inaktivitätszeit abgelaufen ist.
+  - „Countdown testen“ schaltet die Steckdose nie aus.
+  - Bei mehreren Controllern gilt die längste eingestellte Pause.
+- **Status** auf der WLED-Seite während der Pause: „Steckdose geht in … s aus“ mit Knopf „Anlassen“.
+- **Abbruch:** Jede Anzeige (Fach, 💡, Scan, API locate) oder ein neuer Uhr-Start im Zeitfenster bricht die Pause ab. Die Steckdose bleibt an, WLED wird ohne Neustart normal genutzt, und der Inaktivitäts-Timer beginnt neu.
+
 ## v0.38.14 – 2026-12-19
 
 ### Abschalt-Animation: LEDs zählen langsam herunter

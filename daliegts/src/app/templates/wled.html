@@ -9,6 +9,9 @@
     <form method="post" action="/wled/ruhemodus" class="inline"><input type="hidden" name="paused" value="{{ 0 if paused else 1 }}"><button class="btn">{{ 'Ruhemodus fortsetzen' if paused else 'Ruhemodus pausieren' }}</button></form>
   </div>
 </div>
+{% if power_off_in is not none %}<div class="flash small row" data-power-off-in x-data="{ n: {{ power_off_in }} }" x-init="const t = setInterval(() => { if (n > 0) n--; else clearInterval(t) }, 1000)">
+  <span>⏻ Steckdose geht in <b x-text="n">{{ power_off_in }}</b> s aus.</span>
+  <form method="post" action="/wled/anlassen" class="inline"><button class="btn sm">Anlassen</button></form></div>{% endif %}
 {% if paused %}<p class="small"><b>Ruhemodus pausiert</b> – die Effektwand startet nicht von selbst (auch nicht nach einem Neustart).</p>{% endif %}
 {% if presence is not none %}<p class="small muted">Anwesenheit (Home Assistant): {{ 'ja' if presence else 'nein' }}</p>{% endif %}
 {% for c in ctrls %}{% set st = status.get(c.id, {}) %}

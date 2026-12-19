@@ -326,6 +326,7 @@ class WledManager:
         self.fades: dict[int, dict] = {}
         self.fade_sleep = asyncio.sleep  # in Tests ersetzbar
         self._fade_group: asyncio.Task | None = None
+        self.power_off_at: float | None = None  # v0.38.15: Pause bis Steckdose aus (time.monotonic())
 
     @property
     def client(self) -> httpx.AsyncClient:
@@ -422,6 +423,8 @@ class WledManager:
         """Zeigt Ziele an. exclusive=True ersetzt bisherige Anzeigen auf den betroffenen Controllern.
         v0.38.13: Ist die Steckdose aus oder WLED startet noch, wird die Anzeige gesammelt und nach dem Start gesendet
         (letzter Zustand gewinnt) – der Aufruf wartet nicht."""
+        if targets:  # v0.38.15: jede Anzeige bricht die Pause vor „Steckdose aus“ ab
+            self.cancel_power_off()
         self._token += 1
         token = self._token
         by_ctrl: dict[int, list[LightTarget]] = {}
@@ -654,6 +657,8 @@ class WledManager:
                     st.clock_shown, st.clock_last = False, None
                     sent += 1
                 continue
+            if self.power_off_at is not None:  # v0.38.15: Uhr startet im Zeitfenster -> Steckdose bleibt an
+                self.cancel_power_off()
             colors = clk.frame(cfg, local.hour, local.minute, local.second if cfg["seconds"] else 0)
             if not st.clock_dirty and st.clock_shown and tuple(colors) == st.clock_last:
                 continue
@@ -701,9 +706,38 @@ class WledManager:
         st.saved_state = None
         st.clock_shown, st.clock_last, st.clock_dirty = False, None, True
 
-    async def fade_off(self, infos: dict[int, CtrlInfo], power_off: bool = False, cfgs: dict[int, dict] | None = None) -> list[int]:
-        """Countdown starten (im Hintergrund, nicht blockierend). power_off: danach Steckdose aus, wenn alle Countdowns
-        durchgelaufen sind und nichts anderes leuchtet. cfgs: abweichende Einstellung (Vorschau). Rückgabe: Controller-IDs."""
+    def _power_delay(self, cids: list[int], cfgs: dict[int, dict] | None, forced: bool, by_setting: bool) -> float | None:
+        """Pause bis „Steckdose aus“: die längste eingestellte; None = Steckdose bleibt an.
+        forced (Inaktivität, Uhr-Ende): ohne Einstellung sofort; by_setting (Knopf, „Alle LEDs aus“): nur mit Einstellung."""
+        if not (forced or by_setting):
+            return None
+        vals = [((cfgs or {}).get(c) or self.fade_cfg(c)).get("power_off_s") for c in cids]
+        vals = [v for v in vals if v is not None]
+        if vals:
+            return float(max(vals))
+        return 0.0 if forced else None
+
+    def cancel_power_off(self) -> bool:
+        """v0.38.15: Pause vor „Steckdose aus“ abbrechen (Anzeige, Uhr-Start, Knopf „Anlassen“). True, wenn eine lief."""
+        if self.power_off_at is None:
+            return False
+        self.power_off_at = None
+        if self._fade_group is not None and not self._fade_group.done() and self._fade_group is not asyncio.current_task():
+            self._fade_group.cancel()
+        power.touch()  # Inaktivitäts-Timer beginnt neu
+        return True
+
+    def power_off_in(self) -> int | None:
+        if self.power_off_at is None:
+            return None
+        return max(0, math.ceil(self.power_off_at - time.monotonic()))
+
+    async def fade_off(self, infos: dict[int, CtrlInfo], power_off: bool = False, cfgs: dict[int, dict] | None = None,
+                       power_by_setting: bool = False) -> list[int]:
+        """Countdown starten (im Hintergrund, nicht blockierend). power_off: danach Steckdose aus (Inaktivität, Uhr-Ende);
+        power_by_setting: Steckdose aus nur, wenn „Steckdose aus nach … s“ eingestellt ist (Knopf, „Alle LEDs aus“).
+        Vor dem Ausschalten wartet die eingestellte Pause. cfgs: abweichende Einstellung (Vorschau). Rückgabe: Controller-IDs."""
+        self.cancel_power_off()
         tasks = []
         for cid, info in infos.items():
             st = self.states.setdefault(cid, CtrlState(info))
@@ -714,7 +748,8 @@ class WledManager:
             st.fade_task = asyncio.get_running_loop().create_task(self._fade_run(st, cfg))
             tasks.append(st.fade_task)
         if tasks:
-            self._fade_group = asyncio.get_running_loop().create_task(self._fade_finish(tasks, power_off))
+            delay = self._power_delay(list(infos), cfgs, power_off, power_by_setting)
+            self._fade_group = asyncio.get_running_loop().create_task(self._fade_finish(tasks, delay))
         return list(infos)
 
     async def _fade_run(self, st: CtrlState, cfg: dict) -> bool:
@@ -738,14 +773,27 @@ class WledManager:
         st.clock_pause_until = (int(time.time() // 60) + 1) * 60
         return ok
 
-    async def _fade_finish(self, tasks: list[asyncio.Task], power_off: bool) -> None:
+    def _lit(self) -> bool:
+        return any(st.highlights for st in self.states.values()) or bool(self.pending)
+
+    async def _fade_finish(self, tasks: list[asyncio.Task], delay: float | None) -> None:
         results = await asyncio.gather(*tasks, return_exceptions=True)
-        if not power_off or not power.enabled:
+        if delay is None or not power.enabled:
             return
         if any(r is not True and not isinstance(r, bool) for r in results):  # abgebrochen (Anzeige, „Alle LEDs aus“)
             return
-        if any(st.highlights for st in self.states.values()) or self.pending:
+        if self._lit():
             return
+        if delay > 0:  # v0.38.15: Pause nach der letzten LED – abbrechbar
+            deadline = time.monotonic() + delay
+            self.power_off_at = deadline
+            try:
+                await self.fade_sleep(delay)
+            except asyncio.CancelledError:
+                return
+            if self.power_off_at != deadline or self._lit():  # inzwischen abgebrochen bzw. wieder benutzt
+                return
+        self.power_off_at = None
         ok, _ = await power.switch(False)
         if ok:
             for st in self.states.values():
@@ -758,7 +806,7 @@ class WledManager:
         if fast:
             await self.clear(fast)
         if slow:
-            await self.fade_off(slow)
+            await self.fade_off(slow, power_by_setting=True)
         return list(slow)
 
     def clock_wants_power(self, utc: datetime | None = None) -> bool:
@@ -771,7 +819,7 @@ class WledManager:
         return {cid: {"error": "" if starting else st.last_error, "last_ok": st.last_ok, "active": len(st.highlights), "idle": st.idle_active,
                       "warning": st.warning, "last_cmd": st.last_cmd, "clock_warning": "" if starting else st.clock_warning,
                       "clock_shown": st.clock_shown, "starting": starting, "pending": len(self.pending.get(cid, [])),
-                      "fading": st.fading}
+                      "fading": st.fading, "power_off_in": self.power_off_in()}
                 for cid, st in self.states.items()}
 
 

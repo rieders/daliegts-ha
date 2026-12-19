@@ -166,7 +166,7 @@ async def _idle_loop() -> None:
 
             # v0.38.13: nicht ausschalten, solange etwas leuchtet, gerade gestartet wird oder die Binäruhr in ihrem Zeitfenster ist
             busy = (any(st.highlights for st in manager.states.values()) or manager.pending or power.booting
-                    or manager.clock_wants_power() or manager.fading())
+                    or manager.clock_wants_power() or manager.fading() or manager.power_off_at is not None)
             if not busy and power.idle_due():  # v0.38.14: erst Countdown, danach Steckdose aus
                 db = dbmod.SessionLocal()
                 try:
