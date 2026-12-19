@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.38.17 – 2026-12-19
+
+### Farbwahl im Abschnitt „⏻ Ausschalten“
+- **Behoben:** Bei gesetztem „wie ‚Suchen‘“ war das Farbfeld ausgeblendet. Neben dem Häkchen stand nur das Farbsymbol, die Farbe ließ sich nicht wählen.
+- **Farbe:**
+  - Vorschau-Punkt und Farbfeld sind immer sichtbar, wie bei „Farben je Anlass“.
+  - Bei „wie ‚Suchen‘“ zeigt das Feld ausgegraut die aktuelle Suchen-Farbe. Ein Klick hinein entfernt das Häkchen und öffnet die Auswahl.
+  - Häkchen entfernen: Das Feld ist aktiv und mit der Suchen-Farbe vorbelegt.
+- **Helligkeit genauso:** eigenes Häkchen „wie ‚Suchen‘“. Regler und Zahlenfeld zeigen dann ausgegraut die Suchen-Helligkeit; Antippen übernimmt sie als eigenen Wert.
+- Die eigene Farbe und Helligkeit werden gespeichert und nach dem Neuladen wieder aktiv angezeigt.
+
 ## v0.38.16 – 2026-12-19
 
 ### „Langsam ausschalten“ pausiert auch die Binäruhr

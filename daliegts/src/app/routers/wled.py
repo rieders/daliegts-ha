@@ -321,6 +321,8 @@ def _fade_form(f) -> dict:
     raw["on_all_off"] = bool(f.get("on_all_off"))
     if f.get("use_search_color"):
         raw["color"] = ""
+    if f.get("use_search_bri"):  # v0.38.17: Helligkeit wie „Suchen“
+        raw["bri"] = 0
     return fade.clean(raw)
 
 

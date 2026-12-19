@@ -1,6 +1,12 @@
 {# v0.38.14: Abschalt-Animation je Controller #}
 <form method="post" action="/wled/{{ c.id }}/ausschalten" class="wled-fade" data-fade-form="{{ c.id }}"
-      x-data="{ mode: '{{ 'total' if fc.total_s else 'step' }}', own: {{ 'true' if fc.color else 'false' }}, b: {{ fc.bri or plevels['suche'] }}, col: '{{ fc.color or pcolors['suche'] }}' }">
+      x-data="{ mode: '{{ 'total' if fc.total_s else 'step' }}',
+               sc: '{{ pcolors['suche'] }}', sb: {{ plevels['suche'] }},
+               own: {{ 'true' if fc.color else 'false' }}, col: '{{ fc.color or pcolors['suche'] }}',
+               ownB: {{ 'true' if fc.bri else 'false' }}, b: {{ fc.bri or plevels['suche'] }},
+               get ec() { return this.own ? this.col : this.sc }, get eb() { return this.ownB ? this.b : this.sb },
+               takeColor() { if (!this.own) { this.col = this.sc; this.own = true } },
+               takeBri() { if (!this.ownB) { this.b = this.sb; this.ownB = true } } }">
   <fieldset>
   <legend>⏻ Ausschalten</legend>
   <label class="inline"><input type="checkbox" name="enabled" value="1" {{ 'checked' if fc.enabled }}> Langsam ausschalten (Countdown) beim automatischen Ausschalten nach Inaktivität und am Ende des Uhr-Zeitfensters</label>
@@ -12,17 +18,26 @@
     <div x-show="mode === 'total'"><label>Gesamtdauer (s)</label><input type="number" name="total_s" min="0" max="3600" :value="mode === 'total' ? {{ fc.total_s or c.led_count }} : 0" value="{{ fc.total_s }}">
       <span class="small muted">für alle {{ c.led_count }} LEDs</span></div>
     <div><label>Richtung</label><select name="direction">{% for k, label in fade_dirs.items() %}<option value="{{ k }}" {{ 'selected' if fc.direction == k }}>{{ label }}</option>{% endfor %}</select></div>
-    <div><label>Farbe</label>
+    {# v0.38.17: Farbfeld und Regler immer sichtbar; bei „wie Suchen“ ausgegraut mit dem Wert von „Suchen“ – Antippen übernimmt ihn als eigenen #}
+    <div data-fade-color><label>Farbe</label>
       <span class="row bri-row">
-        <label class="inline"><input type="checkbox" name="use_search_color" value="1" :checked="!own" @change="own = !$event.target.checked"> wie „Suchen“</label>
-        <input type="color" x-show="own" :value="'#' + col" @input="col = $event.target.value.slice(1).toUpperCase()">
+        <i class="bri-dot" :style="`background:${lwDimPreview(ec, eb)}`" title="Vorschau in Farbe und Helligkeit des Countdowns"></i>
+        <input type="color" value="#{{ fc.color or pcolors['suche'] }}" :value="'#' + ec" :class="own ? '' : 'inherited'" style="flex:0 0 auto"
+               :title="own ? 'eigene Farbe' : 'Farbe von „Suchen“ – antippen für eine eigene'"
+               @click="takeColor()" @focus="takeColor()" @input="own = true; col = $event.target.value.slice(1).toUpperCase()">
+        <label class="inline"><input type="checkbox" name="use_search_color" value="1" {{ 'checked' if not fc.color }} :checked="!own"
+               @change="$event.target.checked ? own = false : takeColor()"> wie „Suchen“</label>
         <input type="hidden" name="color" :value="own ? col : ''" value="{{ fc.color }}"></span></div>
-    <div><label>Helligkeit (%)</label>
+    <div data-fade-bri><label>Helligkeit (%)</label>
       <span class="row bri-row">
-        <i class="bri-dot" :style="`background:${lwDimPreview(col, b)}`"></i>
-        <input type="range" min="1" max="100" x-model.number="b">
-        <input type="number" name="bri" min="1" max="100" x-model.number="b" value="{{ fc.bri or plevels['suche'] }}" style="width:4.5em"></span>
-      <span class="small muted">Standard: Helligkeit von „Suchen“ ({{ plevels['suche'] }} %)</span></div>
+        <input type="range" min="1" max="100" :value="eb" :class="ownB ? '' : 'inherited'" aria-label="Helligkeit Countdown"
+               @pointerdown="takeBri()" @focus="takeBri()" @input="ownB = true; b = +$event.target.value">
+        <input type="number" min="1" max="100" :value="eb" value="{{ fc.bri or plevels['suche'] }}" :class="ownB ? '' : 'inherited'" style="width:4.5em"
+               @focus="takeBri()" @input="ownB = true; b = +$event.target.value" data-fade-bri-num> %
+        <input type="hidden" name="bri" :value="ownB ? b : 0" value="{{ fc.bri }}">
+        <label class="inline"><input type="checkbox" name="use_search_bri" value="1" {{ 'checked' if not fc.bri }} :checked="!ownB"
+               @change="$event.target.checked ? ownB = false : takeBri()"> wie „Suchen“</label></span>
+      <span class="small muted">Standard: Helligkeit von „Suchen“ (<span x-text="sb">{{ plevels['suche'] }}</span> %)</span></div>
     <div><label class="inline"><input type="checkbox" name="on_all_off" value="1" {{ 'checked' if fc.on_all_off }}> auch bei „Alle LEDs aus“</label></div>
     <div><label>Steckdose aus nach … s</label><input type="number" name="power_off_s" min="0" max="600" step="1" value="{{ '' if fc.power_off_s is none else fc.power_off_s }}" placeholder="leer = bleibt an" data-fade-power>
       <span class="small muted">Pause nach der letzten LED (0–600 s, 0 = sofort, leer = Steckdose bleibt an). Gilt nur mit eingerichteter WiFi-Steckdose.</span></div>

@@ -848,3 +848,6 @@ body.ls-open { overflow: hidden; }
 .bri-row { gap: 6px; align-items: center; flex-wrap: wrap; min-width: 0; max-width: 100%; }
 .bri-row input[type=range] { flex: 1 1 90px; min-width: 70px; width: auto; }
 .bri-row input[type=number] { flex: 0 0 4.5em; }
+
+/* v0.38.17: geerbter Wert (z. B. Farbe/Helligkeit „wie Suchen“) – ausgegraut, aber antippbar */
+.inherited { opacity: .45; filter: grayscale(.35); }
