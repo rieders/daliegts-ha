@@ -322,11 +322,28 @@ async def api_leds_off(db: Session = Depends(get_db), ctx=Depends(require("wled_
     return {"ok": True}
 
 
+@router.get("/wled/status")
+async def api_wled_status(probe: int = 0, db: Session = Depends(get_db), ctx=Depends(require("wled_show", 1))):
+    """v0.38.18: Steckdose, Controller, Binäruhr und Ausschalten. probe=1 fragt WLED kurz ab (höchstens alle 4 s); zählt nicht als Nutzung."""
+    infos = controller_infos(db)
+    if probe:
+        await manager.refresh(infos)
+    return {**manager.overview(infos), "presence": manager.presence}
+
+
+@router.get("/wled/events")
+def api_wled_events(ctx=Depends(require("wled_show", 1))):
+    """v0.38.18: Ereignisprotokoll, neueste zuerst (höchstens 50, seit dem Start des Programms)."""
+    from ..services.wled_events import events
+
+    return {"events": events.list()}
+
+
 @router.post("/presence")
 def api_presence(active: bool = Body(..., embed=True), ctx=Depends(require("wled_show", 1))):
     if ctx.user is None:
         raise HTTPException(403, "Nur für angemeldete Benutzer/Tokens")
-    manager.presence = active
+    manager.set_presence(active)
     return {"ok": True, "presence": active}
 
 

@@ -16,6 +16,7 @@ import httpx
 from sqlalchemy.orm import Session
 
 from ..security import get_setting, set_setting
+from .wled_events import events
 
 log = logging.getLogger("lagerwerk.power")
 
@@ -77,6 +78,8 @@ def save(db: Session, raw: dict, keep_secrets_from: dict | None = None) -> dict:
     for k in SECRET_KEYS:
         if not cfg[k] and not raw.get(f"clear_{k}"):
             cfg[k] = old.get(k, "")
+    if "idle_min" not in raw:  # v0.38.18: steht jetzt unter „Zeitplan & Ausschalten“; der alte Wert bleibt für die Übernahme
+        cfg["idle_min"] = old.get("idle_min", DEFAULTS["idle_min"])
     set_setting(db, SETTING_KEY, cfg)
     return cfg
 
@@ -142,6 +145,8 @@ class PowerManager:
         self.boot_error = ""
         self.boot_ended: float | None = None  # time.monotonic() am Ende der letzten Startphase
         self._boot_task: asyncio.Task | None = None
+        self.boot_started: float | None = None  # time.monotonic()
+        self.last_cmd: dict | None = None  # v0.38.18: letzter Schaltbefehl {on, at, ok, error, reason}
 
     def configure(self, cfg: dict) -> None:
         self.cfg = cfg
@@ -170,11 +175,14 @@ class PowerManager:
         except Exception as exc:  # noqa: BLE001
             return False, f"{type(exc).__name__}: {exc}"[:300]
 
-    async def switch(self, on: bool) -> tuple[bool, str]:
-        """Schaltet die Steckdose. Rückgabe: (ok, Fehlertext)."""
+    async def switch(self, on: bool, reason: str = "") -> tuple[bool, str]:
+        """Schaltet die Steckdose. Rückgabe: (ok, Fehlertext). reason: Anlass für Status und Ereignisprotokoll."""
         async with self._lock:
             ok, err = await self._send(on)
             self.last_error = err
+            self.last_cmd = {"on": on, "at": time.time(), "ok": ok, "error": err, "reason": reason}
+            word = "an" if on else "aus"
+            events.add(f"Steckdose {word} bestätigt" if ok else f"Steckdose {word} fehlgeschlagen: {err}", reason, error=not ok)
             if ok:
                 self.is_on = on
                 self.last_change = time.time()
@@ -196,17 +204,18 @@ class PowerManager:
         """Automatischer neuer Start (Binäruhr) erst eine Weile nach einem fehlgeschlagenen."""
         return not self.boot_error or self.boot_ended is None or time.monotonic() - self.boot_ended >= after_s
 
-    def start(self, wait_for=None) -> asyncio.Task:
+    def start(self, wait_for=None, reason: str = "") -> asyncio.Task:
         """Steckdose einschalten und WLED abfragen – im Hintergrund; läuft schon ein Start, wird er weiterverwendet."""
         if self._boot_task is None or self._boot_task.done():
+            self.boot_started = time.monotonic()
             self.booting = True  # sofort, damit niemand vor dem Ende der Startphase sendet
-            self._boot_task = asyncio.get_running_loop().create_task(self._boot(wait_for))
+            self._boot_task = asyncio.get_running_loop().create_task(self._boot(wait_for, reason))
         return self._boot_task
 
-    async def _boot(self, wait_for) -> bool:
+    async def _boot(self, wait_for, reason: str = "") -> bool:
         self.booting, self.boot_error = True, ""
         try:
-            ok, err = await self.switch(True)
+            ok, err = await self.switch(True, reason)
             if not ok:
                 self.boot_error = f"Steckdose ließ sich nicht einschalten ({err})."
                 return False
@@ -227,13 +236,14 @@ class PowerManager:
             self.boot_error = (f"WLED antwortet {int(limit)} s nach dem Einschalten der Steckdose nicht – "
                                "ist die Steckdose wirklich an, und stimmt die IP-Adresse von WLED?")
             log.warning("Steckdose: %s", self.boot_error)
+            events.add(self.boot_error, error=True)
             return False
         finally:
             self.booting = False
             self.boot_ended = time.monotonic()
             self.touch()
 
-    async def ensure_on(self, wait_for=None) -> bool:
+    async def ensure_on(self, wait_for=None, reason: str = "") -> bool:
         """Sorgt dafür, dass die Steckdose an ist, und wartet, bis WLED antwortet (höchstens startup_limit Sekunden).
 
         wait_for: optionale async-Funktion, die True liefert, sobald der Controller antwortet. Mehrere gleichzeitige
@@ -244,28 +254,18 @@ class PowerManager:
         self.touch()
         if self.is_on and not self.booting:
             return True
-        return await asyncio.shield(self.start(wait_for))
+        return await asyncio.shield(self.start(wait_for, reason))
 
-    def idle_due(self) -> bool:
-        """v0.38.14: Die Steckdose wäre jetzt wegen Inaktivität auszuschalten."""
-        return (self.enabled and self.is_on is not False and not self.booting
-                and time.monotonic() - self.last_activity >= self.cfg["idle_min"] * 60)
-
-    async def idle_tick(self, busy: bool = False) -> bool:
-        """Periodisch: nach idle_min Minuten ohne Nutzung ausschalten. Rückgabe: True, wenn ausgeschaltet wurde."""
-        if not self.enabled or self.is_on is False or busy:
-            return False
-        if time.monotonic() - self.last_activity < self.cfg["idle_min"] * 60:
-            return False
-        ok, _ = await self.switch(False)
-        return ok
+    def idle_s(self) -> float:
+        """Sekunden seit der letzten Nutzung."""
+        return time.monotonic() - self.last_activity
 
     def status(self) -> dict:
-        idle_left = None
-        if self.enabled and self.is_on is not False:
-            idle_left = max(0, int(self.cfg["idle_min"] * 60 - (time.monotonic() - self.last_activity)))
+        left = None
+        if self.booting and self.boot_started is not None:
+            left = max(0, int(self.startup_limit - (time.monotonic() - self.boot_started)))
         return {"enabled": self.enabled, "on": self.is_on, "error": self.last_error or self.boot_error, "last_change": self.last_change,
-                "idle_left_s": idle_left, "starting": self.booting}
+                "starting": self.booting, "starting_left_s": left, "last_cmd": self.last_cmd}
 
 
 power = PowerManager()

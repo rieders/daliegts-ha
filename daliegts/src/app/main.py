@@ -147,41 +147,20 @@ async def _provider_loop() -> None:
 
 
 async def _idle_loop() -> None:
+    """Zeitplan (v0.38.18): Ruhemodus-Effekt, Ausschalten nach Inaktivität bzw. außerhalb der Betriebszeit."""
     from .services.wled import controller_infos
 
     while True:
-        await asyncio.sleep(60)
+        await asyncio.sleep(5)
         try:
             db = dbmod.SessionLocal()
             try:
-                infos = {k: v for k, v in controller_infos(db).items() if v.idle_mode != "off"}
+                infos = controller_infos(db)
             finally:
                 db.close()
-            if infos:
-                await manager.idle_tick(infos)
+            await manager.auto_tick(infos)
         except Exception:  # noqa: BLE001
-            log.exception("Ruhemodus-Prüfung fehlgeschlagen")
-        try:  # WiFi-Steckdose nach Inaktivität ausschalten (nicht, solange noch etwas leuchtet)
-            from .services.power import power
-
-            # v0.38.13: nicht ausschalten, solange etwas leuchtet, gerade gestartet wird oder die Binäruhr in ihrem Zeitfenster ist
-            busy = (any(st.highlights for st in manager.states.values()) or manager.pending or power.booting
-                    or manager.clock_wants_power() or manager.fading() or manager.power_off_at is not None)
-            if not busy and power.idle_due():  # v0.38.14: erst Countdown, danach Steckdose aus
-                db = dbmod.SessionLocal()
-                try:
-                    all_infos = controller_infos(db)
-                finally:
-                    db.close()
-                slow = manager.fade_wanted(all_infos)
-                if slow:
-                    await manager.fade_off({c: all_infos[c] for c in slow}, power_off=True)
-                    continue
-            if await power.idle_tick(busy=busy):
-                for st in manager.states.values():
-                    st.idle_active, st.saved_state = False, None
-        except Exception:  # noqa: BLE001
-            log.exception("Steckdosen-Prüfung fehlgeschlagen")
+            log.exception("WLED-Zeitplan fehlgeschlagen")
 
 
 async def _clock_loop() -> None:
@@ -222,6 +201,9 @@ async def lifespan(app: FastAPI):
             db.close()
 
     manager.lowstock_provider = _lowstock
+    from .services.wled_events import events
+
+    events.add(f"DaLiegt’s {APP_VERSION} gestartet")
     try:  # WiFi-Steckdose für die WLED-Controller
         from .services import power as power_svc
 
@@ -277,9 +259,8 @@ def create_app(background_jobs: bool = True) -> FastAPI:
 
         if (power.enabled and power.cfg.get("wake_on_pages") and request.method == "GET" and request.url.path.startswith(WAKE_PREFIXES)
                 and "text/html" in request.headers.get("accept", "") and request.cookies.get("daliegts_ha" if settings.ha_ingress else "lagerwerk")):
-            if power.ready:
-                power.touch()
-            elif not power.booting:  # v0.38.13: einschalten und WLED im Hintergrund abfragen (nicht blind warten)
+            infos = []
+            if not power.ready and not power.booting:  # v0.38.13: einschalten und WLED im Hintergrund abfragen (nicht blind warten)
                 from .services.wled import controller_infos
 
                 db = dbmod.SessionLocal()
@@ -287,7 +268,7 @@ def create_app(background_jobs: bool = True) -> FastAPI:
                     infos = list(controller_infos(db).values())
                 finally:
                     db.close()
-                manager.wake_background(infos)
+            manager.page_use(infos)  # v0.38.18: zählt als Nutzung, auch für eine wegen Inaktivität angehaltene Uhr
         return await call_next(request)
 
     @app.middleware("http")

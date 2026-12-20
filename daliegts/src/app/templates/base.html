@@ -78,7 +78,7 @@
     <div class="grp">Werkstatt</div>
     {% if me.can('stock') %}{% set p3 = printers3d_nav() %}{{ navlink('/drucker3d', 'cube', '3D-Druck', path.startswith('/drucker3d'), ('!' if p3|selectattr('warning')|list else '') if lic.pro else 'Pro', 'warn' if lic.pro else 'pro') }}{% endif %}
     {% if me.can('labels') %}{{ navlink('/etiketten', 'tag', 'Etiketten', path.startswith('/etiketten')) }}{% endif %}
-    {% if me.can('wled_show') %}{{ navlink('/wled', 'bulb', 'WLED', path.startswith('/wled')) }}{% endif %}
+    {% if me.can('wled_show') %}<span class="nav-wled">{{ navlink('/wled', 'bulb', 'WLED', path.startswith('/wled')) }}{% if has_wled() %}<i class="ws-dot" data-wled-dot hidden></i>{% endif %}</span>{% endif %}
 
     <div class="grp">Daten</div>
     {% if me.can('items') %}{{ navlink('/katalog', 'book', 'Katalog', path.startswith('/katalog')) }}{% endif %}

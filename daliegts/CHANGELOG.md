@@ -1,5 +1,29 @@
 # Changelog
 
+## v0.38.18 – 2026-12-20
+
+### WLED: Status, Abschalten trotz Binäruhr, gemeinsamer Zeitplan, Uhr-Start um 07:00, kein Aufblitzen
+- **Behoben: Binäruhr und LEDs schalteten sich tagsüber nicht ab.** Solange die Uhr in ihrem Zeitfenster war, sperrte sie das Ausschalten nach Inaktivität.
+  - Neue Einstellung bei der Uhr: „Uhr auch nach Inaktivität ausschalten“ (Standard an, auch für vorhandene Uhren).
+  - Nach X Minuten ohne Nutzung: Countdown → Pause → Steckdose aus. Die Uhr pausiert bis zur nächsten Nutzung oder bis zum nächsten Beginn der Betriebszeit.
+  - Ist „beim Öffnen von Suche und Orten einschalten“ an, zählt auch das Öffnen dieser Seiten als Nutzung.
+  - Optional „nur bei Anwesenheit“ (über `POST /api/v1/presence`): niemand da = aus.
+- **Behoben: Die Uhr schaltete die Steckdose morgens nicht ein.** Der Merker „von Hand ausgeschaltet“ blieb nach jedem Ausschalten am Abend gesetzt, auch nach dem automatischen am Ende des Zeitfensters, und sperrte das Einschalten um 07:00.
+  - Antwortet WLED zweimal nicht, obwohl die Steckdose als „an“ gilt (z. B. in Home Assistant ausgeschaltet), schaltet die Uhr sie einmal neu ein.
+- **Behoben: Beim Wechsel von der Fach-Anzeige zur Binäruhr blitzten alle LEDs auf.** Dazwischen ging ein eigener „aus“-Befehl hinaus, der das Segment mit seiner alten Farbe freigab; die Uhr folgte erst bis zu 1 s später.
+  - Jeder Wechsel ist jetzt ein einziger Befehl mit dem fertigen Bild und `"transition": 0`: Fach → Uhr, Fach → aus, Fach → Ruhemodus, Ruhemodus ↔ Uhr, Beginn und Ende des Countdowns und das erste Bild nach dem Einschalten der Steckdose.
+  - Effekt und Farbe von vorher setzt DaLiegt’s einige Sekunden später zurück, wenn der Streifen dunkel ist.
+- **Status** oben auf der WLED-Seite (alle 5 s aktualisiert, solange sie sichtbar ist) und als Punkt beim Menüeintrag „WLED“:
+  - Steckdose mit letztem Schaltbefehl, je Controller Erreichbarkeit, Helligkeit und was gerade läuft, Binäruhr, „aus in mm:ss“ oder „blockiert durch …“.
+  - Knöpfe: Steckdose an/aus, Uhr starten/pausieren, Langsam ausschalten, Alle LEDs aus.
+  - Auch als `GET /api/v1/wled/status`.
+- **Ereignisprotokoll** auf der WLED-Seite und unter `GET /api/v1/wled/events`: letzte 50 Einträge mit Zeit und Grund, seit dem Programmstart.
+- **„🗓 Zeitplan & Ausschalten“ je Controller** ersetzt die doppelten Felder von Binäruhr, Ruhemodus und Steckdose:
+  - Eine Betriebszeit für Uhr und Ruhemodus, eine Wartezeit mit Auswahl (nichts, Ruhemodus-Effekt, Binäruhr, ausschalten) und eine Auswahl für außerhalb der Betriebszeit.
+  - Jede Zeile zeigt „Jetzt: …“.
+  - Bisherige Werte werden übernommen. Passen sie nicht zusammen, steht ein Hinweis dabei, bis der Zeitplan gespeichert ist.
+  - Gespeichert unter `wled.schedule.<id>`, damit in Sicherung und Export enthalten.
+
 ## v0.38.17 – 2026-12-19
 
 ### Farbwahl im Abschnitt „⏻ Ausschalten“

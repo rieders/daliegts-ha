@@ -1,0 +1,4 @@
+{% if rows %}<ol class="wled-log">{% for e in rows %}
+  <li{% if e.error %} class="err"{% endif %}><time class="mono small muted">{{ e.time }}</time>
+    <span>{{ e.text }}{% if e.reason %} <span class="muted">– {{ e.reason }}</span>{% endif %}{% if e.ctrl %} <span class="small muted">[{{ e.ctrl }}]</span>{% endif %}</span></li>{% endfor %}
+</ol>{% else %}<p class="small muted">Noch keine Ereignisse.</p>{% endif %}

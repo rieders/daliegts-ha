@@ -1,6 +1,8 @@
 <fieldset x-data='wledClock({{ c.id }}, {{ ck|tojson }}, {{ hint|tojson }}, {{ clock_tz|tojson }})' class="wled-clock">
   <legend>⏰ Binäruhr (Gimmick)</legend>
   <label class="inline"><input type="checkbox" x-model="cfg.enabled"> Uhr anzeigen, solange kein Fach leuchtet</label>
+  <div><label class="inline"><input type="checkbox" x-model="cfg.idle_off" data-clock-idle-off> Uhr auch nach Inaktivität ausschalten</label>
+    <span class="small muted">Gilt bei „Ohne Nutzung: ausschalten“ im Zeitplan. Ohne Häkchen läuft die Uhr die ganze Betriebszeit, und die Steckdose bleibt an.</span></div>
   <div class="fields">
     <div><label>Start-LED</label><input type="number" min="0" x-model.number="cfg.start"></div>
     <div><label>Anzahl LEDs</label><input type="number" min="1" x-model.number="cfg.count"> <span class="small muted" x-text="'benötigt: ' + needed"></span></div>
@@ -20,8 +22,7 @@
           <input type="number" min="1" max="100" x-model.number="cfg['bri_' + g]" style="width:4.5em">
           <button type="button" class="btn sm ghost" @click="cfg['bri_' + g] = 100" title="Standard: 100 %">Standard</button></span></div>
     </template>
-    <div><label>an von</label><input type="time" x-model="cfg.from"></div>
-    <div><label>bis</label><input type="time" x-model="cfg.to"></div>
+    <div><label>läuft in der Betriebszeit</label><span x-text="cfg.from === cfg.to ? 'ganztägig' : cfg.from + '–' + cfg.to"></span> <span class="small muted">(unter „Zeitplan &amp; Ausschalten“ einstellen)</span></div>
     <div><label>Zeitzone</label><input x-model="tz" placeholder="Europe/Berlin"></div>
   </div>
   <p class="small muted">Vorschlag: <span x-text="hint.text"></span> <button type="button" class="btn sm ghost" @click="useHint()">übernehmen</button></p>
@@ -36,8 +37,8 @@
     </template>
   </div>
   <p class="small muted">Ablesen: In jeder Gruppe die Zahlen über den leuchtenden LEDs addieren – z. B. <b>Std</b> 16 + 2 = 18, <b>Min</b> 16 + 8 + 2 = 26, <b>Sek</b> 32 + 8 + 4 + 1 = 45 → 18:26:45. Bei BCD ergibt jede Gruppe eine Ziffer (×10 = Zehner). Dunkle LEDs zwischen den Gruppen sind Lücken.
-    Jetzt: <b x-text="String(now.h).padStart(2,'0') + ':' + String(now.m).padStart(2,'0') + (cfg.seconds ? ':' + String(now.s).padStart(2,'0') : '')"></b> <span x-show="!clockInWindow(cfg.from, cfg.to, now)">(außerhalb des Zeitfensters – Uhr aus)</span></p>
-  <p class="small muted">Die Uhr setzt nur ihre eigenen LEDs und sendet nur bei Änderung (jede Sekunde, ohne Sekunden jede Minute). Zeigt {{ APP_NAME }} ein Fach an, pausiert sie und erscheint danach wieder; „Alle LEDs aus“ und „Langsam ausschalten“ halten sie bis zur nächsten Nutzung (Fach, 💡, Scan, Wand) bzw. bis zum nächsten Beginn ihres Zeitfensters an. Ein Ruhemodus-Effekt (Preset/Bestandsampel) hat Vorrang.</p>
+    Jetzt: <b x-text="String(now.h).padStart(2,'0') + ':' + String(now.m).padStart(2,'0') + (cfg.seconds ? ':' + String(now.s).padStart(2,'0') : '')"></b> <span x-show="!clockInWindow(cfg.from, cfg.to, now)">(außerhalb der Betriebszeit – Uhr aus)</span></p>
+  <p class="small muted">Die Uhr setzt nur ihre eigenen LEDs und sendet nur bei Änderung (jede Sekunde, ohne Sekunden jede Minute). Zeigt {{ APP_NAME }} ein Fach an, pausiert sie und erscheint danach wieder; „Alle LEDs aus“ und „Langsam ausschalten“ halten sie bis zur nächsten Nutzung (Fach, 💡, Scan, Wand) bzw. bis zum nächsten Beginn der Betriebszeit an. Ein Ruhemodus-Effekt (Preset/Bestandsampel) hat Vorrang.</p>
   <p class="flash err small" x-show="error" x-text="'⚠ ' + error"></p>
   <p class="small" x-show="saved" x-text="saved"></p>
   <button type="button" class="btn primary sm" @click="save()">Uhr speichern</button>

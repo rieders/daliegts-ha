@@ -1,0 +1,35 @@
+{# v0.38.18: Statusleiste; holt sich alle 5 s neu, solange die Seite sichtbar ist. oob: dazu die „Jetzt: …“-Zeilen in den Zeitplänen #}
+<section id="wled-status" class="card wled-status" hx-get="/wled/statusleiste" hx-trigger="every 5s [lwVisible()]" hx-swap="outerHTML" aria-label="WLED-Status">
+  {% if ov.plug.enabled %}
+  <div class="ws-row" data-ws-plug="{{ ov.plug.state }}">
+    <span class="ws-k">⚡ Steckdose</span>
+    <span class="ws-v"><i class="ws-dot {{ {'on': 'on', 'starting': 'busy', 'unknown': 'busy'}.get(ov.plug.state, '') }}"></i><b>{{ ov.plug.text }}</b>
+      {% if ov.plug.last_cmd %}{% set lc = ov.plug.last_cmd %}<span class="small muted">zuletzt {{ lc.time }}: {{ 'an' if lc.on else 'aus' }}{{ ', bestätigt' if lc.ok else '' }}{% if lc.reason %} ({{ lc.reason }}){% endif %}</span>
+      {% if not lc.ok %}<span class="small ws-err">fehlgeschlagen: {{ lc.error }}</span>{% endif %}{% endif %}</span>
+    <span class="ws-b"><form method="post" action="/wled/steckdose/{{ 'aus' if ov.plug.state in ('on', 'starting') else 'an' }}"><button class="btn sm">Steckdose {{ 'aus' if ov.plug.state in ('on', 'starting') else 'an' }}</button></form></span>
+  </div>
+  {% endif %}
+  {% for c in ov.controllers %}
+  <div class="ws-row" data-ws-ctrl="{{ c.id }}">
+    <span class="ws-k">💡 {{ c.name }}</span>
+    <span class="ws-v"><i class="ws-dot {{ 'busy' if c.activity in ('countdown', 'starting') else 'err' if c.reachable is false and ov.plug.state != 'off' else 'on' if c.activity != 'off' else '' }}"></i><b>{{ c.text }}</b>
+      <span class="small muted">{% if ov.plug.state == 'off' %}nicht erreichbar, Steckdose aus{% elif c.activity == 'starting' %}noch nicht erreichbar{% elif c.reachable is none %}Erreichbarkeit noch unbekannt{% elif c.reachable %}erreichbar{% if c.on is not none %}, {{ 'an' if c.on else 'aus' }}{% endif %}{% if c.on and c.bri is not none %}, Helligkeit {{ c.bri }}{% endif %}{% else %}nicht erreichbar{% endif %}</span></span>
+  </div>
+  {% if c.clock.state != 'off' %}<div class="ws-row" data-ws-clock="{{ c.clock.state }}">
+    <span class="ws-k">⏰ Binäruhr{% if ov.controllers|length > 1 %} <span class="small muted">{{ c.name }}</span>{% endif %}</span>
+    <span class="ws-v"{% if c.clock.state == 'paused' %} data-clock-held="{{ c.id }}"{% endif %}><i class="ws-dot {{ {'running': 'on', 'error': 'err'}.get(c.clock.state, '') }}"></i><span>{{ c.clock.text }}</span></span>
+    <span class="ws-b">{% if c.clock.state == 'paused' %}<form method="post" action="/wled/{{ c.id }}/uhr-starten"><button class="btn sm">Uhr starten</button></form>
+      {% elif c.clock.state in ('running', 'waiting', 'error') %}<form method="post" action="/wled/{{ c.id }}/uhr-pausieren"><button class="btn sm">Uhr pausieren</button></form>{% endif %}</span>
+  </div>{% endif %}
+  {% endfor %}
+  {% if ov.off %}<div class="ws-row" data-ws-off="{{ ov.off.state }}">
+    <span class="ws-k">⏻ Ausschalten</span>
+    <span class="ws-v"{% if ov.off.state == 'plug' %} data-power-off-in{% endif %}><i class="ws-dot {{ 'busy' if ov.off.state in ('plug', 'countdown') else '' }}"></i>
+      <span>{% if ov.off.state == 'plug' %}Steckdose geht in <b data-left="{{ ov.off.left_s }}">{{ ov.off.left_s }}</b> s aus{% elif ov.off.state == 'timer' %}aus in <b data-left="{{ ov.off.left_s }}" data-left-fmt="mmss">{{ ov.off.text[7:] }}</b>{% else %}{{ ov.off.text }}{% endif %}</span></span>
+    <span class="ws-b">{% if ov.off.state == 'plug' %}<form method="post" action="/wled/anlassen"><button class="btn sm">Anlassen</button></form>{% endif %}
+      <form method="post" action="/wled/langsam-aus"><button class="btn sm" title="Alle LEDs an, dann eine nach der anderen aus (Einstellung je Controller unter „Zeitplan &amp; Ausschalten“)">Langsam ausschalten</button></form>
+      <form method="post" action="/wled/aus"><button class="btn sm">Alle LEDs aus</button></form></span>
+  </div>{% endif %}
+  {% if presence is not none %}<div class="ws-row"><span class="ws-k">👤 Anwesenheit</span><span class="ws-v">{{ 'jemand da' if presence else 'niemand da' }}</span></div>{% endif %}
+</section>
+{% if oob %}{% for c in ov.controllers %}{% for k in ('window', 'idle', 'outside') %}<span id="now-{{ k }}-{{ c.id }}" hx-swap-oob="innerHTML">Jetzt: {{ c.now[k] }}</span>{% endfor %}{% endfor %}{% endif %}

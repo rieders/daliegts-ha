@@ -3,17 +3,12 @@
 {% block head %}<script src="/static/js/wled_clock.js?v={{ APP_VERSION }}" defer></script>{% endblock %}
 {% block content %}
 <div class="row spread"><h1>WLED-Controller</h1>
-  <div class="row">
-    <form method="post" action="/wled/aus" class="inline"><button class="btn">Alle LEDs aus</button></form>
-    <form method="post" action="/wled/langsam-aus" class="inline"><button class="btn" title="Alle LEDs an, dann eine nach der anderen aus (Einstellung je Controller unter „Ausschalten“)">Langsam ausschalten</button></form>
-    <form method="post" action="/wled/ruhemodus" class="inline"><input type="hidden" name="paused" value="{{ 0 if paused else 1 }}"><button class="btn">{{ 'Ruhemodus fortsetzen' if paused else 'Ruhemodus pausieren' }}</button></form>
-  </div>
+  {% if ctrls and me.can('wled_config', 2) %}<form method="post" action="/wled/ruhemodus" class="inline"><input type="hidden" name="paused" value="{{ 0 if paused else 1 }}"><button class="btn">{{ 'Ruhemodus fortsetzen' if paused else 'Ruhemodus pausieren' }}</button></form>{% endif %}
 </div>
-{% if power_off_in is not none %}<div class="flash small row" data-power-off-in x-data="{ n: {{ power_off_in }} }" x-init="const t = setInterval(() => { if (n > 0) n--; else clearInterval(t) }, 1000)">
-  <span>⏻ Steckdose geht in <b x-text="n">{{ power_off_in }}</b> s aus.</span>
-  <form method="post" action="/wled/anlassen" class="inline"><button class="btn sm">Anlassen</button></form></div>{% endif %}
+{% if ctrls %}{% with oob=False %}{% include "partials/wled_status.html" %}{% endwith %}
+<details class="card" id="wled-log"><summary><b>📋 Ereignisprotokoll</b> <span class="small muted">letzte 50 seit dem Programmstart</span></summary>
+  <div hx-get="/wled/protokoll" hx-trigger="toggle from:#wled-log, every 5s [lwVisible() && document.getElementById('wled-log').open]"></div></details>{% endif %}
 {% if paused %}<p class="small"><b>Ruhemodus pausiert</b> – die Effektwand startet nicht von selbst (auch nicht nach einem Neustart).</p>{% endif %}
-{% if presence is not none %}<p class="small muted">Anwesenheit (Home Assistant): {{ 'ja' if presence else 'nein' }}</p>{% endif %}
 {% for c in ctrls %}{% set st = status.get(c.id, {}) %}
 <details class="card" {{ 'open' if ctrls|length == 1 }}>
   <summary class="row spread"><b>{{ c.name }}</b>
@@ -28,10 +23,9 @@
     {% if me.can('wled_config', 2) %}<button class="btn sm" hx-post="/wled/{{ c.id }}/durchzaehlen" hx-swap="none" onclick="toast('Jede 10. LED leuchtet weiß (0, 10, 20 …)')">LEDs durchzählen</button>{% endif %}
   </div>
   {% if me.can('wled_config', 2) %}{% with c=c %}{% include "partials/wled_form.html" %}{% endwith %}
-  {% if st.get('clock_held') and clocks[c.id].enabled %}<div class="flash small row" data-clock-held="{{ c.id }}"><span>⏸ Binäruhr pausiert bis zur nächsten Nutzung (spätestens bis zum nächsten Beginn des Zeitfensters um {{ clocks[c.id]['from'] }}).</span>
-    <form method="post" action="/wled/{{ c.id }}/uhr-starten" class="inline"><button class="btn sm">Uhr jetzt wieder starten</button></form></div>{% endif %}
-  {% with c=c, ck=clocks[c.id], hint=clock_hint[c.id] %}{% include "partials/wled_clock.html" %}{% endwith %}
+  {% with c=c, sp=plans[c.id], notes=plan_notes[c.id], ck=clocks[c.id] %}{% include "partials/wled_schedule.html" %}{% endwith %}
   {% with c=c, fc=fades[c.id] %}{% include "partials/wled_fade.html" %}{% endwith %}
+  {% with c=c, ck=clocks[c.id], hint=clock_hint[c.id] %}{% include "partials/wled_clock.html" %}{% endwith %}
   {% if me.can('wled_config', 4) %}<form method="post" action="/wled/{{ c.id }}/loeschen" style="margin-top:8px"><button class="btn sm danger" data-confirm="Controller und alle LED-Zuordnungen löschen?">Löschen</button></form>{% endif %}{% endif %}
 </details>
 {% else %}<p class="muted">Noch kein Controller. Lege unten deinen ESP32/ESP8266 mit WLED an.</p>{% endfor %}
@@ -65,7 +59,7 @@
 <details class="card" {{ 'open' if pcfg.enabled }} x-data="{ kind: '{{ pcfg.kind }}' }">
   <summary class="row spread"><b>⚡ Strom: WiFi-Steckdose für WLED</b>
     <span class="small">{% if pcfg.enabled %}<span class="badge {{ 'ok' if pstatus.on and not pstatus.starting else '' }}">{{ 'an – WLED startet …' if pstatus.starting else ('an' if pstatus.on else ('aus' if pstatus.on is false else 'Zustand unbekannt')) }}</span>{% if pstatus.error %} <span class="badge err" title="{{ pstatus.error }}">Fehler</span>{% endif %}{% else %}<span class="badge">aus</span>{% endif %}</span></summary>
-  <p class="small muted">Die Steckdose geht an, sobald du das Lagersystem benutzt (ein Fach leuchten lassen), und nach der eingestellten Zeit ohne Nutzung wieder aus. WLED hängt an dieser Steckdose.</p>
+  <p class="small muted">Die Steckdose geht an, sobald du das Lagersystem benutzt (ein Fach leuchten lassen), und nach der Wartezeit ohne Nutzung wieder aus (siehe „Zeitplan &amp; Ausschalten“ beim Controller). WLED hängt an dieser Steckdose.</p>
   {% if pstatus.error %}<p class="flash err small">{{ pstatus.error }}</p>{% endif %}
   <form method="post" action="/wled/strom/speichern" id="powerform">
     <div class="fields">
@@ -81,7 +75,6 @@
       <template x-if="kind === 'webhook'"><div><label>Adresse zum Einschalten</label><input name="on_url" value="{{ pcfg.on_url }}" placeholder="http://…"></div></template>
       <template x-if="kind === 'webhook'"><div><label>Adresse zum Ausschalten</label><input name="off_url" value="{{ pcfg.off_url }}" placeholder="http://…"></div></template>
       <template x-if="kind === 'webhook'"><div><label>Methode</label><select name="method"><option value="GET" {{ 'selected' if pcfg.method == 'GET' }}>GET</option><option value="POST" {{ 'selected' if pcfg.method == 'POST' }}>POST</option></select></div></template>
-      <div><label>Ausschalten nach (Minuten ohne Nutzung)</label><input type="number" name="idle_min" min="1" max="1440" value="{{ pcfg.idle_min }}"> <span class="small muted">nicht, solange die Binäruhr in ihrem Zeitfenster läuft</span></div>
       <div><label>Startzeit nach dem Einschalten (Sekunden)</label><input type="number" name="boot_wait_s" min="0" max="120" value="{{ pcfg.boot_wait_s }}" title="DaLiegt’s fragt WLED nach dem Einschalten ab und sendet, sobald es antwortet – mindestens 45 s lang, mit einem höheren Wert entsprechend länger">
         <span class="small muted">WLED wird bis zu {{ [45, pcfg.boot_wait_s]|max }} s abgefragt; gesendet wird, sobald es antwortet.</span></div>
       <div><label class="inline"><input type="checkbox" name="wake_on_pages" value="1" {{ 'checked' if pcfg.wake_on_pages }}> schon beim Öffnen von Suche und Orten einschalten</label></div>
@@ -92,7 +85,7 @@
       <button class="btn" type="submit" formaction="/wled/strom/aus">Testen: ausschalten</button>
     </div>
   </form>
-  <p class="small muted">Hinweis: Beim Ausschalten verliert WLED seinen Zustand. Nach dem Einschalten startet es mit seinem gespeicherten Standard (in WLED unter „LED Preferences › Turn on after power up“ festlegen).{% if pcfg.enabled and pstatus.idle_left_s is not none %} Ausschalten in ca. {{ (pstatus.idle_left_s // 60) + 1 }} Min., wenn nichts benutzt wird.{% endif %}</p>
+  <p class="small muted">Hinweis: Beim Ausschalten verliert WLED seinen Zustand. Nach dem Einschalten startet es mit seinem gespeicherten Standard (in WLED unter „LED Preferences › Turn on after power up“ festlegen; ausgeschaltet bleibt der Streifen dunkel, bis DaLiegt’s das erste Bild sendet).</p>
 </details>
 {% endif %}
 <div class="card small">

@@ -851,3 +851,38 @@ body.ls-open { overflow: hidden; }
 
 /* v0.38.17: geerbter Wert (z. B. Farbe/Helligkeit „wie Suchen“) – ausgegraut, aber antippbar */
 .inherited { opacity: .45; filter: grayscale(.35); }
+
+/* v0.38.18: WLED-Status und Zeitplan */
+.ws-dot { display: inline-block; flex: none; width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid var(--muted); background: transparent; }
+.ws-dot[hidden] { display: none; }
+.ws-dot.on { background: var(--ok); border-color: var(--ok); }
+.ws-dot.busy { background: var(--warn); border-color: var(--warn); }
+.ws-dot.err { background: var(--err); border-color: var(--err); }
+.ws-err { color: var(--err); }
+.nav-wled { position: relative; display: block; }
+.nav-wled > .ws-dot { position: absolute; left: 24px; top: 7px; width: 9px; height: 9px; pointer-events: none; }
+.wled-status { padding: 4px 14px; margin-top: var(--gap); }
+.ws-row { display: grid; grid-template-columns: minmax(130px, 190px) minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--border); }
+.ws-row:first-child { border-top: 0; }
+.ws-v { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; overflow-wrap: anywhere; }
+.ws-v > span:not(.small) { flex: 1 1 180px; min-width: 0; }
+.ws-b { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.ws-b:empty { display: none; }
+.ws-b form { margin: 0; }
+.wled-log { list-style: none; margin: 8px 0 0; padding: 0; max-height: 340px; overflow-y: auto; }
+.wled-log li { display: flex; gap: 10px; padding: 4px 0; border-top: 1px solid var(--border); }
+.wled-log li > span { min-width: 0; overflow-wrap: anywhere; }
+.wled-log time { flex: none; }
+.wled-log li.err > span { color: var(--err); }
+.plan-row { display: flex; flex-direction: column; gap: 4px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.plan-row > label { margin: 0; }
+.plan-row input[type="time"], .plan-row input[type="number"], .plan-row select { width: auto; max-width: 100%; min-width: 0; }
+.plan-row input[type="number"] { width: 5.5em; }
+.plan-now { font-weight: 600; }
+fieldset { min-width: 0; }
+fieldset > .plan-row + .btn { margin-top: 10px; }
+@media (max-width: 640px) {
+  .ws-row { grid-template-columns: minmax(0, 1fr); }
+  .ws-b { justify-content: flex-start; }
+  .ws-b .btn { min-height: 40px; }
+}

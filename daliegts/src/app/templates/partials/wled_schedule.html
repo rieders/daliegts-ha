@@ -1,0 +1,26 @@
+{# v0.38.18: gemeinsamer Zeitplan je Controller; „Jetzt: …“ wird mit der Statusleiste aktualisiert #}
+{% set now = (ov.controllers|selectattr('id', 'equalto', c.id)|list|first or {}).get('now') %}
+{% macro jetzt(k) %}<span class="small plan-now" id="now-{{ k }}-{{ c.id }}" data-now="{{ k }}">{% if now %}Jetzt: {{ now[k] }}{% else %}Controller ist deaktiviert.{% endif %}</span>{% endmacro %}
+<form method="post" action="/wled/{{ c.id }}/zeitplan" data-plan-form="{{ c.id }}" x-data="{ a: '{{ sp.idle_action }}' }">
+  <fieldset>
+  <legend>🗓 Zeitplan &amp; Ausschalten</legend>
+  {% for n in notes %}<p class="flash warn small" data-plan-note>{{ n }} Bitte prüfen und den Zeitplan speichern.</p>{% endfor %}
+  <div class="plan-row"><label for="pf-{{ c.id }}">Betriebszeit</label>
+    <span class="row"><input id="pf-{{ c.id }}" type="time" name="from" value="{{ sp['from'] }}" required aria-label="Betriebszeit von"> bis <input type="time" name="to" value="{{ sp['to'] }}" required aria-label="Betriebszeit bis"></span>
+    <span class="small muted">gilt für Binäruhr und Ruhemodus; gleiche Zeiten = ganztägig</span>
+    {{ jetzt('window') }}</div>
+  <div class="plan-row"><label for="pa-{{ c.id }}">Ohne Nutzung</label>
+    <span class="row">nach <input type="number" name="idle_after_min" min="0" max="1440" value="{{ sp.idle_after_min }}" aria-label="Minuten ohne Nutzung"> min:
+      <select id="pa-{{ c.id }}" name="idle_action" x-model="a">{% for k, v in idle_actions.items() %}<option value="{{ k }}" {{ 'selected' if sp.idle_action == k }}>{{ v }}</option>{% endfor %}</select></span>
+    <span class="small muted" x-show="a === 'off'">{% if ck.enabled and not ck.idle_off %}Die Binäruhr verhindert das: Dort ist „auch nach Inaktivität ausschalten“ aus.{% else %}Die Uhr pausiert dann bis zur nächsten Nutzung oder bis zum nächsten Beginn der Betriebszeit.{% endif %}</span>
+    <span class="small muted" x-show="a === 'clock'">Die Uhr läuft weiter, es wird nichts ausgeschaltet.</span>
+    {{ jetzt('idle') }}</div>
+  <div class="plan-row"><label for="po-{{ c.id }}">Außerhalb der Betriebszeit</label>
+    <span class="row"><select id="po-{{ c.id }}" name="outside">{% for k, v in outside_actions.items() %}<option value="{{ k }}" {{ 'selected' if sp.outside == k }}>{{ v }}</option>{% endfor %}</select></span>
+    <span class="small muted">eine Fach-Anzeige funktioniert immer</span>
+    {{ jetzt('outside') }}</div>
+  <div class="plan-row"><label class="inline"><input type="checkbox" name="presence" value="1" {{ 'checked' if sp.presence }}> nur bei Anwesenheit</label>
+    <span class="small muted">Home Assistant meldet sie per <code>POST /api/v1/presence</code>. Ist niemand da, geht alles aus; die Uhr läuft weiter, sobald jemand da ist.</span></div>
+  <button class="btn primary">Zeitplan speichern</button>
+  </fieldset>
+</form>

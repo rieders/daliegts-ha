@@ -12,16 +12,13 @@
     <div><label>Danach</label><select name="restore_mode">{% for k, v in {'off':'aus','preset':'Preset laden','previous':'vorherigen Zustand'}.items() %}<option value="{{ k }}" {{ 'selected' if c and c.restore_mode == k }}>{{ v }}</option>{% endfor %}</select></div>
     <div><label>Preset-Nr. (für „Preset laden“)</label><input type="number" name="restore_preset" value="{{ c.restore_preset or '' if c else '' }}"></div>
   </div>
-  <fieldset><legend>Ruhemodus (optional)</legend>
+  <fieldset><legend>Ruhemodus-Effekt (optional)</legend>
     <div class="fields">
-      <div><label>Modus</label><select name="idle_mode">{% for k, v in {'off':'aus','preset':'WLED-Preset/Playlist','lowstock':'Bestandsampel (Fächer unter Mindestbestand rot)'}.items() %}<option value="{{ k }}" {{ 'selected' if c and c.idle_mode == k }}>{{ v }}</option>{% endfor %}</select></div>
-      <div><label>Effekt: Preset-/Playlist-Nr.</label><input type="number" name="idle_preset" value="{{ c.idle_preset or '' if c else '' }}" {% if c %}list="ps-{{ c.id }}"{% endif %} placeholder="z. B. 1"></div>
-      <div><label>Start nach … Minuten ohne Nutzung</label><input type="number" name="idle_after_min" min="0" max="1440" value="{{ c.idle_after_min if c else 5 }}"></div>
+      <div><label>Effekt</label><select name="idle_mode">{% for k, v in {'off':'keiner','preset':'WLED-Preset/Playlist','lowstock':'Bestandsampel (Fächer unter Mindestbestand rot)'}.items() %}<option value="{{ k }}" {{ 'selected' if c and c.idle_mode == k }}>{{ v }}</option>{% endfor %}</select></div>
+      <div><label>Preset-/Playlist-Nr.</label><input type="number" name="idle_preset" value="{{ c.idle_preset or '' if c else '' }}" {% if c %}list="ps-{{ c.id }}"{% endif %} placeholder="z. B. 1"></div>
       <div><label>Helligkeit Ruhemodus</label><input type="number" name="idle_brightness" value="{{ c.idle_brightness if c else 40 }}"></div>
-      <div><label>aktiv von</label><input type="time" name="idle_from" value="{{ c.idle_from if c else '07:00' }}"></div>
-      <div><label>bis</label><input type="time" name="idle_to" value="{{ c.idle_to if c else '22:00' }}"></div>
     </div>
-    <p class="small muted">Effektwand: Effekt in der WLED-Oberfläche einstellen und dort als Preset (oder Playlist mehrerer Presets) speichern, dann hier die Nummer wählen. Sucht jemand ein Teil, unterbricht {{ APP_NAME }} den Effekt, zeigt das Fach und startet den Effekt danach wieder. Außerhalb der Uhrzeit bleibt die Wand aus. Home Assistant kann per <code>POST /api/v1/presence</code> Anwesenheit melden (niemand da = aus).</p>
+    <p class="small muted">Effektwand: Effekt in der WLED-Oberfläche einstellen und dort als Preset (oder Playlist mehrerer Presets) speichern, dann hier die Nummer wählen. Sucht jemand ein Teil, unterbricht {{ APP_NAME }} den Effekt, zeigt das Fach und startet den Effekt danach wieder. <b>Wann er startet, steht unter „Zeitplan &amp; Ausschalten“</b> (Auswahl „Ruhemodus-Effekt“). Home Assistant kann per <code>POST /api/v1/presence</code> Anwesenheit melden (niemand da = kein Effekt).</p>
     {% if c %}
     <datalist id="ps-{{ c.id }}"></datalist>
     <div class="row">

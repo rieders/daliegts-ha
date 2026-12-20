@@ -16,7 +16,9 @@ FORMATS = {"bin": "binär", "bcd": "BCD"}
 DEFAULT_TZ = "Europe/Berlin"
 DEFAULTS = {"enabled": False, "start": 12, "count": 19, "format": "bin", "seconds": True, "msb": "left",
             "color_h": "FF3000", "color_m": "00A0FF", "color_s": "40FF40", "brightness": 24, "from": "07:00", "to": "22:00",
-            "bri_h": 100, "bri_m": 100, "bri_s": 100}  # v0.38.12: Helligkeit je Gruppe in % (brightness 1–255 bleibt die Obergrenze)
+            "bri_h": 100, "bri_m": 100, "bri_s": 100,
+            "idle_off": True}  # v0.38.18: Uhr auch nach Inaktivität ausschalten
+# v0.38.12: Helligkeit je Gruppe in % (brightness 1–255 bleibt die Obergrenze)
 # v0.38.12: WLED wendet auf Farben standardmäßig eine Gamma-Korrektur von 2,8 an. Damit „30 %“ auch etwa 30 % Licht ergibt
 # (und kleine Prozentwerte nicht ganz ausgehen), wird mit p^(1/2,8) skaliert; jeder leuchtende Kanal bleibt mindestens 1.
 GAMMA = 2.8
@@ -90,13 +92,14 @@ def frame(cfg: dict, h: int, m: int, s: int) -> list[str]:
     return [cols[x.group] if x.key and v[x.key] & x.weight else "000000" for x in slots(cfg["format"], cfg["seconds"], cfg["msb"])]
 
 
-def command(cfg: dict, segment_id: int, colors: list[str], full: bool) -> dict:
-    """EIN Befehl für den Uhrbereich. full: Streifen an, geringe Helligkeit, Effekt aus, Segment frei
-    (WLED setzt die übrigen LEDs dann einmal schwarz); sonst nur die Uhr-LEDs – übrige LEDs bleiben unverändert."""
-    seg = {"id": segment_id, "i": [cfg["start"], *colors]}
+def command(cfg: dict, segment_id: int, colors: list[str], full: bool, led_count: int = 0) -> dict:
+    """EIN Befehl für die Uhr. full: fertiges Bild für den ganzen Streifen – alle led_count LEDs schwarz, darauf die Uhr, Helligkeit
+    der Uhr, ohne Überblendung, Segmentfarbe schwarz (v0.38.18: kein Aufblitzen); sonst nur die Uhr-LEDs, übrige unverändert."""
     if full:
-        return {"on": True, "bri": cfg["brightness"], "transition": 0, "seg": {**seg, "fx": 0, "frz": False}}
-    return {"seg": seg}
+        return {"on": True, "bri": cfg["brightness"], "transition": 0,
+                "seg": {"id": segment_id, "fx": 0, "col": [[0, 0, 0]], "frz": False,
+                        "i": [0, max(led_count, cfg["start"] + len(colors)), "000000", cfg["start"], *colors]}}
+    return {"seg": {"id": segment_id, "i": [cfg["start"], *colors]}}
 
 
 def next_window_start(cfg: dict, local: datetime) -> datetime:
@@ -174,7 +177,7 @@ def clean(raw: dict, led_count: int | None = None) -> dict:
         v = raw.get(key, DEFAULTS[key])
         return v if isinstance(v, bool) else str(v).lower() in ("1", "true", "on", "ja")
 
-    cfg = {"enabled": flag("enabled"), "seconds": flag("seconds")}
+    cfg = {"enabled": flag("enabled"), "seconds": flag("seconds"), "idle_off": flag("idle_off")}
     cfg["format"] = raw.get("format") or "bin"
     if cfg["format"] not in FORMATS:
         raise ValueError(f"Unbekanntes Uhr-Format „{cfg['format']}“ (binär oder BCD).")

@@ -6,14 +6,15 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..models import Location, LocationLight, WledController
+from ..models import Location, LocationLight, Setting, WledController
 from ..security import get_setting, require, set_setting
 from ..services import audit
 from ..services import power as power_svc
 from ..services import locations as locsvc
 from ..services import wled_clock as clk
 from ..services import wled_fade as fade
-from ..services.wled import PURPOSES, CtrlInfo, LightTarget, clean_color, controller_infos, load_clocks, manager, purpose_colors, purpose_levels
+from ..services import wled_schedule as schedule
+from ..services.wled import PURPOSES, CtrlInfo, LightTarget, clean_color, controller_infos, load_clocks, load_schedule, manager, purpose_colors, purpose_levels
 from ..web import back, flash, redirect, render
 
 router = APIRouter()
@@ -32,21 +33,45 @@ def _ctrl(db: Session, cid: int) -> WledController:
     return c
 
 
+def _status_vars(db: Session) -> dict:
+    return {"ov": manager.overview(controller_infos(db)), "presence": manager.presence}
+
+
+@router.get("/wled/statusleiste")
+async def status_bar(request: Request, db: Session = Depends(get_db), ctx=Depends(require("wled_show", 1))):
+    """v0.38.18: Statusleiste und „Jetzt: …“-Zeilen (alle 5 s von der WLED-Seite geholt, solange sie sichtbar ist)."""
+    await manager.refresh(controller_infos(db))
+    return render(request, "partials/wled_status.html", {**_status_vars(db), "oob": True})
+
+
+@router.get("/wled/protokoll")
+def event_log(request: Request, db: Session = Depends(get_db), ctx=Depends(require("wled_show", 1))):
+    from datetime import UTC, datetime
+
+    from ..services.wled_events import events
+
+    rows = [{**e, "time": f"{clk.local_now(manager.clock_tz, datetime.fromtimestamp(e['at'], UTC)):%d.%m. %H:%M:%S}"} for e in events.list()]
+    return render(request, "partials/wled_events.html", {"rows": rows})
+
+
 @router.get("/wled")
 def page(request: Request, db: Session = Depends(get_db), ctx=Depends(require("wled_show", 1))):
     ctrls = list(db.scalars(select(WledController).order_by(WledController.name)))
     counts = {c.id: len(list(db.scalars(select(LocationLight.id).where(LocationLight.controller_id == c.id)))) for c in ctrls}
     pcfg = power_svc.load(db)
-    clocks = {c.id: clk.load(get_setting(db, f"wled.clock.{c.id}")) for c in ctrls}
+    load_clocks(db)
+    plans = {c.id: load_schedule(db, c) for c in ctrls}
+    clocks = {c.id: {**clk.load(get_setting(db, f"wled.clock.{c.id}")), "from": plans[c.id][0]["from"], "to": plans[c.id][0]["to"]} for c in ctrls}
     fades = {c.id: fade.load(get_setting(db, f"wled.fade.{c.id}")) for c in ctrls}
     return render(request, "wled.html", {"ctrls": ctrls, "status": manager.status(), "counts": counts, "fades": fades,
                                          "fade_dirs": fade.DIRECTIONS,
                                          "purposes": PURPOSES, "pcolors": purpose_colors(db), "plevels": purpose_levels(db), "clocks": clocks,
                                          "clock_hint": {c.id: clock_suggestion(db, c.id) for c in ctrls},
                                          "clock_tz": get_setting(db, "app.timezone", clk.DEFAULT_TZ),
-                                         "paused": manager.paused_idle, "presence": manager.presence,
-                                         "pcfg": power_svc.public(pcfg), "pkinds": power_svc.KINDS, "pstatus": power_svc.power.status(),
-                                         "power_off_in": manager.power_off_in() if power_svc.power.enabled else None})
+                                         "paused": manager.paused_idle, **_status_vars(db),
+                                         "plans": {k: v[0] for k, v in plans.items()}, "plan_notes": {k: v[1] for k, v in plans.items()},
+                                         "idle_actions": schedule.IDLE_ACTIONS, "outside_actions": schedule.OUTSIDE,
+                                         "pcfg": power_svc.public(pcfg), "pkinds": power_svc.KINDS, "pstatus": power_svc.power.status()})
 
 
 def clock_suggestion(db: Session, cid: int) -> dict:
@@ -130,6 +155,7 @@ async def power_save(request: Request, db: Session = Depends(get_db), ctx=Depend
     power_svc.power.configure(cfg)
     audit.log(db, ctx.user_id, "update", "wled", None, "Steckdosen-Steuerung gespeichert")
     db.commit()
+    load_clocks(db)  # ein noch nicht gespeicherter Zeitplan hängt von der Steckdose ab
     flash(request, "Steckdosen-Steuerung gespeichert." + (" Sie ist eingeschaltet." if cfg["enabled"] else " Sie ist ausgeschaltet."))
     return redirect("/wled")
 
@@ -146,9 +172,49 @@ async def power_test(action: str, request: Request, db: Session = Depends(get_db
         for k in power_svc.SECRET_KEYS:
             cfg[k] = cfg[k] or old.get(k, "")
         power_svc.power.cfg = {**cfg, "enabled": True}
-    ok, err = await power_svc.power.switch(action == "an")
+    ok, err = await power_svc.power.switch(action == "an", "Testen")
     power_svc.power.cfg = saved
+    if ok and action == "aus":  # v0.38.18: sonst würde die Uhr sie in der Betriebszeit sofort wieder einschalten
+        manager.power_went_off()
+        for st in manager.states.values():
+            manager.hold_clock(st)
     flash(request, f"Steckdose {'eingeschaltet' if action == 'an' else 'ausgeschaltet'}." if ok else f"Schalten fehlgeschlagen: {err}", "ok" if ok else "err")
+    return redirect("/wled")
+
+
+@router.post("/wled/steckdose/{action}")
+async def plug_button(action: str, request: Request, db: Session = Depends(get_db), ctx=Depends(require("wled_show", 1))):
+    """v0.38.18: Knöpfe „Steckdose an/aus“ in der Statusleiste."""
+    if action not in ("an", "aus"):
+        raise HTTPException(404, "Unbekannte Aktion")
+    if not power_svc.power.enabled:
+        flash(request, "Es ist keine Steckdose eingerichtet.", "err")
+        return back(request, "/wled")
+    ok, err = await manager.plug(controller_infos(db), action == "an")
+    flash(request, (power_svc.STARTING_TEXT if action == "an" else "Steckdose ausgeschaltet.") if ok else f"Schalten fehlgeschlagen: {err}", "ok" if ok else "err")
+    return back(request, "/wled")
+
+
+@router.post("/wled/{cid}/zeitplan")
+async def schedule_save(cid: int, request: Request, db: Session = Depends(get_db), ctx=Depends(require("wled_config", 2))):
+    """v0.38.18: „Zeitplan & Ausschalten“ – Betriebszeit und Wartezeit für Binäruhr, Ruhemodus und Steckdose gemeinsam."""
+    c = _ctrl(db, cid)
+    f = await request.form()
+    try:
+        cfg = schedule.clean({k: f.get(k) for k in schedule.DEFAULTS})
+        if "effect" in (cfg["idle_action"], cfg["outside"]) and c.idle_mode == "off":
+            raise ValueError("Für „Ruhemodus-Effekt“ bitte zuerst beim Controller unter „Ruhemodus“ einen Effekt auswählen.")
+        if cfg["idle_action"] == "clock" and not get_setting(db, f"wled.clock.{c.id}"):
+            raise ValueError("Für „Binäruhr“ bitte zuerst die Uhr unter „⏰ Binäruhr“ einrichten und speichern.")
+    except ValueError as exc:
+        flash(request, f"{exc} Nichts gespeichert.", "err")
+        return redirect("/wled")
+    set_setting(db, f"wled.schedule.{c.id}", cfg)
+    audit.log(db, ctx.user_id, "update", "wled", c.id, f"Zeitplan {c.name}: {cfg['from']}–{cfg['to']}, nach {cfg['idle_after_min']} min "
+                                                        f"{schedule.IDLE_ACTIONS[cfg['idle_action']]}, außerhalb {schedule.OUTSIDE[cfg['outside']]}")
+    db.commit()
+    load_clocks(db)
+    flash(request, f"Zeitplan für „{c.name}“ gespeichert.")
     return redirect("/wled")
 
 
@@ -179,12 +245,13 @@ async def save(request: Request, db: Session = Depends(get_db), ctx=Depends(requ
     c.restore_preset = int(f["restore_preset"]) if f.get("restore_preset") else None
     c.idle_mode = f.get("idle_mode", "off")
     c.idle_preset = int(f["idle_preset"]) if f.get("idle_preset") else None
-    c.idle_from = f.get("idle_from") or "07:00"
-    c.idle_to = f.get("idle_to") or "22:00"
+    c.idle_from = f.get("idle_from") or c.idle_from or "07:00"  # v0.38.18: steht jetzt im Zeitplan; alte Werte bleiben für die Übernahme
+    c.idle_to = f.get("idle_to") or c.idle_to or "22:00"
     c.enabled = bool(f.get("enabled"))
     db.flush()
     audit.log(db, ctx.user_id, "update" if cid else "create", "wled", c.id, f"WLED-Controller {c.name}")
     db.commit()
+    load_clocks(db)
     flash(request, "Controller gespeichert.")
     return redirect("/wled")
 
@@ -193,6 +260,8 @@ async def save(request: Request, db: Session = Depends(get_db), ctx=Depends(requ
 def delete(cid: int, request: Request, db: Session = Depends(get_db), ctx=Depends(require("wled_config", 4))):
     c = _ctrl(db, cid)
     db.delete(c)
+    if row := db.get(Setting, f"wled.schedule.{cid}"):
+        db.delete(row)
     db.commit()
     return redirect("/wled")
 
@@ -370,17 +439,26 @@ async def slow_off(request: Request, db: Session = Depends(get_db), ctx=Depends(
 async def clock_resume(cid: int, request: Request, db: Session = Depends(get_db), ctx=Depends(require("wled_show", 1))):
     """v0.38.16: angehaltene Binäruhr sofort wieder starten."""
     c = _ctrl(db, cid)
-    if manager.release_clock(c.id):
+    if manager.release_clock(c.id, why="Knopf"):
         flash(request, f"Binäruhr „{c.name}“ läuft wieder.")
     if request.headers.get("hx-request"):
         return {"ok": True}
     return back(request, "/wled")
 
 
+@router.post("/wled/{cid}/uhr-pausieren")
+async def clock_pause(cid: int, request: Request, db: Session = Depends(get_db), ctx=Depends(require("wled_show", 1))):
+    """v0.38.18: Binäruhr anhalten, bis zur nächsten Nutzung bzw. zum nächsten Beginn der Betriebszeit."""
+    c = _ctrl(db, cid)
+    await manager.pause_clock(CtrlInfo.of(c))
+    flash(request, f"Binäruhr „{c.name}“ pausiert.")
+    return back(request, "/wled")
+
+
 @router.post("/wled/anlassen")
 async def keep_power(request: Request, ctx=Depends(require("wled_show", 1))):
     """v0.38.15: Pause vor „Steckdose aus“ abbrechen – die Steckdose bleibt an."""
-    if manager.cancel_power_off():
+    if manager.keep_on():
         flash(request, "Steckdose bleibt an.")
     if request.headers.get("hx-request"):
         return {"ok": True}

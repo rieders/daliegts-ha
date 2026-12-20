@@ -55,6 +55,32 @@ async function api(path, body, method = "POST") {
   return data;
 }
 
+// v0.38.18: WLED-Status – nur abfragen, solange die Seite sichtbar ist; Restzeiten zählen zwischen den Abfragen weiter
+function lwVisible() { return document.visibilityState === "visible"; }
+setInterval(() => {
+  document.querySelectorAll("[data-left]").forEach((el) => {
+    const n = Math.max(0, +el.dataset.left - 1), p = (x) => String(x).padStart(2, "0");
+    el.dataset.left = n;
+    el.textContent = el.dataset.leftFmt !== "mmss" ? n
+      : n >= 3600 ? Math.floor(n / 3600) + ":" + p(Math.floor(n % 3600 / 60)) + ":" + p(n % 60) : p(Math.floor(n / 60)) + ":" + p(n % 60);
+  });
+}, 1000);
+async function lwWledDot() {
+  const dot = document.querySelector("[data-wled-dot]");
+  if (!dot || !lwVisible()) return;
+  try {
+    const s = await api("/api/v1/wled/status", undefined, "GET");
+    dot.className = "ws-dot " + ({ on: "on", busy: "busy", error: "err" }[s.light] || "");
+    dot.title = s.title; dot.hidden = false;
+    dot.closest(".nav-wled").querySelector("a").title = "WLED – " + s.title;
+  } catch (_) { dot.hidden = true; }
+}
+document.addEventListener("DOMContentLoaded", () => {
+  if (!document.querySelector("[data-wled-dot]")) return;
+  lwWledDot(); setInterval(lwWledDot, 5000);
+  document.addEventListener("visibilitychange", lwWledDot);
+});
+
 // LED-Anzeige: data-locate='{"location_id": 5}' an Buttons
 // v0.38.0: ohne Anlass gilt „Suchen / Anzeigen“ (Farbe unter WLED › Farben je Anlass)
 async function locate(payload) {
