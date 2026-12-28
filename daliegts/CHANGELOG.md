@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.38.22 – 2026-12-28
+
+### Kamera schont das Gerät (Abstürze der Home-Assistant-App beim Scannen, z. B. Xiaomi)
+- **Behoben: Die Kamera lief unbemerkt weiter.**
+  - Wurde der 📷-Dialog am Lagerort-Feld geschlossen, bevor die Kamera bereit war, blieb sie samt Barcode-Erkennung an.
+  - Der Scanner am Lagerort-Feld und in „Ohne Lagerort“ lief auch weiter, wenn die App in den Hintergrund ging.
+  - Nach schnellen Neustarts liefen mehrere Erkennungen gleichzeitig.
+  - Beim Fotografieren auf der Scan-Seite waren zwei Kamera-Streams offen.
+- **Nur noch eine Kamera für die ganze Seite.** Vor jedem Start wird alles gestoppt, danach folgen 300 ms Pause, auch beim Kamera-Wechsel. In den Hintergrund: sofort aus. Zurück: nach kurzer Pause wieder an.
+- **Kleinere Bilder:** Scannen mit 1280×720 (höchstens 1920×1080 und 30 Bilder/s), bei Fehlern automatisch mit 640×480. Fotos höchstens 1920×1080 statt des Kamera-Maximums.
+- **Gedrosselte Erkennung:** höchstens 6–7 Bilder/s, verkleinert und meist nur die Bildmitte. Versagt der eingebaute Erkenner des Geräts, übernimmt zxing.
+- **Neue Einstellung „Kamera schonend (für ältere/Xiaomi-Geräte)“** unter Verwaltung › Einstellungen: 640×480, keine Kamera-Auswahl, kein Neustart von selbst.
+- **Kamera-Diagnose** im Audit-Log (Bereich „Kamera-Diagnose“): Start, Stopp und Fehler mit Gerät und WebView-Version. Wurde die App bei laufender Kamera beendet, steht das beim nächsten Öffnen als „App vermutlich abgestürzt“ dabei. Gespeichert werden die letzten 300 Einträge.
+
 ## v0.38.21 – 2026-12-28
 
 ### QR-Codes auf kleinen Etiketten besser lesbar (z. B. 17×54 mm, Brother QL-820NWB)

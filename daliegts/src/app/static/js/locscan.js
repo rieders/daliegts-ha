@@ -86,8 +86,14 @@ const lwLocScan = {
     this.ui.bookCb.addEventListener("change", () => { try { localStorage.setItem(LW_SCAN_BOOK, this.ui.bookCb.checked ? "1" : "0"); } catch (_) { /* egal */ } });
     this.ui.cams.addEventListener("change", async () => {
       lwCamDevice(this.ui.cams.value);
-      if (this.scanner) { this.scanner.stopCamera(); await this.start(); }
+      if (this.scanner) { this.scanner.stopCamera(); await this.start(); }  // lwCam wartet zwischen Stopp und Start
     });
+    // v0.38.22: im Hintergrund ist die Kamera aus. Zurück: nach kurzer Pause weiter, bei „Kamera schonend“ erst auf Tippen.
+    const again = () => { const sc = this.scanner; if (this.input && sc && !sc.camOn && !sc.camStarting && document.visibilityState !== "hidden") this.start(); };
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState !== "hidden" && this.scanner && this.scanner.camResume) setTimeout(again, lwCam.RESUME);
+    });
+    this.ui.video.addEventListener("click", again);
   },
 
   msg(text, cls) { this.ui.msg.textContent = text; this.ui.msg.className = "ls-msg small " + (cls || "muted"); },
@@ -105,25 +111,30 @@ const lwLocScan = {
     window.dispatchEvent(new CustomEvent("lw:locscan", { detail: "open" }));
     this.msg("Etikett des Fachs/Lagerorts in den Rahmen halten.");
     try { await lwLoadScanJs(); } catch (e) { this.msg(e.message, "err"); return; }
+    if (this.input !== inp) return;  // schon wieder geschlossen
     await this.start();
   },
 
   async start() {
     const self = this;
     const ui = this.ui;
-    this.scanner = Object.assign(cameraMixin(), {
+    if (this.scanner) this.scanner.stopCamera();
+    const sc = this.scanner = Object.assign(cameraMixin(), {
       $refs: { video: ui.video },
       $nextTick: () => Promise.resolve(),
       handle: (code) => self.handle(code),
+      onCamLost: () => { if (self.scanner === sc) self.msg(sc.camError || "Kamera angehalten – zum Weiterscannen auf das Bild tippen.", sc.camError ? "err" : ""); },
     });
-    const ok = await this.scanner.startCamera();
-    if (!ok) { this.msg(this.scanner.camError || "Kamera nicht verfügbar.", "err"); return; }
-    if (!this.input) { this.scanner.stopCamera(); return; }  // inzwischen geschlossen
-    ui.torch.hidden = !this.scanner.torchAvailable;
-    const cams = await lwCameraList();
+    const ok = await sc.startCamera();
+    if (this.scanner !== sc) { sc.stopCamera(); return; }  // inzwischen geschlossen oder neu gestartet
+    if (!ok) { if (sc.camError) this.msg(sc.camError, "err"); return; }
+    this.msg("Etikett des Fachs/Lagerorts in den Rahmen halten.");
+    ui.torch.hidden = !sc.torchAvailable;
+    const cams = lwCamGentle() ? [] : await lwCameraList();
+    if (this.scanner !== sc) return;
     ui.cams.hidden = cams.length < 2;
     if (cams.length > 1) {
-      const cur = (this.scanner.stream && this.scanner.stream.getVideoTracks()[0].getSettings().deviceId) || lwCamDevice();
+      const cur = (sc.stream && sc.stream.getVideoTracks()[0].getSettings().deviceId) || lwCamDevice();
       ui.cams.innerHTML = "";
       cams.forEach((c, i) => {
         const o = document.createElement("option");
@@ -135,7 +146,9 @@ const lwLocScan = {
   },
 
   close() {
-    if (this.scanner) { this.scanner.stopCamera(); this.scanner = null; }
+    const sc = this.scanner;
+    this.scanner = null;
+    if (sc) sc.stopCamera();
     if (this.ui) { this.ui.bg.classList.remove("open"); this.ui.video.srcObject = null; }
     if (this.input) window.dispatchEvent(new CustomEvent("lw:locscan", { detail: "close" }));
     document.body.classList.remove("ls-open");

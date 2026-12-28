@@ -46,13 +46,30 @@ async function lwCameraList() {
   try { return (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "videoinput"); } catch (_) { return []; }
 }
 
-// Rückkamera: lwOpenCamera/lwStopStream aus camera.js (v0.36.3, auf allen Seiten eingebunden).
 // Kamera-Scan (BarcodeDetector bzw. zxing) – gemeinsam für Scanner- und Buchen-Seite. Erwartet this.handle(code) und $refs.video.
+// v0.38.22: Die Kamera selbst verwaltet lwCam (camera.js). camRun zählt die Starts – eine Schleife endet, sobald ihr Start überholt ist.
+let lwScanSeq = 0;
+const LW_SCAN_MS = 150, LW_SCAN_MS_GENTLE = 200;  // höchstens 6–7 bzw. 5 Bilder/s
+const LW_SCAN_PX = 960;  // längste Seite des untersuchten Bildes
+// Bildausschnitt fürs Erkennen: Mitte (80 %), jedes dritte Mal das ganze Bild; verkleinert auf höchstens LW_SCAN_PX
+function lwScanArea(w, h, n) {
+  const part = n % 3 === 2 ? 1 : 0.8;
+  const sw = Math.round(w * part), sh = Math.round(h * part);
+  const f = Math.min(1, LW_SCAN_PX / Math.max(sw, sh));
+  return { sx: Math.round((w - sw) / 2), sy: Math.round((h - sh) / 2), sw, sh, w: Math.max(1, Math.round(sw * f)), h: Math.max(1, Math.round(sh * f)) };
+}
+// Pause bis zum nächsten Bild: fester Takt, auf langsamen Geräten mindestens so lange wie das Erkennen selbst (höchstens 400 ms)
+function lwScanWait(took, gentle) { return Math.max((gentle ? LW_SCAN_MS_GENTLE : LW_SCAN_MS) - took, Math.min(took, 400)); }
+
 function cameraMixin() {
   return {
     camOn: false, camError: "", engine: "", stream: null, detector: null, torchAvailable: false, torch: false,
-    lastCode: "", lastTime: 0, busy: false, camResume: false, camStarting: false,
-    async toggleCamera() { this.camOn ? this.stopCamera() : this.startCamera(); },
+    lastCode: "", lastTime: 0, busy: false, camResume: false, camStarting: false, camHanded: false,
+    camOwner: "scan" + (++lwScanSeq), camRun: 0, camTimer: null,
+    async toggleCamera() {
+      if (this.camStarting) return;  // Doppeltipp
+      return this.camOn ? this.stopCamera() : this.startCamera();
+    },
     // Autostart (v0.37.2): die reinen Scan-Seiten (Scanner, Buchen, Platten-Scan, ISBN-Serienscan) öffnen die Kamera
     // gleich beim Laden – abschaltbar unter Verwaltung › Einstellungen. Scheitert es (Berechtigung, kein HTTPS),
     // bleibt der Knopf „📷 Kamera starten“ mit Hinweis.
@@ -62,63 +79,78 @@ function cameraMixin() {
       if (!ok && this.camError) this.camError += " – zum erneuten Versuch „📷 Kamera starten“ antippen.";
       return ok;
     },
-    // Hintergrund (v0.36.3) schaltet die Kamera ab; zurück in der App startet sie wieder, wenn sie vorher lief (v0.37.2).
-    // Seite verlassen: aus, ohne Neustart.
+    // Hintergrund: lwCam schaltet ab und meldet es (camLost). Zurück in der App startet die Kamera nach kurzer Pause wieder,
+    // wenn sie vorher lief (v0.37.2) – nicht bei „Kamera schonend“. Seite verlassen: aus, ohne Neustart.
     camWatch() {
       document.addEventListener("visibilitychange", () => {
-        if (document.visibilityState === "hidden") {
-          if (this.camOn || this.camStarting) { this.camResume = true; this.stopCamera(); }
-        } else if (this.camResume) {
+        clearTimeout(this.camTimer);
+        if (document.visibilityState === "hidden" || !this.camResume) return;
+        this.camTimer = setTimeout(() => {
+          if (document.visibilityState === "hidden" || !this.camResume) return;
           this.camResume = false;
-          this.startCamera();
-        }
+          if (!this.camOn && !this.camStarting) this.startCamera();
+        }, lwCam.RESUME);
       });
-      window.addEventListener("pagehide", () => { this.camResume = false; this.stopCamera(); });
-      // v0.38.9: Lagerort-Scan (📷 am Feld) braucht die Kamera kurz für sich
+      window.addEventListener("pagehide", () => { clearTimeout(this.camTimer); this.camResume = false; this.camHanded = false; this.stopCamera(); });
+      // v0.38.9: Lagerort-Scan (📷 am Feld) oder Foto braucht die Kamera kurz für sich
       window.addEventListener("lw:locscan", (e) => {
-        if (e.detail === "open") { if (this.camOn || this.camStarting) { this.camHanded = true; this.stopCamera(); } }
+        if (e.detail === "open") { if (this.camOn || this.camStarting) { this.camHanded = !lwCamGentle(); this.stopCamera(); } }
         else if (this.camHanded) { this.camHanded = false; this.startCamera(); }
       });
     },
+    camLost(run, why) {  // Kamera von außen gestoppt: Hintergrund, Seitenwechsel, anderer Dialog, System
+      if (run !== this.camRun) return;
+      this.camRun++;
+      this.camOn = false; this.camStarting = false; this.torch = false; this.stream = null;
+      if (why === "hidden") this.camResume = !lwCamGentle();
+      if (why === "ended") this.camError = "Die Kamera wurde vom Gerät beendet (evtl. nutzt sie eine andere App).";
+      if (this.onCamLost) this.onCamLost(why);
+    },
     async startCamera() {
-      this.camError = "";
-      this.camStarting = true;
+      const run = ++this.camRun;
+      this.camError = ""; this.camOn = false; this.camStarting = true; this.camResume = false;
       try {
         // v0.38.9: zuletzt gewählte Kamera (Kamera-Auswahl im Lagerort-Scan) – sonst Rückkamera
-        const dev = lwCamDevice();
-        try {
-          this.stream = await lwOpenCamera({ width: { ideal: 1280 }, height: { ideal: 720 }, ...(dev ? { deviceId: { exact: dev } } : {}) });
-        } catch (e) {
-          if (!dev) throw e;
-          lwCamDevice(null);  // Kamera gibt es nicht mehr -> Rückkamera
-          this.stream = await lwOpenCamera({ width: { ideal: 1280 }, height: { ideal: 720 } });
-        }
-      } catch (e) { this.camError = e.message; return false; } finally { this.camStarting = false; }
-      if (typeof document !== "undefined" && document.visibilityState === "hidden") {  // während des Startens weggewechselt
-        lwStopStream(this.stream); this.stream = null; this.camResume = true; return false;
-      }
+        const stream = await lwCam.open({ owner: this.camOwner, kind: "scan", device: lwCamDevice(), onStop: (why) => this.camLost(run, why),
+                                          onBack: () => lwCamDevice(null) });  // gemerkte Kamera gibt es nicht mehr
+        if (run !== this.camRun) return false;
+        this.stream = stream;
+      } catch (e) {
+        if (run !== this.camRun) return false;
+        if (e.code === "hidden") this.camResume = !lwCamGentle();  // beim Starten weggewechselt
+        if (!e.silent) this.camError = e.message;
+        return false;
+      } finally { if (run === this.camRun) this.camStarting = false; }
       this.camOn = true;
       await this.$nextTick();
-      const v = this.$refs.video;
-      v.srcObject = this.stream;
-      await v.play().catch(() => {});
+      if (run !== this.camRun || !(await lwCam.attach(this.camOwner, this.$refs.video)) || run !== this.camRun) return false;
       const track = this.stream.getVideoTracks()[0];
       try { this.torchAvailable = !!(track.getCapabilities && track.getCapabilities().torch); } catch (_) { this.torchAvailable = false; }
-      if ("BarcodeDetector" in window) {
+      if (!this.detector && "BarcodeDetector" in window) {
         try {
           const supported = await BarcodeDetector.getSupportedFormats();
           this.detector = new BarcodeDetector({ formats: FORMATS.filter((f) => supported.includes(f)) });
           this.engine = "nativ";
         } catch (_) { this.detector = null; }
       }
-      if (!this.detector) { await loadZxing(); this.engine = "zxing"; }
-      this.loop();
+      if (!this.detector && !(await this.camZxing(run))) return false;
+      if (run !== this.camRun) return false;
+      this.loop(run);
       return true;
     },
+    async camZxing(run) {
+      this.detector = null;
+      try { await loadZxing(); this.engine = "zxing"; return true; } catch (_) {
+        zxingReady = null;
+        if (run === this.camRun) { this.stopCamera(); this.camError = "Barcode-Erkennung konnte nicht geladen werden."; }
+        return false;
+      }
+    },
     stopCamera() {
-      this.camOn = false; this.torch = false;
-      lwStopStream(this.stream);
+      this.camRun++;
+      this.camOn = false; this.camStarting = false; this.torch = false;
       this.stream = null;
+      lwCam.stop(this.camOwner, "user");
     },
     async toggleTorch() {
       const track = this.stream && this.stream.getVideoTracks()[0];
@@ -126,29 +158,37 @@ function cameraMixin() {
       this.torch = !this.torch;
       try { await track.applyConstraints({ advanced: [{ torch: this.torch }] }); } catch (_) { toast("Taschenlampe nicht unterstützt"); }
     },
-    async loop() {
+    async loop(run) {
       const v = this.$refs.video;
       const canvas = document.createElement("canvas");
       const ctx = canvas.getContext("2d", { willReadFrequently: true });
-      while (this.camOn) {
-        if (v.readyState >= 2 && !this.busy) {
+      const active = () => this.camOn && this.camRun === run;
+      let n = 0, errors = 0, beat = 0;
+      while (active()) {
+        const t0 = Date.now();
+        if (t0 - beat > 5000) { beat = t0; lwCam.beat(this.camOwner, this.engine); }
+        if (v.readyState >= 2 && v.videoWidth && !this.busy) {
           try {
+            const a = lwScanArea(v.videoWidth, v.videoHeight, n++);
+            if (canvas.width !== a.w) canvas.width = a.w;  // nur bei Größenwechsel neu anlegen
+            if (canvas.height !== a.h) canvas.height = a.h;
+            ctx.drawImage(v, a.sx, a.sy, a.sw, a.sh, 0, 0, a.w, a.h);
             let codes = [];
             if (this.detector) {
-              codes = (await this.detector.detect(v)).map((b) => b.rawValue);
+              codes = (await this.detector.detect(canvas)).map((b) => b.rawValue);
             } else {
-              const w = v.videoWidth, h = v.videoHeight;
-              const cw = Math.min(w, 960), ch = Math.round(h * cw / w);
-              canvas.width = cw; canvas.height = ch;
-              ctx.drawImage(v, 0, 0, cw, ch);
-              const res = await ZXingWASM.readBarcodes(ctx.getImageData(0, 0, cw, ch), { tryHarder: true, maxNumberOfSymbols: 1 });
+              const res = await ZXingWASM.readBarcodes(ctx.getImageData(0, 0, a.w, a.h), { tryHarder: true, maxNumberOfSymbols: 1 });
               codes = res.filter((r) => r.isValid).map((r) => r.text);
             }
-            if (codes.length) this.onDetected(codes[0]);
-          } catch (_) { /* nächster Frame */ }
+            errors = 0;
+            if (codes.length && active()) this.onDetected(codes[0]);
+          } catch (_) {  // nächstes Bild; versagt der eingebaute Erkenner dauerhaft (WebView ohne Play-Dienst), übernimmt zxing
+            if (++errors >= 3 && this.detector && active()) { errors = 0; if (!(await this.camZxing(run))) break; }
+          }
         }
-        await new Promise((r) => setTimeout(r, this.detector ? 120 : 220));
+        await new Promise((r) => setTimeout(r, lwScanWait(Date.now() - t0, lwCamGentle())));
       }
+      canvas.width = canvas.height = 0;  // Bildspeicher sofort freigeben
     },
     onDetected(code) {
       const now = Date.now();

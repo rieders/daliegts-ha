@@ -19,6 +19,7 @@ function unplacedPanel(cfg) {
     open: false, dlg: null, snack: null, dragIds: null, hover: null,
 
     init() {
+      this.camWatch();  // v0.38.22: im Hintergrund und bei 📷/Foto anhalten
       try { this.open = localStorage.getItem("lw-unplaced-open") === "1" && this.lots.length > 0; } catch (_) { /* egal */ }
       this.$watch("open", (v) => { try { localStorage.setItem("lw-unplaced-open", v ? "1" : "0"); } catch (_) { /* egal */ } });
       // Ziehen (Maus): Ziel hervorheben, Ablegen = einlagern

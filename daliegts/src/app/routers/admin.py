@@ -15,7 +15,7 @@ from ..config import settings
 from ..db import get_db
 from ..models import ApiToken, AuditLog, Group, GroupPermission, User, UserPermission
 from ..security import current, get_setting, hash_password, new_api_token, require, set_setting, token_hash, verify_password
-from ..services import audit
+from ..services import audit, camera_log
 from ..services.backup import backup_database, export_v1, import_v1, rotate
 from ..services.permissions import AREAS
 from ..web import back, flash, redirect, render
@@ -135,13 +135,13 @@ def settings_page(request: Request, db: Session = Depends(get_db), ctx=Depends(r
         "regex": json.dumps(get_setting(db, "scan_regex_mappings", []), ensure_ascii=False, indent=1),
         "web": json.dumps(get_setting(db, "web_search_urls", []), ensure_ascii=False, indent=1),
         "base_url": settings.base_url, "data_dir": settings.data_dir,
-        "cam_autostart": get_setting(db, "scan_camera_autostart", True),
+        "cam_autostart": get_setting(db, "scan_camera_autostart", True), "cam_soft": get_setting(db, "scan_camera_gentle", False),
     })
 
 
 @router.post("/admin/einstellungen")
 def settings_save(request: Request, guest: bool = Form(False), pin: bool = Form(False), regex: str = Form("[]"), web: str = Form("[]"),
-                  cam_autostart: bool = Form(False), db: Session = Depends(get_db), ctx=Depends(require("system", 2))):
+                  cam_autostart: bool = Form(False), cam_soft: bool = Form(False), db: Session = Depends(get_db), ctx=Depends(require("system", 2))):
     try:
         set_setting(db, "scan_regex_mappings", json.loads(regex or "[]"))
         set_setting(db, "web_search_urls", json.loads(web or "[]"))
@@ -151,6 +151,7 @@ def settings_save(request: Request, guest: bool = Form(False), pin: bool = Form(
     set_setting(db, "guest_enabled", guest)
     set_setting(db, "pin_login_enabled", pin)
     set_setting(db, "scan_camera_autostart", cam_autostart)  # v0.37.2
+    set_setting(db, "scan_camera_gentle", cam_soft)  # v0.38.22
     audit.log(db, ctx.user_id, "update", "settings", None, "Einstellungen geändert")
     db.commit()
     flash(request, "Einstellungen gespeichert.")
@@ -195,6 +196,8 @@ def audit_page(request: Request, seite: int = 1, entity: str = "", db: Session =
     q = select(AuditLog).order_by(AuditLog.id.desc())
     if entity:
         q = q.where(AuditLog.entity == entity)
+    else:
+        q = q.where(AuditLog.entity != camera_log.ENTITY)  # Kamera-Diagnose nur auf Wunsch
     rows = list(db.scalars(q.offset((seite - 1) * 100).limit(100)))
     return render(request, "admin_audit.html", {"rows": rows, "seite": seite, "entity": entity})
 

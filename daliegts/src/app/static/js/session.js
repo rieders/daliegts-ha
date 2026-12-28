@@ -94,7 +94,7 @@ if (lwSession.P) {
   const f0 = window.fetch;
   window.fetch = async function (input, init) {
     const r = await f0.call(this, input, init);
-    if (!lwSession.isHaDenied(r)) { if (r.ok) lwSession.lastOk = Date.now(); return r; }
+    if (!lwSession.isHaDenied(r) || (init && init.lwQuiet)) { if (r.ok) lwSession.lastOk = Date.now(); return r; }
     const method = String((init && init.method) || (input instanceof Request && input.method) || "GET").toUpperCase();
     const ok = await lwSession.renew();
     if (method === "GET" || method === "HEAD") {

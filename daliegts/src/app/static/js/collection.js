@@ -147,7 +147,7 @@ function aiTracks(tracks) {
 // wie der Barcode-Scanner), Auslösen greift ein Bild per Canvas ab. Der Stream wird nach Auslösen, Abbrechen und beim
 // Verlassen/Verstecken der Seite sofort beendet.
 function photoCamMixin() {
-  let stream = null;  // bewusst nicht in Alpine-Daten (kein Proxy um MediaStream)
+  let stream = null, run = 0;  // bewusst nicht in Alpine-Daten (kein Proxy um MediaStream)
   return {
     pc: { on: false, role: "", err: "", busy: false },
     pcStream() { return stream; },
@@ -156,20 +156,25 @@ function photoCamMixin() {
       if (this.stopCamera) this.stopCamera();  // Barcode-Kamera freigeben
       if (this.draftTouch) this.draftTouch();  // ab jetzt sichern
       this.pc.err = "";
+      const mine = ++run;
       try {
-        stream = await lwOpenPhotoCamera();  // camera.js: Rückkamera, höchste Auflösung
+        const s = await lwOpenPhotoCamera("pc", () => { if (mine === run) this.pcStop(); });  // camera.js: Rückkamera
+        if (mine !== run) return false;
+        stream = s;
       } catch (e) {
+        if (e.silent) return false;
         this.pc.err = e.message + " – bitte „Bild wählen“ nutzen.";
         return false;
       }
       this.pc.on = true; this.pc.role = role;
       await this.$nextTick();
       const v = this.$refs && this.$refs.pcVideo;
-      if (v && stream) { v.srcObject = stream; if (v.play) await v.play().catch(() => {}); }
+      if (v && stream) await lwCam.attach("pc", v);
       return true;
     },
     pcStop() {
-      lwStopStream(stream);
+      run++;
+      lwCam.stop("pc");
       stream = null;
       const v = this.$refs && this.$refs.pcVideo;
       if (v) v.srcObject = null;

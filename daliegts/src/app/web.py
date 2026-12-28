@@ -85,6 +85,18 @@ def has_wled() -> bool:
 env.globals["has_wled"] = has_wled
 
 
+def cam_gentle() -> bool:
+    """„Kamera schonend“ (v0.38.22, Verwaltung › Einstellungen): 640×480, keine Kamera-Auswahl, kein Weiterlaufen."""
+    from . import db as dbmod
+    from .security import get_setting
+
+    with dbmod.SessionLocal() as db:
+        return bool(get_setting(db, "scan_camera_gentle", False))
+
+
+env.globals["cam_gentle"] = cam_gentle
+
+
 def printers3d_nav() -> list:
     """3D-Drucker für Menü und Startseite (Name, Zustand, Hinweis)."""
     from sqlalchemy import select

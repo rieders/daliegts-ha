@@ -1,7 +1,7 @@
 // DaLiegt’s – Kamera in der Seite und Entwurfssicherung (v0.36.3, auf allen Seiten eingebunden).
 // Hintergrund (v0.36.2): <input type="file" capture> startet die Kamera-App des Handys; dabei beendet Android die
 // Home-Assistant-App bzw. den WebView, beim Zurückkommen lädt die Seite neu und alles ist weg. Deshalb:
-//  - lwOpenCamera/lwStopStream: Rückkamera per getUserMedia (gemeinsam für Barcode-Scanner und Fotos),
+//  - lwCam: die eine Kamera der Seite per getUserMedia (gemeinsam für Barcode-Scanner und Fotos),
 //  - lwCamera.shoot(): Vollbild-Kamera in der Seite -> JPEG-Blob; lwCamera.intoInput(): Foto in ein <input type=file>,
 //    Knöpfe mit data-camera="<Selektor des Datei-Felds>" funktionieren ohne weiteres JavaScript,
 //  - Entwürfe in IndexedDB (30 min): lwFormDraft für normale Formulare (<form data-draft="schlüssel">), die
@@ -9,31 +9,190 @@
 "use strict";
 
 // ------------------------------------------------------------------ Kamera
-// Wirft Error mit deutschem Text: ohne HTTPS/getUserMedia (code "nosupport") bzw. wenn die Kamera verweigert wird.
-async function lwOpenCamera(video) {
-  if (typeof navigator === "undefined" || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.isSecureContext) {
-    const e = new Error("Kamera braucht HTTPS. Bitte DaLiegt’s über https:// öffnen (siehe Anleitung „Zertifikat aufs Handy“).");
-    e.code = "nosupport"; throw e;
-  }
-  try {
-    return await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" }, ...(video || {}) }, audio: false });
-  } catch (err) {
-    const e = new Error("Kamera nicht verfügbar: " + ((err && err.message) || err)); e.code = "denied"; throw e;
-  }
-}
+// v0.38.22: lwCam verwaltet die Kamera für die ganze Seite – es gibt nie mehr als einen Stream. Mehrere Streams, 12-Megapixel-
+// Bilder und eine im Hintergrund weiterlaufende Kamera haben die Home-Assistant-App (WebView) auf manchen Handys beendet.
+//  - open(): stoppt zuerst, was läuft, wartet kurz (PAUSE) und öffnet dann; überholte Starts werden sofort wieder gestoppt.
+//  - Seite verborgen oder verlassen: Kamera sofort aus. Der Besitzer erfährt es über onStop(grund).
+//  - Start/Stopp/Fehler gehen ins Protokoll (Verwaltung › Audit-Log › Kamera-Diagnose). Der Merker lw-cam-live bleibt liegen,
+//    wenn die App bei laufender Kamera beendet wurde – das wird beim nächsten Öffnen gemeldet.
+const LW_CAM_LIVE = "lw-cam-live";
+function lwCamGentle() { return typeof window !== "undefined" && window.LW_CAM_GENTLE === true; }
 function lwStopStream(stream) {
   if (stream) try { stream.getTracks().forEach((t) => t.stop()); } catch (_) { /* egal */ }
 }
-// Foto-Kamera: höchste Auflösung, die die Kamera anbietet
-async function lwOpenPhotoCamera() {
-  const stream = await lwOpenCamera({ width: { ideal: 4096 }, height: { ideal: 3072 } });
-  const track = stream.getVideoTracks && stream.getVideoTracks()[0];
-  try {
-    const c = track && track.getCapabilities && track.getCapabilities();
-    if (c && c.width && c.width.max) await track.applyConstraints({ width: { ideal: c.width.max }, height: { ideal: c.height && c.height.max } });
-  } catch (_) { /* dann eben die angebotene */ }
-  return stream;
+function lwCamError(text, code, silent) { const e = new Error(text); e.code = code; e.silent = !!silent; return e; }
+
+const lwCam = {
+  PAUSE: 300, RESUME: 500,  // ms: zwischen Stopp und Start / nach der Rückkehr in die App
+  cur: null,  // { owner, kind, onStop, stream, video, since }
+  _lastStop: 0, _turn: Promise.resolve(), _off: null,
+
+  // Versuche der Reihe nach: gewünschte Auflösung, dann 640×480, dann (gemerkte Kamera weg) die Rückkamera
+  tries(kind, device) {
+    const size = (w, h, fps) => ({ width: { ideal: w, max: 1920 }, height: { ideal: h, max: 1080 }, frameRate: { ideal: fps, max: 30 } });
+    const back = { facingMode: { ideal: "environment" } };
+    const small = { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 15, max: 30 } };
+    const gentle = lwCamGentle();
+    const first = kind === "photo" ? (gentle ? size(1280, 720, 15) : size(1920, 1080, 24)) : (gentle ? null : size(1280, 720, 24));
+    const cam = device && !gentle ? { deviceId: { exact: device } } : back;
+    const out = [];
+    if (first) out.push({ ...cam, ...first });
+    out.push({ ...cam, ...small });
+    if (cam !== back) out.push({ ...back, ...small, lwBack: true });
+    return out;
+  },
+
+  // o: { owner, kind: "scan"|"photo", device, onStop(grund), onBack() } -> MediaStream. e.silent: überholt/verborgen, keine Meldung nötig.
+  async open(o) {
+    if (typeof navigator === "undefined" || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.isSecureContext) {
+      throw lwCamError("Kamera braucht HTTPS. Bitte DaLiegt’s über https:// öffnen (siehe Anleitung „Zertifikat aufs Handy“).", "nosupport");
+    }
+    this.stop(undefined, "other");
+    if (document.visibilityState === "hidden") throw lwCamError("Seite im Hintergrund", "hidden", true);
+    const me = { owner: o.owner, kind: o.kind || "scan", onStop: o.onStop, stream: null, video: null, since: Date.now() };
+    this.cur = me;
+    this._listen();
+    const before = this._turn;
+    let done;
+    this._turn = new Promise((r) => { done = r; });
+    try {
+      await before;  // nie zwei getUserMedia-Aufrufe gleichzeitig
+      me.stream = await this._get(me, o);
+      return me.stream;
+    } catch (e) {
+      if (this.cur === me) { this.cur = null; this._unlisten(); this._mark(null); }
+      if (!e.silent) this.log("error", { kind: me.kind, message: e.message });
+      throw e;
+    } finally { done(); }
+  },
+  async _get(me, o) {
+    let last = null;
+    const tries = this.tries(me.kind, o.device);
+    for (let i = 0; i < tries.length; i++) {
+      const wait = this._lastStop ? this._lastStop + this.PAUSE - Date.now() : 0;
+      if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+      if (this.cur !== me) throw lwCamError("Kamera-Start abgebrochen", "other", true);
+      const { lwBack, ...video } = tries[i];
+      this._mark({ phase: "open", kind: me.kind, since: Date.now() });
+      let stream;
+      try { stream = await navigator.mediaDevices.getUserMedia({ video, audio: false }); } catch (err) {
+        if (this.cur !== me) throw lwCamError("Kamera-Start abgebrochen", "other", true);
+        last = err;
+        this._lastStop = Date.now();
+        const text = String((err && err.message) || err);
+        if ((err && (err.name === "NotAllowedError" || err.name === "SecurityError")) || /denied|not allowed/i.test(text)) break;  // verweigert
+        continue;
+      }
+      if (this.cur !== me) {  // inzwischen geschlossen, überholt oder im Hintergrund
+        lwStopStream(stream); this._lastStop = Date.now();
+        throw lwCamError("Kamera-Start abgebrochen", "other", true);
+      }
+      if (lwBack && o.onBack) o.onBack();
+      const track = stream.getVideoTracks && stream.getVideoTracks()[0];
+      if (track && track.addEventListener) track.addEventListener("ended", () => { if (this.cur === me) this.stop(undefined, "ended"); });
+      let s = {};
+      try { s = (track && track.getSettings && track.getSettings()) || {}; } catch (_) { /* egal */ }
+      me.since = Date.now();
+      me.info = { kind: me.kind, width: s.width, height: s.height, fps: s.frameRate && Math.round(s.frameRate), fallback: i > 0 };
+      this._mark({ phase: "run", since: me.since, ...me.info });
+      this.log("start", me.info);
+      return stream;
+    }
+    throw lwCamError("Kamera nicht verfügbar: " + ((last && last.message) || last), "denied");
+  },
+
+  // Stream im <video> zeigen; false, wenn die Kamera inzwischen gestoppt wurde
+  async attach(owner, video) {
+    const c = this.cur;
+    if (!c || c.owner !== owner || !c.stream || !video) return false;
+    c.video = video;
+    video.srcObject = c.stream;
+    try { if (video.play) await video.play(); } catch (_) { /* gestoppt oder Autoplay gesperrt */ }
+    return this.cur === c;
+  },
+
+  // Mit owner: nur, wenn die Kamera ihm gehört (ohne Rückmeldung). Ohne owner: immer, der Besitzer wird benachrichtigt.
+  stop(owner, why) {
+    const c = this.cur;
+    if (!c || (owner !== undefined && c.owner !== owner)) return false;
+    this.cur = null;
+    this._unlisten();
+    if (c.stream) {
+      lwStopStream(c.stream);
+      this._lastStop = Date.now();
+      this.log("stop", { ...c.info, engine: c.engine, reason: why || "user", seconds: Math.round((Date.now() - c.since) / 1000) });
+    }
+    const v = c.video;
+    if (v) {
+      try { if (v.pause) v.pause(); } catch (_) { /* egal */ }
+      v.srcObject = null;
+      try { if (v.removeAttribute && v.load) { v.removeAttribute("src"); v.load(); } } catch (_) { /* egal */ }
+    }
+    this._mark(null);
+    if (owner === undefined && c.onStop) try { c.onStop(why); } catch (_) { /* egal */ }
+    return true;
+  },
+
+  _listen() {
+    this._unlisten();
+    const vis = () => { if (document.visibilityState === "hidden") this.stop(undefined, "hidden"); };
+    const hide = () => this.stop(undefined, "pagehide");
+    document.addEventListener("visibilitychange", vis);
+    window.addEventListener("pagehide", hide);
+    this._off = () => {
+      if (document.removeEventListener) document.removeEventListener("visibilitychange", vis);
+      if (window.removeEventListener) window.removeEventListener("pagehide", hide);
+    };
+  },
+  _unlisten() { if (this._off) this._off(); this._off = null; },
+
+  // ---------------- Diagnose
+  _mark(x) {
+    try {
+      if (x) localStorage.setItem(LW_CAM_LIVE, JSON.stringify({ ...x, seen: Date.now(), page: this._page() }));
+      else if (localStorage.removeItem) localStorage.removeItem(LW_CAM_LIVE);
+    } catch (_) { /* privat */ }
+  },
+  beat(owner, engine) {  // vom Scanner alle paar Sekunden: wie lange lief die Kamera vor einem Absturz?
+    const c = this.cur;
+    if (!c || c.owner !== owner || !c.stream) return;
+    c.engine = engine;
+    this._mark({ phase: "run", since: c.since, engine, ...c.info });
+  },
+  crashCheck() {
+    let x = null;
+    try { x = JSON.parse(localStorage.getItem(LW_CAM_LIVE) || "null"); } catch (_) { /* egal */ }
+    if (!x || this.cur) return false;
+    this._mark(null);
+    this.log("crash", { ...x, seconds: Math.max(0, Math.round((x.seen - x.since) / 1000)), reason: x.phase });
+    return true;
+  },
+  _page() { try { return location.pathname.slice((window.LW_PREFIX || "").length) || "/"; } catch (_) { return ""; } },
+  log(event, info) {
+    try {
+      if (typeof fetch !== "function") return;
+      const i = info || {};
+      fetch("/api/v1/camera/log", {
+        method: "POST", keepalive: true, credentials: "same-origin", lwQuiet: true,
+        headers: { "Content-Type": "application/json", "X-Lagerwerk": "1" },
+        body: JSON.stringify({ event, page: i.page || this._page(), kind: i.kind || "", width: i.width || null, height: i.height || null, fps: i.fps || null,
+                               engine: i.engine || "", reason: i.reason || "", seconds: i.seconds ?? null, fallback: !!i.fallback,
+                               gentle: lwCamGentle(), message: String(i.message || "").slice(0, 300) }),
+      }).catch(() => {});
+    } catch (_) { /* Diagnose darf nie stören */ }
+  },
+};
+if (typeof window !== "undefined") {
+  window.lwCam = lwCam;
+  lwCam.crashCheck();  // gleich beim Laden: der Autostart der Scan-Seiten überschreibt sonst den Merker
 }
+
+// Ein anderer Dialog (Lagerort-Feld, Foto) braucht die Kamera kurz: Scanner der Seite hält an ("open") bzw. läuft weiter ("close")
+function lwCamHand(detail) {
+  try { window.dispatchEvent(new CustomEvent("lw:locscan", { detail })); } catch (_) { /* egal */ }
+}
+// Foto-Kamera: bis 1920×1080 (vor v0.38.22 das Maximum der Kamera, 12 Megapixel und mehr)
+function lwOpenPhotoCamera(owner, onStop) { return lwCam.open({ owner, kind: "photo", onStop }); }
 // aktuelles Videobild -> JPEG-Blob in voller Auflösung
 function lwGrabFrame(v, quality) {
   return new Promise((res, rej) => {
@@ -74,15 +233,17 @@ const lwCamera = {
   async shoot(opts) {
     opts = opts || {};
     if (this.current) this.current(null);
-    let stream;
-    try { stream = await lwOpenPhotoCamera(); } catch (e) {
+    let closeUi = null;
+    lwCamHand("open");  // Scanner der Seite hält solange an
+    try { await lwOpenPhotoCamera("shoot", () => closeUi && closeUi(null)); } catch (e) {
+      if (e.code !== "other") lwCamHand("close");
+      if (e.silent) return null;
       if (typeof toast === "function") toast(e.message + " – bitte „Bild wählen“ nutzen.", 6000);
       if (opts.onError) opts.onError(e);
       return null;
     }
     const ui = lwCamUi(opts);
-    ui.video.srcObject = stream;
-    if (ui.video.play) ui.video.play().catch(() => {});
+    lwCam.attach("shoot", ui.video);
     return new Promise((resolve) => {
       let done = false;
       const off = () => close(null);
@@ -91,16 +252,17 @@ const lwCamera = {
       const close = (blob) => {
         if (done) return;
         done = true;
-        lwStopStream(stream);  // Kamera sofort aus
+        lwCam.stop("shoot");  // Kamera sofort aus
         ui.video.srcObject = null;
         ui.remove();
         window.removeEventListener("pagehide", off);
         document.removeEventListener("visibilitychange", vis);
         document.removeEventListener("keydown", key);
         if (lwCamera.current === close) lwCamera.current = null;
+        lwCamHand("close");
         resolve(blob);
       };
-      this.current = close;
+      this.current = closeUi = close;
       window.addEventListener("pagehide", off);
       document.addEventListener("visibilitychange", vis);
       document.addEventListener("keydown", key);

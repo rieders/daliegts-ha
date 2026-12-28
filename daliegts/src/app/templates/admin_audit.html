@@ -3,7 +3,7 @@
 {% block content %}
 <h1>Audit-Log</h1>
 <form class="row" method="get"><select name="entity" style="max-width:220px" onchange="this.form.submit()"><option value="">alle Bereiche</option>
-  {% for e in ['item','location','category','lot','user','group','settings','wled'] %}<option {{ 'selected' if entity == e }}>{{ e }}</option>{% endfor %}</select></form>
+  {% for e in ['item','location','category','lot','user','group','settings','wled'] %}<option {{ 'selected' if entity == e }}>{{ e }}</option>{% endfor %}<option value="camera" {{ 'selected' if entity == 'camera' }}>Kamera-Diagnose</option></select></form>
 <div class="card table-wrap"><table>
   <tr><th>Zeit</th><th>Wer</th><th>Aktion</th><th>Was</th><th>Änderungen</th><th></th></tr>
   {% for r in rows %}<tr>

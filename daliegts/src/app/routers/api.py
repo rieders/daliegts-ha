@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import date
+from typing import Literal
 
 from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Request, UploadFile
 from pydantic import BaseModel
@@ -330,6 +331,31 @@ async def api_wled_status(probe: int = 0, db: Session = Depends(get_db), ctx=Dep
     if probe:
         await manager.refresh(infos)
     return {**manager.overview(infos), "presence": manager.presence}
+
+
+class CameraLogIn(BaseModel):
+    event: Literal["start", "stop", "error", "crash"]
+    page: str = ""
+    kind: str = ""
+    width: int | None = None
+    height: int | None = None
+    fps: int | None = None
+    engine: str = ""
+    reason: str = ""
+    seconds: int | None = None
+    fallback: bool = False
+    gentle: bool = False
+    message: str = ""
+
+
+@router.post("/camera/log")
+def api_camera_log(body: CameraLogIn, request: Request, db: Session = Depends(get_db), ctx=Depends(require("items", 1))):
+    """v0.38.22: Kamera-Diagnose (Start, Stopp, Fehler, vermuteter Absturz) ins Audit-Log, höchstens 300 Einträge."""
+    from ..services import camera_log
+
+    camera_log.add(db, ctx.user_id, body.model_dump(), request.headers.get("user-agent", ""))
+    db.commit()
+    return {"ok": True}
 
 
 @router.get("/wled/events")
