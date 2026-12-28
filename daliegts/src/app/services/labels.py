@@ -50,17 +50,38 @@ def qr_url(code: str) -> str:
     return f"{settings.base_url}/s/{code}"
 
 
+QUIET_MIN, QUIET = 2, 4  # Ruhezone um den QR-Code in Modulen: mindestens / angestrebt (v0.38.21)
+MODULE_OK_MM = 0.33  # ab dieser Modulgröße geht die volle Ruhezone vor größeren Modulen
+PRINT_DPI = 300  # Druckraster für die HTML-Etiketten (Brother QL; Laserdrucker mit 600/1200 dpi sind Vielfache davon)
+
+
+def make_qr(data: str) -> segno.QRCode:
+    """QR-Code mit Fehlerkorrektur M (boost_error=False: segno nimmt sonst von sich aus Q oder H)."""
+    return segno.make(data, error="m", micro=False, boost_error=False)
+
+
+def qr_layout(n: int, size: int, dpi: int = PRINT_DPI) -> tuple[int, int]:
+    """Modulgröße in ganzen Druckerpunkten und Ruhezone in Modulen für n×n Module in einem Feld von size Punkten.
+
+    4 Module Ruhezone, wenn die Module dabei gleich groß oder mindestens 0,33 mm bleiben, sonst 2 Module und größere Module."""
+    wide, tight = size // (n + 2 * QUIET), size // (n + 2 * QUIET_MIN)
+    if wide and (wide == tight or wide / dpi * 25.4 >= MODULE_OK_MM):
+        return wide, QUIET
+    return max(1, tight), QUIET_MIN
+
+
 @lru_cache(maxsize=4096)
-def qr_svg(data: str) -> str:
-    q = segno.make(data, error="m", micro=False)
+def qr_svg(data: str, box_mm: float) -> str:
+    """QR-Code samt Ruhezone als SVG für ein Feld von box_mm; Module sind ganze Druckerpunkte bei 300 dpi."""
+    q = make_qr(data)
+    n = len(q.matrix)
+    mod, border = qr_layout(n, int(box_mm * PRINT_DPI / 25.4 + 1e-6))
+    side = n + 2 * border
+    mm = f"{side * mod * 25.4 / PRINT_DPI:.4f}mm"
     buf = io.BytesIO()
-    q.save(buf, kind="svg", scale=1, border=2, xmldecl=False, svgns=True, nl=False, dark="#000")
-    svg = buf.getvalue().decode()
-    # viewBox aus der Originalgröße, damit der QR-Code die ganze Etikettenfläche ausfüllt (skalierbar)
-    w = re.search(r'width="([\d.]+)"', svg).group(1)
-    h = re.search(r'height="([\d.]+)"', svg).group(1)
-    svg = re.sub(r'(width|height)="[^"]+"', "", svg, count=2)
-    return svg.replace("<svg ", f'<svg viewBox="0 0 {w} {h}" preserveAspectRatio="xMidYMid meet" shape-rendering="crispEdges" ', 1)
+    q.save(buf, kind="svg", scale=1, border=border, xmldecl=False, svgns=True, nl=False, dark="#000")
+    svg = re.sub(r'(width|height)="[^"]+"', "", buf.getvalue().decode(), count=2)
+    return svg.replace("<svg ", f'<svg viewBox="0 0 {side} {side}" style="width:{mm};height:{mm}" shape-rendering="crispEdges" ', 1)
 
 
 @lru_cache(maxsize=4096)

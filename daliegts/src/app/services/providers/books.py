@@ -246,7 +246,7 @@ class Dnb(_Source):
             raise ProviderError("Deutsche Nationalbibliothek: unerwartete Antwort.") from e
         out = []
         for rec in root.iter(f"{MARC}record"):
-            s = lambda tag, code: (self._sub(rec, tag, code) or [""])[0]  # noqa: E731
+            s = lambda tag, code, rec=rec: (self._sub(rec, tag, code) or [""])[0]  # noqa: E731
             isbn_raw = self._sub(rec, "020", "a") + self._sub(rec, "020", "9")
             i13, i10 = _isbns([re.split(r"\s", x)[0] for x in isbn_raw])
             title = s("245", "a").rstrip(" /:;")

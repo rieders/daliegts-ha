@@ -227,7 +227,8 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .label-sheet { background: #fff; color: #000; }
 .lbl { background: #fff; color: #000; border: 1px dashed #bbb; overflow: hidden; display: flex; gap: 1.2mm; padding: 1mm; font-family: Arial, sans-serif; }
 .lbl .q { flex: none; }
-.lbl .q svg, .lbl .b svg { width: 100%; height: 100%; display: block; }
+.lbl .q svg { display: block; flex: none; }  /* Größe in mm steht am SVG: ganze Druckerpunkte je Modul */
+.lbl .b svg { width: 100%; height: 100%; display: block; }
 .lbl .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; overflow: hidden; }
 .lbl .tx div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.15; }
 .labels-screen { display: flex; flex-wrap: wrap; gap: 4mm; }

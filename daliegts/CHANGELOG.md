@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.38.21 – 2026-12-28
+
+### QR-Codes auf kleinen Etiketten besser lesbar (z. B. 17×54 mm, Brother QL-820NWB)
+- **Freie Ruhezone um jeden QR-Code:** 4 Module, wo der Platz reicht, sonst mindestens 2. Das gilt für alle Vorlagen, im Direktdruck und beim Druck über den Browser.
+- **Messmuster:** Die mm-Striche enden jetzt vor der Ruhezone des QR-Codes, der Rahmen bleibt außerhalb.
+- **Scharfe Module:** Jedes Modul ist eine ganze Zahl von Druckerpunkten groß. Wird ein Etikett für eine schmalere Rolle verkleinert, wird der QR-Code neu gezeichnet statt mitverkleinert. Bisher wurden seine Module dabei ungleich breit.
+- **Fehlerkorrektur fest auf M.** Bisher wurde sie je nach Textlänge automatisch auf Q oder H angehoben.
+
 ## v0.38.20 – 2026-12-28
 
 ### Etikett gleich mitdrucken, Druckwarteschlange

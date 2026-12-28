@@ -2,7 +2,7 @@
 {% macro label_css(s) -%}
 .{{ s.key }}.lbl { width: {{ '%g'|format(s.width_mm) }}mm; height: {{ '%g'|format(s.height_mm) }}mm; box-sizing: border-box; padding: {{ [s.height_mm * 0.05, 0.6]|max|round(2) }}mm {{ [s.height_mm * 0.06, 0.8]|max|round(2) }}mm; align-items: center; }
 .{{ s.key }}.lbl.right { flex-direction: row-reverse; }
-.{{ s.key }} .q { width: {{ (s.height_mm - [s.height_mm * 0.1, 1.2]|max)|round(2) }}mm; height: {{ (s.height_mm - [s.height_mm * 0.1, 1.2]|max)|round(2) }}mm; max-width: 45%; }
+.{{ s.key }} .q { width: {{ s.code_mm }}mm; height: {{ s.code_mm }}mm; display: flex; align-items: center; justify-content: center; }
 .{{ s.key }} .tx { font-size: {{ s.base_font }}mm; }
 .{{ s.key }} .b { height: {{ (s.height_mm * 0.26)|round(2) }}mm; width: 100%; flex: none; }
 {%- endmacro %}

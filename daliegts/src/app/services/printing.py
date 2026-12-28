@@ -20,7 +20,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from . import labeldrivers as drv
 from .labeldesign import Spec
-from .labels import qr_url
+from .labels import QUIET, make_qr, qr_layout, qr_url
 
 log = logging.getLogger("lagerwerk.print")
 
@@ -133,20 +133,32 @@ def _mm(v: float, pxmm: float = PX_MM) -> int:
     return int(round(v * pxmm))
 
 
-def _draw_qr(img: Image.Image, data: str, x: int, y: int, size: int) -> None:
-    import segno
+def _draw_qr(img: Image.Image, data: str, x: int, y: int, size: int, dpi: int = DPI) -> None:
+    """QR-Code samt freier Ruhezone mittig in das Feld x, y, size; ein Modul = ganze Druckerpunkte.
 
-    q = segno.make(data, error="m", micro=False)
-    m = q.matrix
-    n = len(m) + 4  # Ruhezone 2 Module je Seite wie in der Vorschau
-    mod = max(1, size // n)
-    off_x = x + (size - mod * n) // 2 + 2 * mod
-    off_y = y + (size - mod * n) // 2 + 2 * mod
+    Das Feld wird vorher geweißt und am Bild vermerkt, damit _shrink() den Code beim Verkleinern neu zeichnen kann."""
+    m = make_qr(data).matrix
+    n = len(m)
+    mod, _ = qr_layout(n, size, dpi)
+    off_x, off_y = x + (size - mod * n) // 2, y + (size - mod * n) // 2
     d = ImageDraw.Draw(img)
+    d.rectangle([x, y, x + size - 1, y + size - 1], fill=255)
     for r, row in enumerate(m):
         for c, v in enumerate(row):
             if v:
                 d.rectangle([off_x + c * mod, off_y + r * mod, off_x + (c + 1) * mod - 1, off_y + (r + 1) * mod - 1], fill=0)
+    img.info["lw_qr"] = (data, x, y, size)
+
+
+def _shrink(im: Image.Image, f: float, dpi: int) -> Image.Image:
+    """Etikett verkleinern. Der QR-Code wird neu gezeichnet statt skaliert, sonst werden seine Module ungleich breit."""
+    if f >= 1.0:
+        return im
+    out = im.resize((max(1, int(im.width * f + 1e-6)), max(1, int(im.height * f + 1e-6))), Image.LANCZOS)
+    if "lw_qr" in im.info:
+        data, x, y, size = im.info["lw_qr"]
+        _draw_qr(out, data, int(round(x * f)), int(round(y * f)), int(size * f), dpi)
+    return out
 
 
 def _draw_code128(img: Image.Image, data: str, x: int, y: int, w: int, h: int) -> None:
@@ -178,13 +190,13 @@ def render_label(rec: dict, spec: Spec, dpi: int = DPI) -> Image.Image:
     gap = _mm(1.2)
     x0, x1 = pad_x, W - pad_x
     if "qr" in spec.symbology and rec.get("code"):
-        q = min(_mm(spec.height_mm - max(spec.height_mm * 0.1, 1.2)), int(W * 0.45))
+        q = int(spec.code_mm * pxmm + 1e-6)
         qy = (H - q) // 2
         if spec.code_pos == "right":
-            _draw_qr(img, qr_url(rec["code"]), x1 - q, qy, q)
+            _draw_qr(img, qr_url(rec["code"]), x1 - q, qy, q, dpi)
             x1 -= q + gap
         else:
-            _draw_qr(img, qr_url(rec["code"]), x0, qy, q)
+            _draw_qr(img, qr_url(rec["code"]), x0, qy, q, dpi)
             x0 += q + gap
     base = spec.base_font * pxmm
     rows = []
@@ -236,7 +248,13 @@ def test_pattern(printer, spec_w: float = 80) -> Image.Image:
         d.line([mm(x_mm), 0, mm(x_mm), ln], fill=0, width=max(1, mm(0.17)))
         d.line([mm(x_mm), H - 1 - ln, mm(x_mm), H - 1], fill=0, width=max(1, mm(0.17)))
     q = min(H - mm(3), mm(18))
-    _draw_qr(img, "DaLiegt’s Testdruck", mm(2), (H - q) // 2, q)
+    text = "DaLiegt’s Testdruck"
+    n = len(make_qr(text).matrix)
+    mod, border = qr_layout(n, q, dpi)
+    frame = max(2, mm(0.25))
+    border = max(border, min(QUIET, ((H - mod * n) // 2 - frame) // mod))  # volle Ruhezone, solange der Rahmen frei bleibt
+    q = mod * (n + 2 * border)
+    _draw_qr(img, text, mm(2), (H - q) // 2, q, dpi)  # weißt die Ruhezone: mm-Striche enden davor
     x = mm(3) + q
     lines = [("DaLiegt’s Testdruck", "bold"), (printer.name, "regular"), (fmt, "regular"),
              (f"druckbar {width_mm:.1f} mm · {datetime.now():%d.%m.%Y %H:%M}".replace('.', ',', 1), "regular")]
@@ -257,35 +275,32 @@ def place_on_media(label: Image.Image, printer) -> Image.Image:
     Etikettenlänge = Abschnittlänge. Brother Einzeletiketten: so gedreht/verkleinert, dass es passt.
     Zebra/TSPL/CUPS: Etikett in der eingestellten Drehung auf die Etikettengröße des Druckers (falls angegeben).
     """
-    pxmm = dpi_of(printer) / 25.4
+    dpi = dpi_of(printer)
+    pxmm = dpi / 25.4
     shift = int(round((printer.offset_mm or 0) * pxmm))
     if driver_of(printer) != "brother_ql":
         rot = int(printer.rotate or 0) % 360
-        im = label.rotate(rot, expand=True) if rot else label
         if not (printer.media_w_mm and printer.media_h_mm):
-            return im
+            return label.rotate(rot, expand=True) if rot else label
         W, H = int(round(printer.media_w_mm * pxmm)), int(round(printer.media_h_mm * pxmm))
-        f = min(W / im.width, H / im.height, 1.0)
-        if f < 1.0:
-            im = im.resize((max(1, int(im.width * f)), max(1, int(im.height * f))), Image.LANCZOS)
+        lw, lh = (label.height, label.width) if rot % 180 else label.size
+        im = _shrink(label, min(W / lw, H / lh), dpi)
+        im = im.rotate(rot, expand=True) if rot else im
         canvas = Image.new("L", (W, H), 255)
         canvas.paste(im, ((W - im.width) // 2 + shift, (H - im.height) // 2))
         return canvas
     mi = media_info(printer.media)
     rot = 270 if printer.rotate == 270 else 90
     if mi.endless:
-        im = label.rotate(rot, expand=True)  # jetzt: Breite = Etikettenhöhe, Höhe = Etikettenlänge
-        if im.width > mi.width_px:
-            f = mi.width_px / im.width
-            im = im.resize((mi.width_px, max(1, int(im.height * f))), Image.LANCZOS)
+        im = _shrink(label, mi.width_px / label.height, dpi).rotate(rot, expand=True)  # jetzt: Breite = Etikettenhöhe, Höhe = Etikettenlänge
         canvas = Image.new("L", (mi.width_px, im.height), 255)
         canvas.paste(im, ((mi.width_px - im.width) // 2 + shift, 0))
         return canvas
     W, H = mi.width_px, mi.length_px
-    im = label.rotate(rot, expand=True) if (label.width > label.height) != (W > H) else label
-    f = min(W / im.width, H / im.height, 1.0)
-    if f < 1.0:
-        im = im.resize((max(1, int(im.width * f)), max(1, int(im.height * f))), Image.LANCZOS)
+    turn = (label.width > label.height) != (W > H)
+    lw, lh = (label.height, label.width) if turn else label.size
+    im = _shrink(label, min(W / lw, H / lh), dpi)
+    im = im.rotate(rot, expand=True) if turn else im
     canvas = Image.new("L", (W, H), 255)
     canvas.paste(im, ((W - im.width) // 2 + shift, (H - im.height) // 2))
     return canvas

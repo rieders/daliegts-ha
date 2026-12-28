@@ -89,6 +89,11 @@ class Spec:
     def base_font(self) -> float:
         return round(max(2.0, min(self.height_mm / 4.2, 4.5)), 2)
 
+    @property
+    def code_mm(self) -> float:
+        """Seitenlänge des QR-Felds samt Ruhezone – gleich für Direktdruck und HTML-Etikett."""
+        return round(min(self.height_mm - max(self.height_mm * 0.1, 1.2), self.width_mm * 0.45), 2)
+
 
 def spec_of(t: LabelTemplate) -> Spec:
     s = Spec(t.id, t.name, t.kind, t.width_mm, t.height_mm, t.symbology, t.code_pos, list(t.lines or []), media=t.media)
@@ -284,7 +289,7 @@ def finish(rec: dict, spec: Spec) -> dict:
     """Code-Grafiken und Zeilen für das Etikett erzeugen."""
     rec = dict(rec)
     if "qr" in spec.symbology:
-        rec["qr"] = qr_svg(qr_url(rec["code"]))
+        rec["qr"] = qr_svg(qr_url(rec["code"]), spec.code_mm)
     if "code128" in spec.symbology:
         rec["bar"] = code128_svg(rec["code"])
     today = date.today().strftime("%d.%m.%Y")
