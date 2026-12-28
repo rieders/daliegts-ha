@@ -1,0 +1,16 @@
+{# v0.38.20: Option „Etikett drucken“ – Zustand je Benutzer gemerkt (labelqueue.pref), Verhalten in label_print.js.
+   Import: {% from "partials/labelopt.html" import labelopt with context %}
+   mode_only: nur „sofort/Warteschlange“ (Inventur: dort wird per Knopf gedruckt) #}
+{% macro labelopt(mode_only=false) -%}
+{% if me and me.can('labels') %}{% set lp = label_pref(me) %}
+<span class="labelopt{{ ' on' if lp.on }}{{ ' always' if mode_only }}" data-labelopt data-on="{{ '1' if lp.on else '0' }}">
+  {% if mode_only %}<span class="small">🖨 Etiketten:</span>
+  {% else %}<input type="hidden" name="etikett_opt" value="1"><label class="inline"><input type="checkbox" name="etikett" value="1" data-label-on autocomplete="off" {{ 'checked' if lp.on }}> 🖨 Etikett drucken</label>{% endif %}
+  <select name="etikett_ziel" data-label-mode autocomplete="off" aria-label="Etikett sofort drucken oder sammeln"><option value="print" {{ 'selected' if lp.mode == 'print' }}>sofort</option><option value="queue" {{ 'selected' if lp.mode == 'queue' }}>in die Warteschlange</option></select>
+</span>{% endif %}
+{%- endmacro %}
+
+{# 🖨-Knopf: druckt über den Server bzw. legt in die Warteschlange, ohne die Seite zu verlassen #}
+{% macro printbtn(art, ids, text='🖨', cls='btn sm', title='Etikett drucken', ask='') -%}
+{% if me and me.can('labels') and ids %}<button type="button" class="{{ cls }}" title="{{ title }}" aria-label="{{ title }}"{% if ask %} data-confirm="{{ ask }}"{% endif %} data-print-label='{{ {"art": art, "ids": ids}|tojson }}'>{{ text }}</button>{% endif %}
+{%- endmacro %}

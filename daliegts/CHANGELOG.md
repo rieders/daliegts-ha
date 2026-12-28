@@ -1,5 +1,24 @@
 # Changelog
 
+## v0.38.20 – 2026-12-28
+
+### Etikett gleich mitdrucken, Druckwarteschlange
+- **Häkchen „🖨 Etikett drucken“** beim Anlegen und Einlagern:
+  - Neuer Artikel, Katalog „Übernehmen“, Ergebnis von „Bauteil erkennen“ und Tüten-Etikett, Einlagern/Umlagern am Artikel, „Ohne Lagerort“, Scanner und „Buchen“.
+  - Standard aus. Der Zustand wird je Benutzer gemerkt und gilt überall, auch auf anderen Geräten.
+  - Daneben wählbar: „sofort“ oder „in die Warteschlange“.
+  - Gedruckt wird das Bestands-Etikett mit Menge und Fach. Ohne Fach oder ohne Menge wird es das Artikel-Etikett.
+- **Inventur** (Fach, Stichprobe und Scanner): 🖨 je Zeile, „Alle Etiketten dieses Fachs drucken“ und „Fach-Etikett drucken“. Ist die Menge geändert, aber noch nicht gespeichert, kommt ein Hinweis statt eines falschen Etiketts.
+- **Druckwarteschlange** unter „Etiketten“, Zähler „🖨 5“ am Menü:
+  - Gesammelt drucken auf dem Etikettendrucker oder als A4-Bogen. Lagerorte, Artikel und Bestände dürfen auf einem Bogen gemischt sein, angebrochene Bögen gehen mit Start-Position.
+  - Gezeichnet wird mit dem Stand beim Druck. Dasselbe Etikett liegt nur einmal in der Liste, die Anzahl ist änderbar.
+  - Der A4-Bogen über den Browser geht auch ohne Pro.
+- **Drucker nicht erreichbar:** Das Etikett landet mit Meldung in der Warteschlange, die Buchung bleibt gespeichert. Das gilt auch für „Nachdrucken“, Direktdruck und neue Filament-Spulen. Auf einen ausgeschalteten Drucker wird nur noch 4 s statt 15 s gewartet.
+- **Handy:** Druck läuft über den Server oder die Warteschlange, ohne Datei und ohne Druckdialog.
+- **Bestands-Etikett zeigt jetzt das Fach:** Die Standardvorlage enthielt bisher nur Name, Menge, Charge und Code. Neue Standardvorlage „Bestand – Menge und Fach 55×16“ mit dem neuen Feld „Menge + Charge“. Die alte Vorlage bleibt auswählbar, selbst gestaltete Standardvorlagen werden nicht verändert.
+- API: `label: "print" | "queue"` bei `/api/v1/stock/add`, `/stock/move`, `/items/quick` und `/ohne-lagerort/einlagern`.
+- Datenbank: Migration 0024 (Tabelle `label_queue`). Die Warteschlange ist nicht Teil des Exports.
+
 ## v0.38.18 – 2026-12-20
 
 ### WLED: Status, Abschalten trotz Binäruhr, gemeinsamer Zeitplan, Uhr-Start um 07:00, kein Aufblitzen

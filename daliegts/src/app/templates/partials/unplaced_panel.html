@@ -1,4 +1,5 @@
 {# v0.38.7: Seitenleiste „Ohne Lagerort“ – nur für Benutzer mit Buchungsrecht (unplaced ist sonst None) #}
+{% from "partials/labelopt.html" import labelopt with context %}
 <div id="unplaced" x-data='unplacedPanel({{ unplaced|tojson }})' x-init="init()" :class="{open: open, picking: picking}">
   <button type="button" class="btn unplaced-toggle" x-show="lots.length || open" @click="open = !open" :aria-expanded="open">
     📦 Ohne Lagerort <span class="badge warn" x-text="lots.length"></span> <span class="small" x-text="open ? 'ausblenden' : 'einlagern'"></span></button>
@@ -23,6 +24,7 @@
       <p class="small muted" x-show="!filtered().length" x-text="lots.length ? 'Kein Treffer.' : 'Alles hat einen Lagerort. 🎉'"></p>
     </div>
     <div class="up-foot">
+      {{ labelopt() }}
       <button type="button" class="btn primary" :disabled="!nSel || busy" @click="startPick()" x-text="nSel ? 'Ziel wählen (' + nSel + ')' : 'Ziel wählen'"></button>
       <p class="small muted mt0">Am PC: auf ein Fach ziehen (Umschalt = Teilmenge, markierte werden gemeinsam gezogen). Am Handy: antippen → „Ziel wählen“.</p>
     </div>

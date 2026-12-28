@@ -158,6 +158,9 @@ def _retire_lot(db: Session, lot: StockLot, target: StockLot) -> None:
 
     for lc in db.scalars(select(LotCode).where(LotCode.lot_id == lot.id)):
         lc.lot_id = target.id
+    from .labelqueue import retarget_lot
+
+    retarget_lot(db, lot.id, target.id)
     db.flush()
     db.expire(lot, ["codes"])
     if not db.scalar(select(ItemCode).where(ItemCode.code == lot.code)):

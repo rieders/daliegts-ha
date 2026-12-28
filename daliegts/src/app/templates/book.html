@@ -12,6 +12,8 @@
     </template>
   </div>
   <p class="small muted" style="margin:6px 0 0" x-text="modes.find(m => m.id === mode).hint"></p>
+  {% from "partials/labelopt.html" import labelopt with context %}
+  <div x-show="mode !== 'aus'" x-cloak style="margin-top:6px">{{ labelopt() }}</div>
 
   <div class="card book-main" style="margin-top:10px">
     <div class="row spread"><b class="book-prompt" x-text="prompt()"></b>

@@ -3,13 +3,16 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..models import Item, LabelPrinter, LabelTemplate, Location, StockLot, now
+from ..models import Item, LabelPrinter, LabelQueueEntry, LabelTemplate, Location, StockLot, User, now
 from ..security import require
 from ..services import labeldesign as ld
+from ..services import labelqueue as lq
+from ..services.labelqueue import default_printer, label_record
 from ..services.labels import PRESETS, sheet_pages
 from ..services.license import has as lic_has
 from ..services.license import require_pro
@@ -246,13 +249,6 @@ def _printer(db: Session, pid) -> LabelPrinter:
     return p
 
 
-def _print_error(p: LabelPrinter, exc: Exception) -> str:
-    msg = f"{type(exc).__name__}: {exc}"[:300]
-    if isinstance(exc, OSError):
-        msg = f"Drucker {p.host}:{p.port} nicht erreichbar ({msg}). Ist er eingeschaltet und im Netzwerk?"
-    return msg
-
-
 def print_now(db: Session, p: LabelPrinter, images) -> tuple[bool, str]:
     """Synchron drucken (für normale, nicht-async Routen – laufen ohnehin im Threadpool)."""
     from ..services import printing as pr
@@ -263,7 +259,7 @@ def print_now(db: Session, p: LabelPrinter, images) -> tuple[bool, str]:
         db.commit()
         return True, ""
     except Exception as exc:  # noqa: BLE001
-        msg = _print_error(p, exc)
+        msg = lq.print_error(p, exc)
         p.last_error = msg[:300]
         db.commit()
         return False, msg
@@ -280,32 +276,10 @@ async def _print(db: Session, p: LabelPrinter, images) -> tuple[bool, str]:
         db.commit()
         return True, ""
     except Exception as exc:  # noqa: BLE001
-        msg = _print_error(p, exc)
+        msg = lq.print_error(p, exc)
         p.last_error = msg[:300]
         db.commit()
         return False, msg
-
-
-def default_printer(db: Session) -> LabelPrinter | None:
-    return db.scalar(select(LabelPrinter).where(LabelPrinter.enabled.is_(True)).order_by(LabelPrinter.is_default.desc(), LabelPrinter.id).limit(1))
-
-
-def label_record(db: Session, art: str, oid: int, tc: TreeCache | None = None) -> dict | None:
-    """Datensatz für genau ein Etikett (gleicher Code wie beim ersten Druck – alte Etiketten bleiben gültig)."""
-    tc = tc or TreeCache(db)
-    if art == "location":
-        lo = db.get(Location, oid)
-        if lo is None:
-            return None
-        content = ", ".join(sorted({lt.item.name for lt in db.scalars(select(StockLot).where(StockLot.location_id == lo.id))}))
-        return ld.location_record(lo, tc, content)
-    if art == "item":
-        it = db.get(Item, oid)
-        return ld.item_record(db, it, tc) if it else None
-    if art == "lot":
-        lt = db.get(StockLot, oid)
-        return ld.lot_record(db, lt, tc) if lt else None
-    return None
 
 
 def browser_url(art: str, oid: int, tid: int | None = None, copies: int = 1) -> str:
@@ -357,7 +331,10 @@ def reprint(request: Request, art: str = Form(...), id: int = Form(...), vorlage
         lo = db.get(Location, id)
         lo.label_printed_at = now()
         db.commit()
-    flash(request, f"Etikett {rec['code']} ({t.name}) an „{p.name}“ gesendet." if ok else f"Nachdruck fehlgeschlagen: {err}", "ok" if ok else "err")
+    if not ok:  # v0.38.20: nicht verlieren, sondern in die Warteschlange
+        lq.enqueue(db, [lq.Label(art, id, rec, spec, copies)], ctx.user_id, t.id, f"Drucker „{p.name}“: {err}")
+    flash(request, f"Etikett {rec['code']} ({t.name}) an „{p.name}“ gesendet." if ok
+          else f"Nachdruck fehlgeschlagen: {err} Das Etikett liegt in der Druckwarteschlange (🖨 {lq.count(db)}).", "ok" if ok else "err")
     return redirect(back_url)
 
 
@@ -528,9 +505,115 @@ async def direct_print(request: Request, drucker: str = Form(""), query: str = F
             if lo:
                 lo.label_printed_at = now()
         db.commit()
-    flash(request, f"{len(images)} Etikett{'en' if len(images) != 1 else ''} an „{p.name}“ gesendet." if ok else f"Druck fehlgeschlagen: {err}",
-          "ok" if ok else "err")
+    if not ok:
+        _enqueue_page(db, data, ctx.user_id, f"Drucker „{p.name}“: {err}")
+    flash(request, f"{len(images)} Etikett{'en' if len(images) != 1 else ''} an „{p.name}“ gesendet." if ok
+          else f"Druck fehlgeschlagen: {err} Die Etiketten liegen in der Druckwarteschlange (🖨 {lq.count(db)}).", "ok" if ok else "err")
     return redirect(back_url)
+
+
+def _enqueue_page(db: Session, data: dict, user_id: int | None, reason: str = "") -> int:
+    """Etiketten der Etikettenseite (Ergebnis von _build) mit der gewählten Vorlage in die Warteschlange legen."""
+    labels = {r["id"]: lq.Label(r["kind"], r["id"], r, data["s"], data["anzahl"]) for r in data["labels"]}
+    lq.enqueue(db, list(labels.values()), user_id, data["t"].id, reason)
+    return sum(x.copies for x in labels.values())
+
+
+# ------------------------------------------------------------------ Gleich mitdrucken und Druckwarteschlange (v0.38.20)
+class PrefBody(BaseModel):
+    on: bool = False
+    mode: str = "print"
+
+
+@router.post("/etiketten/merken")
+def save_pref(body: PrefBody, db: Session = Depends(get_db), ctx=Depends(require("labels", 1))):
+    """Häkchen „Etikett drucken“ (und sofort/Warteschlange) je Benutzer merken."""
+    v = lq.save_pref(db, ctx.user_id, body.on, body.mode)
+    db.commit()
+    return v
+
+
+class PrintBody(BaseModel):
+    art: str
+    ids: list[int] = Field(max_length=lq.MAX_QUEUE)
+    ziel: str = ""  # print | queue, leer = gemerkte Einstellung
+
+
+@router.post("/etiketten/drucken")
+def print_direct(body: PrintBody, db: Session = Depends(get_db), ctx=Depends(require("labels", 1))):
+    """🖨-Knöpfe (Inventur, Scanner): Serverdruck oder Warteschlange – nie ein Dateidownload, daher auch am Handy."""
+    if body.art not in ld.KINDS or not body.ids:
+        raise HTTPException(400, "Kein Etikett ausgewählt")
+    mode = body.ziel if body.ziel in lq.MODES else lq.pref(db, ctx.user_id)["mode"]
+    return lq.print_or_queue(db, [(body.art, i) for i in body.ids], ctx.user_id, mode).as_dict()
+
+
+@router.post("/etiketten/einreihen")
+def enqueue_page(request: Request, query: str = Form(""), db: Session = Depends(get_db), ctx=Depends(require("labels", 1))):
+    from urllib.parse import parse_qs
+
+    data = _build(request, db, parse_qs(query, keep_blank_values=True))
+    if data["labels"]:
+        n = _enqueue_page(db, data, ctx.user_id)
+        flash(request, f"{n} Etikett{'en' if n != 1 else ''} in die Druckwarteschlange gelegt (🖨 {lq.count(db)}).")
+    else:
+        flash(request, "Keine Etiketten ausgewählt.", "err")
+    return redirect("/etiketten?" + query)
+
+
+@router.get("/etiketten/warteschlange")
+def queue_page(request: Request, bogen: str = "", start: int = 1, db: Session = Depends(get_db), ctx=Depends(require("labels", 1))):
+    """Sammeldruck: als Rolle (Etikettendrucker oder Browser) oder gemischt auf einem A4-Bogen."""
+    bogen = bogen if bogen in lq.SHEETS else ""
+    labels = lq.entries(db, sheet=bogen, roll=not bogen)
+    meta = {e.id: e for e in db.scalars(select(LabelQueueEntry))}
+    users = {u.id: u.label for u in db.scalars(select(User))}
+    pro = lic_has(db, "labelprint")
+    preset = lq.SHEETS.get(bogen)
+    start = max(1, min(start, preset.cols * preset.rows)) if preset else 1
+    return render(request, "label_queue.html", {
+        "labels": [{"x": x, "e": meta[x.entry_id], "l": ld.finish(x.rec, x.spec), "s": x.spec} for x in labels],
+        "specs": list({x.spec.key: x.spec for x in labels}.values()), "users": users, "kinds": ld.KINDS, "total": sum(x.copies for x in labels),
+        "bogen": bogen, "sheets": lq.SHEETS, "preset": preset, "start": start, "pages": lq.pages(labels, bogen, start) if bogen else None,
+        "printers": list(db.scalars(select(LabelPrinter).where(LabelPrinter.enabled.is_(True)).order_by(LabelPrinter.is_default.desc(), LabelPrinter.name))) if pro else [],
+        "labelprint_pro": pro,
+    })
+
+
+@router.post("/etiketten/warteschlange/drucken", dependencies=[Depends(require_pro("labelprint"))])
+def queue_print(request: Request, drucker: str = Form(""), db: Session = Depends(get_db), ctx=Depends(require("labels", 1))):
+    p = _printer(db, drucker) if drucker else default_printer(db)
+    if p is None:
+        raise HTTPException(404, "Drucker nicht gefunden")
+    n, err = lq.print_queue(db, p)
+    if n:
+        flash(request, f"{n} Etikett{'en' if n != 1 else ''} an „{p.name}“ gesendet.")
+    if err:
+        flash(request, f"Druck fehlgeschlagen: {err} {lq.count(db)} Etiketten bleiben in der Warteschlange.", "err")
+    elif not n:
+        flash(request, "Die Druckwarteschlange ist leer.", "warn")
+    return redirect("/etiketten/warteschlange")
+
+
+@router.post("/etiketten/warteschlange/entfernen")
+def queue_remove(request: Request, ids: str = Form(""), gedruckt: str = Form(""), db: Session = Depends(get_db), ctx=Depends(require("labels", 1))):
+    """Einträge entfernen – genau die angezeigten (inzwischen neu hinzugekommene bleiben). gedruckt=1: über den Browser gedruckt."""
+    lst = _ids(ids)
+    if gedruckt and lst:
+        lq.mark_printed(db, lq.entries(db, lst))
+    n = lq.forget(db, lst)
+    db.commit()
+    flash(request, f"{n} Eintr{'äge' if n != 1 else 'ag'} {'als gedruckt markiert und ' if gedruckt else ''}aus der Druckwarteschlange entfernt.")
+    return redirect("/etiketten/warteschlange")
+
+
+@router.post("/etiketten/warteschlange/{eid}/anzahl")
+def queue_copies(eid: int, request: Request, anzahl: int = Form(1), db: Session = Depends(get_db), ctx=Depends(require("labels", 1))):
+    e = db.get(LabelQueueEntry, eid)
+    if e is not None:
+        e.copies = max(1, min(anzahl, lq.MAX_COPIES))
+        db.commit()
+    return redirect("/etiketten/warteschlange")
 
 
 @router.post("/etiketten/vorlagen/testdruck", dependencies=[Depends(require_pro("labelprint"))])

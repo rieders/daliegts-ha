@@ -51,7 +51,7 @@ FIELDS: dict[str, dict[str, str]] = {
     },
     "item": _ITEM_FIELDS,
     "lot": {**{k: v for k, v in _ITEM_FIELDS.items() if k not in ("stock", "code")},
-            "qty": "Menge dieses Bestands", "batch": "Charge", "serial": "Seriennummer", "expiry": "Haltbar bis", "created": "Angelegt am",
+            "qty": "Menge dieses Bestands", "batch": "Charge", "qty_batch": "Menge + Charge", "serial": "Seriennummer", "expiry": "Haltbar bis", "created": "Angelegt am",
             "code": "Bestands-Code"},
 }
 COMMON = {"text": "freier Text", "date": "Druckdatum"}
@@ -125,7 +125,7 @@ DEFAULTS = [
     ("item", "Artikel – Brother 55×16", "brother55x16", 55, 16, "qr", [("name", "l", True), ("description", "s", False), ("location", "s", False)]),
     ("item", "Artikel – Tüte 62×29", "tape62", 62, 29, "qr", [("name", "l", True), ("value", "m", False), ("mpn", "s", False),
                                                               ("location", "s", False), ("code", "s", False)]),
-    ("lot", "Bestand – Brother 55×16", "brother55x16", 55, 16, "qr", [("name", "m", True), ("qty", "m", False), ("batch", "s", False), ("code", "s", False)]),
+    ("lot", "Bestand – Brother 55×16", "brother55x16", 55, 16, "qr", [("name", "m", True), ("qty_batch", "m", False), ("location", "s", False), ("code", "s", False)]),
 ]
 
 
@@ -243,6 +243,7 @@ def lot_record(db: Session, lot: StockLot, tc: TreeCache, prices: dict | None = 
     f.update({"qty": _fmt(lot.quantity, lot.item.unit) if lot.item.stock_mode == "exact" else "", "batch": lot.batch or "",
               "serial": lot.serial or "", "expiry": lot.expiry.strftime("%d.%m.%Y") if getattr(lot, "expiry", None) else "",
               "created": lot.created_at.strftime("%d.%m.%Y") if getattr(lot, "created_at", None) else "", "code": lot.code})
+    f["qty_batch"] = " · ".join(x for x in (f["qty"], f["batch"]) if x)
     return {"kind": "lot", "id": lot.id, "code": lot.code, "f": f}
 
 
@@ -256,7 +257,7 @@ SAMPLE = {
              "location_code": "L-00123", "stock": "250 Stk", "min_stock": "50 Stk", "supplier": "Reichelt: METALL 10,0K", "price": "0,08 €/Stk",
              "tags": "THT", "code": "A-00042"},
 }
-SAMPLE["lot"] = {**SAMPLE["item"], "qty": "100 Stk", "batch": "2409-A", "serial": "", "expiry": "", "created": "01.09.2026",
+SAMPLE["lot"] = {**SAMPLE["item"], "qty": "100 Stk", "batch": "2409-A", "qty_batch": "100 Stk · 2409-A", "serial": "", "expiry": "", "created": "01.09.2026",
                  "code": "S-00077"}
 
 

@@ -6,9 +6,9 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..models import AuditLog, Location
+from ..models import AuditLog, Location, StockLot
 from ..security import require
-from ..services import placement
+from ..services import labelqueue, placement
 from ..services.codes import resolve
 
 router = APIRouter()
@@ -51,6 +51,7 @@ class Move(BaseModel):
 class PlaceBody(BaseModel):
     location_id: int
     moves: list[Move]
+    label: str = ""  # v0.38.20: print | queue
 
 
 @router.post("/api/v1/ohne-lagerort/einlagern")
@@ -65,7 +66,9 @@ def place(body: PlaceBody, db: Session = Depends(get_db), ctx=Depends(require("s
     loc = db.get(Location, body.location_id)
     db.commit()
     what = done[0].name if len(done) == 1 else f"{len(done)} Bestände"
-    return {"ok": True, "undo": entry.id, "count": len(done), "location": placement.target_info(db, loc),
+    lots = [lot for p in done if (lot := db.get(StockLot, p.lot_id)) is not None]
+    label = labelqueue.after_save(db, ctx, [labelqueue.label_for(lot, lot.item) for lot in lots], body.label)
+    return {"ok": True, "undo": entry.id, "count": len(done), "location": placement.target_info(db, loc), "label": label,
             "message": f"{what} in {loc.name} eingelagert."}
 
 

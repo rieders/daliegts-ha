@@ -13,6 +13,7 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
@@ -722,6 +723,21 @@ class LabelPrinter(Base):
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     last_error: Mapped[str | None] = mapped_column(String(300), nullable=True)
     last_ok: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class LabelQueueEntry(Base):
+    """Druckwarteschlange (v0.38.20): Verweis auf Lagerort, Artikel oder Bestand; gezeichnet wird erst beim Druck.
+    Bewusst ohne Fremdschlüssel – verschwundene Einträge werden beim Öffnen der Liste entfernt."""
+    __tablename__ = "label_queue"
+    __table_args__ = (Index("ix_label_queue_ref", "kind", "ref_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(String(12))  # location | item | lot
+    ref_id: Mapped[int] = mapped_column(Integer)
+    template_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # leer = Standardvorlage beim Druck
+    copies: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    reason: Mapped[str] = mapped_column(String(300), default="", server_default="")  # warum nicht gleich gedruckt
+    user_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
 

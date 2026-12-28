@@ -1,4 +1,5 @@
 {% from "partials/macros.html" import locpicker %}
+{% from "partials/labelopt.html" import labelopt with context %}
 {% for p in results %}
 <div class="card">
   <div class="row top">
@@ -18,7 +19,7 @@
     <input type="hidden" name="key" value="{{ p.key }}">
     <div class="grow" style="min-width:220px">{{ locpicker() }}</div>
     <input type="number" name="quantity" step="any" min="0" placeholder="Menge" style="width:110px">
-    <button class="btn primary">Übernehmen</button>
+    <button class="btn primary">Übernehmen</button>{{ labelopt() }}
   </form>
   {% endif %}
 </div>

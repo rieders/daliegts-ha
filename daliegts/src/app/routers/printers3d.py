@@ -376,6 +376,7 @@ def new_spool(request: Request, material: str = Form("PLA"), farbe: str = Form("
     if roles and ctx.can("labels", 1):
         from ..models import LabelPrinter
         from ..services import labeldesign as ld
+        from ..services import labelqueue
         from ..services import printing as pr
         from .labels import default_printer, label_record, print_now
 
@@ -384,16 +385,21 @@ def new_spool(request: Request, material: str = Form("PLA"), farbe: str = Form("
         db.commit()
         rec = label_record(db, "lot", lot.id)
         if lp is not None and lp.enabled:
-            imgs = []
+            imgs, specs = [], []
             for role in roles:
                 spec = ld.spec_of(tpls[role])
                 if not spec.sheet:
+                    specs.append(spec)
                     imgs.append(pr.render_label(ld.finish(rec, spec), spec, pr.dpi_of(lp)))
             ok, err = print_now(db, lp, imgs) if imgs else (False, "A4-Vorlage kann nicht direkt gedruckt werden")
             if ok:
                 msg += f" {len(imgs)} Etikett{'en' if len(imgs) != 1 else ''} an „{lp.name}“ gesendet."
             else:
                 msg += f" Etikettendruck fehlgeschlagen: {err}"
+                for spec in specs:  # v0.38.20
+                    labelqueue.enqueue(db, [labelqueue.Label("lot", lot.id, rec, spec)], ctx.user_id, spec.id, "Drucker nicht erreichbar")
+                if specs:
+                    msg += f" In der Druckwarteschlange (🖨 {labelqueue.count(db)})."
                 level = "err"
     flash(request, msg, level)
     return redirect(f"/drucker3d?neu={lot.id}#neu")

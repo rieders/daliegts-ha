@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "partials/macros.html" import locpicker %}
+{% from "partials/labelopt.html" import labelopt with context %}
 {% block title %}{{ 'Bearbeiten' if item else 'Neuer Artikel' }}<script>
 // v0.38.11: Abschnitt „Preis & Wert“ – Altbestand bei Ost-Herkunft vorschlagen (nicht erzwingen), „Wert schätzen“ ohne Speichern
 function itemPriceForm(legacy, origin, itemId) {
@@ -133,7 +134,7 @@ function itemPriceForm(legacy, origin, itemId) {
   </details>
 </div>
 </div>
-<div class="row"><button class="btn primary big">Speichern</button><a class="btn" href="{{ '/artikel/%d'|format(item.id) if item else '/suche' }}">Abbrechen</a></div>
+<div class="row"><button class="btn primary big">Speichern</button>{% if not item %}{{ labelopt() }}{% endif %}<a class="btn" href="{{ '/artikel/%d'|format(item.id) if item else '/suche' }}">Abbrechen</a></div>
 </form>
 <script>
 // v0.38.11: Abschnitt „Preis & Wert“ – Altbestand bei Ost-Herkunft vorschlagen (nicht erzwingen), „Wert schätzen“ ohne Speichern

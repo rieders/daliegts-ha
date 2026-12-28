@@ -226,7 +226,8 @@ function lwFormDraft(form, store) {
   if (store === undefined) store = lwDraftBackend(scope);
   if (!store) return null;
   let active = false, timer = null, pending = null, banner = null;
-  const fields = () => [...form.elements].filter((el) => el.name && !LW_SKIP_TYPES.includes(el.type) && el.type !== "file");
+  const fields = () => [...form.elements].filter((el) => el.name && !LW_SKIP_TYPES.includes(el.type) && el.type !== "file" &&
+    !(el.closest && el.closest("[data-labelopt]")));  // v0.38.20: „Etikett drucken“ ist je Benutzer gemerkt, nicht Teil des Entwurfs
   const fileInputs = () => [...form.elements].filter((el) => el.type === "file" && el.name);
   const safe = async (fn) => { try { await fn(); } catch (_) { /* ohne Absicherung weiter */ } };
   const ctl = {

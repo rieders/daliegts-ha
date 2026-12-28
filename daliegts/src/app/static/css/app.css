@@ -886,3 +886,17 @@ fieldset > .plan-row + .btn { margin-top: 10px; }
   .ws-b { justify-content: flex-start; }
   .ws-b .btn { min-height: 40px; }
 }
+
+/* v0.38.20: Etikett gleich mitdrucken, Druckwarteschlange */
+.labelopt { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.labelopt label.inline { margin: 0; min-height: 36px; }
+.labelopt select { width: auto; max-width: 100%; }
+.labelopt:not(.on):not(.always) select { display: none; }
+.lo-inv .labelopt select { display: inline-block !important; }
+.tabbar button { position: relative; }
+.tab-badge { position: absolute; top: 2px; left: 50%; padding: 0 5px; border-radius: 999px; font-size: .66rem; line-height: 1.5; background: var(--warn-bg); color: var(--warn); white-space: nowrap; }
+.tab-badge[hidden] { display: none; }
+.lq-row { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid var(--border); }
+.lq-row form { margin: 0; flex: none; }
+.lq-txt { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+@media screen { .lq-sheets { overflow-x: auto; } }

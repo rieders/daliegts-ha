@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "partials/macros.html" import locpicker %}
+{% from "partials/labelopt.html" import labelopt with context %}
 {% block title %}Bauteil erkennen{% endblock %}
 {% macro unsure(field) %}{% if sug and field in sug.unsure %} unsure{% endif %}{% endmacro %}
 {% macro unsure_note(field) %}{% if sug and field in sug.unsure %}<div class="small" style="color:var(--warn)">unsicher – bitte prüfen</div>{% endif %}{% endmacro %}
@@ -150,6 +151,7 @@
     <label>Lagerort</label>{{ locpicker(value=ort) }}
     <label>Menge</label><input name="quantity" value="{{ sug.qty or '' }}" inputmode="decimal">
     {% if sug.label and sug.label.lot %}<div class="small muted">Charge vom Etikett: {{ sug.label.lot }}</div>{% endif %}
+    <div style="margin-top:8px">{{ labelopt() }}</div>
   </div>
   {% if sug.catalog %}
   <div class="card"><h2 class="mt0">Im Katalog</h2>

@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% from "partials/macros.html" import thumb, loc_path, locpicker, stock_label, buy_badge %}
 {% from "partials/reprint.html" import reprint with context %}
+{% from "partials/labelopt.html" import labelopt with context %}
 {% block title %}{{ item.name }}{% endblock %}
 {% block content %}
 <div class="breadcrumb">{% if cat_path %}<a href="/suche?kategorie={{ item.category_id }}">{{ cat_path }}</a>{% endif %}</div>
@@ -139,7 +140,7 @@
         <form method="post" action="/lot/{{ lot.id }}/umlagern" class="row" style="margin-top:6px"
               data-scan-book="move" data-lot="{{ lot.id }}" data-lot-qty="{{ lot.quantity or 0 }}" data-lot-loc="{{ lot.location_id or '' }}">
           <div class="grow">{{ locpicker(placeholder="Umlagern nach …", required=True) }}</div>
-          <input name="quantity" placeholder="Menge (leer = alles)" style="width:150px"><button class="btn sm">Umlagern</button>
+          <input name="quantity" placeholder="Menge (leer = alles)" style="width:150px"><button class="btn sm">Umlagern</button>{{ labelopt() }}
         </form>
         <details class="more"><summary>Details bearbeiten</summary>
           <form method="post" action="/lot/{{ lot.id }}/bearbeiten" class="fields">
@@ -160,12 +161,12 @@
     <form method="post" action="/artikel/{{ item.id }}/einlagern" class="row" style="margin-top:10px" data-scan-book="add" data-item="{{ item.id }}">
       <div class="grow" style="min-width:220px">{{ locpicker() }}</div>
       <input type="number" name="quantity" value="1" step="any" min="0" style="width:90px">
-      <button class="btn primary">Einlagern</button>
+      <button class="btn primary">Einlagern</button>{{ labelopt() }}
     </form>
     <details class="more"><summary>mit Seriennummer / Charge</summary>
       <form method="post" action="/artikel/{{ item.id }}/einlagern" class="fields">
         <div>{{ locpicker() }}</div><div><input name="serial" placeholder="Seriennummer"></div><div><input name="batch" placeholder="Charge"></div>
-        <input type="hidden" name="quantity" value="1"><div><button class="btn">Einlagern</button></div>
+        <input type="hidden" name="quantity" value="1"><div><button class="btn">Einlagern</button></div><div>{{ labelopt() }}</div>
       </form>
     </details>
     {% endif %}

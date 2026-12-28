@@ -11,12 +11,12 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..models import ITEM_KINDS, Attachment
 from ..security import require
-from ..services import audit, infosync, product_images, recognize, vision
+from ..services import audit, infosync, labelqueue, product_images, recognize, vision
 from ..services import stock as stocksvc
 from ..services.items import create_item, ensure_category_path, ensure_footprint, ensure_manufacturer, reindex, set_parameters_from_form, store_upload
 from ..services.labelparse import parse_label
 from ..services.providers import active_providers, load_config
-from ..web import flash, redirect, render
+from ..web import flash, flash_label, redirect, render
 
 router = APIRouter()
 
@@ -169,21 +169,24 @@ async def create(request: Request, db: Session = Depends(get_db), ctx=Depends(re
             if not item.image:  # ausgewählter Treffer, kein eigenes Foto: Produktbild übernehmen
                 await product_images.take(db, item, h, force=True)
             n_hits += 1
+    lot = None
     try:
         qty = float(str(f.get("quantity") or "0").replace(",", ".") or 0)
         loc = resolve_location(db, f.get("location") or "") if (f.get("location") or "").strip() else None
         if loc or qty:
             lab = parse_label(f.get("code") or "") or {}
-            stocksvc.add_stock(db, item, loc, qty, ctx.user_id, note="Neu angelegt (Erkennung)", batch=(lab.get("lot") or "")[:80])
+            lot = stocksvc.add_stock(db, item, loc, qty, ctx.user_id, note="Neu angelegt (Erkennung)", batch=(lab.get("lot") or "")[:80])
     except ValueError as e:
         flash(request, str(e), "err")
     reindex(db, item)
     audit.log(db, ctx.user_id, "create", "item", item.id, f"Artikel {item.name} per Erkennung angelegt")
+    mode = labelqueue.form_mode(db, ctx, f)
     db.commit()
     if not n_hits and item.mpn:
         from .providers import schedule_after_save
 
         schedule_after_save(db, item, ctx)
     flash(request, f"„{item.name}“ angelegt" + (f" mit {n_hits} Bezugsquelle(n)." if n_hits else "."))
+    flash_label(request, await asyncio.to_thread(labelqueue.after_save, db, ctx, [labelqueue.label_for(lot, item)], mode))
     return redirect(f"/artikel/{item.id}")
 

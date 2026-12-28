@@ -38,6 +38,7 @@ DRIVERS = {
 }
 DEFAULT_PORT = {"brother_ql": 9100, "zpl": 9100, "tspl": 9100, "cups": 0}
 MODELS = list(drv.BROTHER_MODELS)
+CONNECT_TIMEOUT = 4.0  # v0.38.20: ausgeschalteter Drucker -> schnell in die Warteschlange, statt 15 s zu warten
 
 
 def media_choices() -> dict[str, str]:
@@ -315,7 +316,8 @@ def send(printer, data: bytes, timeout: float = 15.0) -> None:
         with open(path, "wb", buffering=0) as f:
             f.write(data)
         return
-    with socket.create_connection((printer.host, int(printer.port or 9100)), timeout=timeout) as s:
+    with socket.create_connection((printer.host, int(printer.port or 9100)), timeout=min(timeout, CONNECT_TIMEOUT)) as s:
+        s.settimeout(timeout)
         s.sendall(data)
 
 

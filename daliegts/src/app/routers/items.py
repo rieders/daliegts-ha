@@ -1,6 +1,7 @@
 """Artikel, Bestände (Lots), Katalog-Übernahme, Verleih."""
 from __future__ import annotations
 
+import asyncio
 from datetime import date
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
@@ -11,7 +12,7 @@ from ..db import get_db
 from ..models import (Attachment, Equivalent, Footprint, Item, ItemParameter, Loan, Location, Manufacturer, ParameterTemplate,
                       PriceInfo, StockLot, StockMovement, SupplierPart, User)
 from ..security import check, current, get_setting, require
-from ..services import audit
+from ..services import audit, labelqueue
 from ..services import stock as stocksvc
 from ..services import walls
 from ..services.codes import CodeConflict, add_item_code, add_lot_code, check_free, list_foreign, resolve
@@ -22,7 +23,7 @@ from ..services.locations import TreeCache
 from ..services.search import remove_from_index
 from ..services.valuation import SOURCES as VALUE_SOURCES
 from ..services.valuation import price_view
-from ..web import back, flash, redirect, render
+from ..web import back, flash, flash_label, redirect, render
 
 router = APIRouter()
 
@@ -68,6 +69,11 @@ def try_resolve_location(db: Session, value: str | int | None) -> tuple[int | No
         return None, str(e)
 
 
+async def label_form(request: Request):
+    """Formular für die Option „Etikett drucken“ (partials/labelopt.html), auch in nicht-async Routen."""
+    return await request.form()
+
+
 def _item_or_404(db: Session, item_id: int) -> Item:
     item = db.get(Item, item_id)
     if item is None:
@@ -90,7 +96,7 @@ def catalog_page(request: Request, q: str = "", db: Session = Depends(get_db), c
 
 
 @router.post("/katalog/uebernehmen")
-def catalog_take(request: Request, key: str = Form(...), location: str = Form(""), quantity: float = Form(0),
+def catalog_take(request: Request, key: str = Form(...), location: str = Form(""), quantity: float = Form(0), form=Depends(label_form),
                  db: Session = Depends(get_db), ctx=Depends(require("items", 3))):
     try:
         loc_id = resolve_location(db, location)
@@ -102,11 +108,14 @@ def catalog_take(request: Request, key: str = Form(...), location: str = Form(""
     except KeyError:
         flash(request, "Katalogeintrag nicht gefunden.", "err")
         return back(request)
+    lot = None
     if loc_id or quantity:
-        stocksvc.add_stock(db, item, loc_id, quantity, ctx.user_id, note="Neu aus Katalog")
+        lot = stocksvc.add_stock(db, item, loc_id, quantity, ctx.user_id, note="Neu aus Katalog")
     audit.log(db, ctx.user_id, "create", "item", item.id, f"Aus Katalog: {item.name}")
+    mode = labelqueue.form_mode(db, ctx, form)
     db.commit()
     flash(request, f"„{item.name}“ aus dem Katalog angelegt.")
+    flash_label(request, labelqueue.after_save(db, ctx, [labelqueue.label_for(lot, item)], mode))
     return redirect(f"/artikel/{item.id}")
 
 
@@ -343,20 +352,24 @@ async def item_new(request: Request, db: Session = Depends(get_db), ctx=Depends(
     await _apply_form(request, db, item)
     loc = f.get("location", "")
     qty = float((f.get("quantity") or "0").replace(",", ".") or 0)
+    lot = None
     if loc or qty:
         try:
-            stocksvc.add_stock(db, item, resolve_location(db, loc), qty, ctx.user_id, note="Neu angelegt")
+            lot = stocksvc.add_stock(db, item, resolve_location(db, loc), qty, ctx.user_id, note="Neu angelegt")
         except ValueError as e:
             flash(request, str(e), "err")
     if f.get("barcode"):
         add_item_code(db, item.id, f["barcode"], "barcode")
     reindex(db, item)
     audit.log(db, ctx.user_id, "create", "item", item.id, f"Artikel {item.name}")
+    mode = labelqueue.form_mode(db, ctx, f)
     db.commit()
     from .providers import schedule_after_save
 
     schedule_after_save(db, item, ctx)
+    label = await asyncio.to_thread(labelqueue.after_save, db, ctx, [labelqueue.label_for(lot, item)], mode)
     flash(request, f"„{item.name}“ angelegt." + (" Bestellnummern und Preise werden im Hintergrund gesucht." if item.mpn else ""))
+    flash_label(request, label)
     return redirect(f"/artikel/{item.id}")
 
 
@@ -703,15 +716,17 @@ def attachment_delete(att_id: int, request: Request, db: Session = Depends(get_d
 # ------------------------------------------------------------------ Bestand
 @router.post("/artikel/{item_id}/einlagern")
 def item_stock_add(item_id: int, request: Request, location: str = Form(""), quantity: float = Form(1), batch: str = Form(""),
-                   serial: str = Form(""), note: str = Form(""), db: Session = Depends(get_db), ctx=Depends(require("stock", 2))):
+                   serial: str = Form(""), note: str = Form(""), form=Depends(label_form), db: Session = Depends(get_db), ctx=Depends(require("stock", 2))):
     item = _item_or_404(db, item_id)
     try:
         lot = stocksvc.add_stock(db, item, resolve_location(db, location), quantity, ctx.user_id, note=note, batch=batch, serial=serial)
     except ValueError as e:
         flash(request, str(e), "err")
         return back(request)
+    mode = labelqueue.form_mode(db, ctx, form)
     db.commit()
     flash(request, f"{quantity:g} {item.unit} eingelagert ({lot.location.name if lot.location else 'ohne Ort'}).")
+    flash_label(request, labelqueue.after_save(db, ctx, [labelqueue.label_for(lot, item)], mode))
     return redirect(f"/artikel/{item.id}")
 
 
@@ -745,18 +760,20 @@ def lot_remove(lot_id: int, request: Request, quantity: float = Form(1), note: s
 
 
 @router.post("/lot/{lot_id}/umlagern")
-def lot_move(lot_id: int, request: Request, location: str = Form(...), quantity: str = Form(""), db: Session = Depends(get_db),
-             ctx=Depends(require("stock", 2))):
+def lot_move(lot_id: int, request: Request, location: str = Form(...), quantity: str = Form(""), form=Depends(label_form),
+             db: Session = Depends(get_db), ctx=Depends(require("stock", 2))):
     lot = _lot(db, lot_id)
     item_id = lot.item_id
     try:
         q = float(quantity.replace(",", ".")) if quantity.strip() else None
-        stocksvc.move_stock(db, lot, resolve_location(db, location), q, ctx.user_id)
+        lot = stocksvc.move_stock(db, lot, resolve_location(db, location), q, ctx.user_id)
     except ValueError as e:
         flash(request, str(e), "err")
         return back(request)
+    mode = labelqueue.form_mode(db, ctx, form)
     db.commit()
     flash(request, "Umgelagert.")
+    flash_label(request, labelqueue.after_save(db, ctx, [labelqueue.label_for(lot, lot.item)], mode))
     return redirect(f"/artikel/{item_id}")
 
 

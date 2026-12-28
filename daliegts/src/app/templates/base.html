@@ -15,6 +15,7 @@
 <script src="/static/js/image_dialog.js?v={{ APP_VERSION }}" defer></script>
 <script src="/static/js/session.js?v={{ APP_VERSION }}" defer></script>
 <script src="/static/js/locscan.js?v={{ APP_VERSION }}" defer></script>
+<script src="/static/js/label_print.js?v={{ APP_VERSION }}" defer></script>
 <script>window.LW_VERSION = "{{ APP_VERSION }}";</script>
 <script>
 /* v0.38.8: Beim neuen Öffnen auf der Startseite (z. B. HA hat die App neu geladen) zur zuletzt geöffneten Seite zurück –
@@ -77,7 +78,7 @@
 
     <div class="grp">Werkstatt</div>
     {% if me.can('stock') %}{% set p3 = printers3d_nav() %}{{ navlink('/drucker3d', 'cube', '3D-Druck', path.startswith('/drucker3d'), ('!' if p3|selectattr('warning')|list else '') if lic.pro else 'Pro', 'warn' if lic.pro else 'pro') }}{% endif %}
-    {% if me.can('labels') %}{{ navlink('/etiketten', 'tag', 'Etiketten', path.startswith('/etiketten')) }}{% endif %}
+    {% if me.can('labels') %}{% set lqc = label_queue_count() %}{{ navlink('/etiketten', 'tag', 'Etiketten', path.startswith('/etiketten'), '🖨 %d'|format(lqc) if lqc else '', 'warn') }}{% endif %}
     {% if me.can('wled_show') %}<span class="nav-wled">{{ navlink('/wled', 'bulb', 'WLED', path.startswith('/wled')) }}{% if has_wled() %}<i class="ws-dot" data-wled-dot hidden></i>{% endif %}</span>{% endif %}
 
     <div class="grp">Daten</div>
@@ -141,7 +142,7 @@
   <a href="/scan" class="scan {{ 'active' if path.startswith('/scan') }}">{{ icon('scan') }}<span>Scannen</span></a>
   {% if me.can('stock', 2) %}<a href="/buchen" class="{{ 'active' if path.startswith('/buchen') }}">{{ icon('swap') }}<span>Buchen</span></a>
   {% else %}<a href="/lager" class="{{ 'active' if path.startswith('/lager') }}">{{ icon('grid') }}<span>Lager</span></a>{% endif %}
-  <button type="button" onclick="lwNav(true)">{{ icon('menu') }}<span>Menü</span></button>
+  <button type="button" onclick="lwNav(true)">{{ icon('menu') }}<span>Menü</span>{% if me.can('labels') %}{% set lqc = label_queue_count() %}<i class="tab-badge" style="font-style:normal" data-lq-count {{ 'hidden' if not lqc }}>🖨 {{ lqc }}</i>{% endif %}</button>
 </nav>
 {% endif %}
 <div id="toast" class="toast hide"></div>

@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% from "partials/label.html" import label, label_css %}
+{% block title %}Druckwarteschlange{% endblock %}
+{% block head %}
+<style>
+  {% if bogen %}@page { size: A4; margin: 0; }
+  .sheet { width: 210mm; height: 297mm; padding-top: {{ preset.margin_top }}mm; padding-left: {{ preset.margin_left }}mm; display: grid; box-sizing: border-box;
+           grid-template-columns: repeat({{ preset.cols }}, {{ '%g'|format(preset.width_mm) }}mm); grid-auto-rows: {{ '%g'|format(preset.height_mm) }}mm; column-gap: {{ preset.gap_x }}mm; row-gap: {{ preset.gap_y }}mm; background: #fff; margin-bottom: 8mm; }
+  @media screen { .sheet { box-shadow: 0 0 0 1px #ccc; } }
+  {% else %}@page { margin: 0; }{% endif %}
+  {% for s in specs %}{{ label_css(s) }}
+  {% if not bogen %}@page {{ s.key }} { size: {{ '%g'|format(s.width_mm) }}mm {{ '%g'|format(s.height_mm) }}mm; margin: 0; }
+  .labels-screen .{{ s.key }}.lbl { page: {{ s.key }}; }{% endif %}
+  {% endfor %}
+</style>
+{% endblock %}
+{% block content %}
+{% set ids = labels|map(attribute='x.entry_id')|join(',') %}
+<div class="noprint">
+  <div class="breadcrumb"><a href="/etiketten">Etiketten drucken</a></div>
+  <h1>Druckwarteschlange <span class="badge">🖨 {{ total }}</span></h1>
+  {% if not labels %}
+  <div class="card"><p class="mb0">Nichts zu drucken. Etiketten landen hier, wenn beim Anlegen oder Einlagern „in die Warteschlange“ gewählt ist, kein Etikettendrucker eingerichtet ist oder der Drucker nicht erreichbar war.</p></div>
+  {% else %}
+  <div class="cols-2">
+    <div class="card">
+      <h2 class="mt0">Rolle / Etikettendrucker</h2>
+      {% if printers %}
+      <form method="post" action="/etiketten/warteschlange/drucken" class="row">
+        <select name="drucker" style="width:auto;max-width:100%">{% for p in printers %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}</select>
+        <button class="btn primary">🖨 {{ total }} Etikett{{ 'en' if total != 1 }} drucken</button>
+      </form>
+      <p class="small muted mb0">Gedrucktes verschwindet aus der Liste. Ist der Drucker nicht erreichbar, bleibt alles hier.</p>
+      {% elif not labelprint_pro %}<p class="small muted">Direkt auf den Etikettendrucker: <span class="badge pro">Pro</span> <a href="/admin/lizenz">Mehr erfahren</a></p>
+      {% else %}<p class="small muted">Noch kein Etikettendrucker eingerichtet – <a href="/etiketten/drucker">hinzufügen</a></p>{% endif %}
+      {% if not bogen %}<button type="button" class="btn sm" style="margin-top:8px" onclick="window.print()">über den Browser drucken (PC)</button>
+      {% else %}<a class="btn sm" style="margin-top:8px" href="/etiketten/warteschlange">Als Rolle anzeigen</a>{% endif %}
+    </div>
+    <div class="card">
+      <h2 class="mt0">A4-Bogen</h2>
+      <form method="get" class="fields">
+        <div><label>Bogen</label><select name="bogen">{% for k, p in sheets.items() %}<option value="{{ k }}" {{ 'selected' if k == bogen }}>{{ p.name }}</option>{% endfor %}</select></div>
+        <div><label>Start-Position auf dem Bogen</label><input type="number" name="start" min="1" value="{{ start }}"></div>
+        <div><button class="btn">{{ 'Aktualisieren' if bogen else 'Bogen anzeigen' }}</button></div>
+      </form>
+      {% if bogen %}<button type="button" class="btn primary" style="margin-top:8px" onclick="window.print()">🖨 {{ pages|length }} Bogen drucken</button>
+      <p class="small muted mb0">Im Druckdialog „Tatsächliche Größe“ (100 %) und Ränder „Keine“ wählen.</p>{% endif %}
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="row spread"><h2 class="mt0 mb0">Einträge</h2>
+      <div class="row">
+        <form method="post" action="/etiketten/warteschlange/entfernen" class="inline"><input type="hidden" name="ids" value="{{ ids }}"><input type="hidden" name="gedruckt" value="1">
+          <button class="btn sm" title="Nach dem Druck über den Browser">✔ Gedruckt – Liste leeren</button></form>
+        <form method="post" action="/etiketten/warteschlange/entfernen" class="inline"><input type="hidden" name="ids" value="{{ ids }}">
+          <button class="btn sm ghost" data-confirm="Alle {{ labels|length }} Einträge ohne Druck verwerfen?">Alle verwerfen</button></form>
+      </div></div>
+    {% for q in labels %}
+    <div class="lq-row">
+      <div class="lq-txt"><b>{{ q.x.rec.f.name }}</b> <span class="badge code">{{ q.x.rec.code }}</span>
+        <div class="small muted">{{ {'location': 'Fach/Lagerort', 'item': 'Artikel', 'lot': 'Bestand'}[q.x.kind] }}{% if q.x.rec.f.qty %} · {{ q.x.rec.f.qty }}{% endif %}{% if q.x.kind != 'location' and q.x.rec.f.location %} · {{ q.x.rec.f.location }}{% elif q.x.kind == 'location' and q.x.rec.f.parent %} · {{ q.x.rec.f.parent }}{% endif %}
+          · {{ q.e.created_at|dt }}{% if users.get(q.e.user_id) %} · {{ users[q.e.user_id] }}{% endif %}</div>
+        {% if q.e.reason %}<div class="small" style="color:var(--warn)">{{ q.e.reason }}</div>{% endif %}</div>
+      <form method="post" action="/etiketten/warteschlange/{{ q.e.id }}/anzahl" class="row"><input type="number" name="anzahl" min="1" max="50" value="{{ q.x.copies }}" style="width:70px" aria-label="Anzahl" onchange="this.form.requestSubmit()"></form>
+      <form method="post" action="/etiketten/warteschlange/entfernen" class="inline"><input type="hidden" name="ids" value="{{ q.e.id }}"><button class="btn sm ghost" title="Entfernen" aria-label="{{ q.x.rec.f.name }} entfernen">✕</button></form>
+    </div>
+    {% endfor %}
+  </div>
+  <div class="small muted" style="margin:0 0 6px">Vorschau – gezeichnet wird mit dem aktuellen Stand (Menge, Fach):</div>
+  {% endif %}
+</div>
+{% if pages %}<div class="lq-sheets">{% for page in pages %}<div class="sheet">{% for c in page %}{% if c %}{{ label(c.l, c.s) }}{% else %}<div></div>{% endif %}{% endfor %}</div>{% endfor %}</div>
+{% elif labels %}<div class="labels-screen">{% for q in labels %}{% for _ in range(q.x.copies) %}{{ label(q.l, q.s) }}{% endfor %}{% endfor %}</div>{% endif %}
+{% endblock %}

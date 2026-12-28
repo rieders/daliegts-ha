@@ -126,6 +126,27 @@ def open_shopping_count() -> int:
 env.globals["open_shopping_count"] = open_shopping_count
 
 
+def label_queue_count() -> int:
+    """Etiketten in der Druckwarteschlange (Zähler am Menüpunkt „Etiketten“, v0.38.20)."""
+    from . import db as dbmod
+    from .services import labelqueue
+
+    with dbmod.SessionLocal() as db:
+        return labelqueue.count(db)
+
+
+def label_pref(me) -> dict:
+    """Gemerktes Häkchen „Etikett drucken“ des Benutzers: {"on": bool, "mode": "print"|"queue"}."""
+    from . import db as dbmod
+    from .services import labelqueue
+
+    with dbmod.SessionLocal() as db:
+        return labelqueue.pref(db, me.user_id if me else None)
+
+
+env.globals.update(label_queue_count=label_queue_count, label_pref=label_pref)
+
+
 class _BuyMap:
     """Bestellstatus aller Artikel – wird pro Seitenaufruf höchstens einmal geladen."""
 
@@ -169,6 +190,12 @@ env.globals["image_origin"] = image_origin
 
 def flash(request: Request, msg: str, kind: str = "ok") -> None:
     request.session.setdefault("flash", []).append([kind, msg])
+
+
+def flash_label(request: Request, res: dict | None) -> None:
+    """Meldung von labelqueue.after_save (nichts, wenn kein Etikett gewünscht war)."""
+    if res:
+        flash(request, "🖨 " + res["message"], "ok" if res["ok"] else "warn")
 
 
 def render(request: Request, name: str, ctx: dict | None = None, status: int = 200) -> HTMLResponse:

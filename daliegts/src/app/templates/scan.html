@@ -2,7 +2,7 @@
 {% block title %}Scannen{% endblock %}
 {% block head %}<script src="/static/js/scan.js?v={{ APP_VERSION }}" defer></script>{% endblock %}
 {% block content %}
-<div x-data='scanApp({{ {'mode': modus, 'unknown': unbekannt, 'furniture': moebel, 'canStock': me.can('stock', 2), 'canInv': me.can('inventory', 2), 'canCreate': me.can('items', 3), 'canAlias': me.can('locations', 2), 'canLed': me.can('wled_show'), 'canShop': me.can('purchasing', 3), 'camAutostart': cam_autostart}|tojson }})'>
+<div x-data='scanApp({{ {'mode': modus, 'unknown': unbekannt, 'furniture': moebel, 'canStock': me.can('stock', 2), 'canInv': me.can('inventory', 2), 'canCreate': me.can('items', 3), 'canAlias': me.can('locations', 2), 'canLed': me.can('wled_show'), 'canLabel': me.can('labels'), 'canShop': me.can('purchasing', 3), 'camAutostart': cam_autostart}|tojson }})'>
 
   <div class="modes">
     <template x-for="m in modes" :key="m.id">
@@ -11,6 +11,9 @@
       </button>
     </template>
   </div>
+
+  {% from "partials/labelopt.html" import labelopt with context %}
+  <div x-show="['einlagern', 'umlagern', 'neu', 'inventur'].includes(mode)" x-cloak style="margin-top:8px" :class="{'lo-inv': mode === 'inventur'}">{{ labelopt() }}</div>
 
   <div class="card" style="margin-top:10px">
     <div class="row spread"><b x-text="prompt()"></b>
@@ -78,11 +81,16 @@
                 <template x-if="mode==='entnehmen' && caps.canStock"><button class="btn sm" @click="pickLot(l)">Entnehmen</button></template>
                 <template x-if="mode==='inventur' && caps.canInv"><div class="row">
                   <button class="btn sm primary" @click="confirmLot(l)">✔</button>
-                  <input type="number" step="any" min="0" :value="l.quantity" style="width:70px" @change="countLot(l, $event.target.value)"></div></template>
+                  <input type="number" step="any" min="0" :value="l.quantity" style="width:70px" @change="countLot(l, $event.target.value)">
+                  <button type="button" class="btn sm" x-show="caps.canLabel" @click="lwLabel.print('lot', [l.id])" title="Etikett drucken" :aria-label="'Etikett drucken: ' + l.item">🖨</button></div></template>
               </div>
             </div>
           </template>
           <p class="muted small" x-show="!loc.lots.length">Leer.</p>
+          <div class="row" x-show="mode==='inventur' && caps.canLabel" style="margin-top:8px">
+            <button type="button" class="btn sm" x-show="loc.lots.length" @click="lwLabel.print('lot', loc.lots.map(l => l.id))" x-text="'🖨 Alle Etiketten dieses Fachs drucken (' + loc.lots.length + ')'"></button>
+            <button type="button" class="btn sm" @click="lwLabel.print('location', [loc.id])">🖨 Fach-Etikett drucken</button>
+          </div>
         </div>
         <div class="row" x-show="mode==='umlagern' && caps.canStock && !item" style="margin-top:8px">
           <p class="small">Ganzen Lagerort „<span x-text="loc.name"></span>“ inkl. Inhalt verschieben? Dann jetzt den Ziel-Ort scannen.</p>

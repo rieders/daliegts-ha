@@ -13,7 +13,8 @@
 {% endblock %}
 {% block content %}
 <div class="noprint">
-  <div class="row spread"><h1 class="mb0">Etiketten drucken</h1><div class="row"><a class="btn" href="/etiketten/drucker">🖨 Drucker{% if not labelprint_pro %} <span class="badge pro">Pro</span>{% endif %}</a><a class="btn" href="/etiketten/vorlagen?art={{ art }}">✎ Vorlagen gestalten</a></div></div>
+  {% set lqc = label_queue_count() %}
+  <div class="row spread"><h1 class="mb0">Etiketten drucken</h1><div class="row"><a class="btn {{ 'primary' if lqc }}" href="/etiketten/warteschlange">🖨 Druckwarteschlange{% if lqc %} ({{ lqc }}){% endif %}</a><a class="btn" href="/etiketten/drucker">🖨 Drucker{% if not labelprint_pro %} <span class="badge pro">Pro</span>{% endif %}</a><a class="btn" href="/etiketten/vorlagen?art={{ art }}">✎ Vorlagen gestalten</a></div></div>
   <form method="get" action="/etiketten/code" class="row small" style="margin-top:8px;gap:6px">
     <span class="muted">Etikett kaputt oder unleserlich?</span>
     <input name="c" placeholder="Code abtippen, z. B. S-00077 oder L-00123" autocomplete="off" style="flex:1;min-width:200px;max-width:340px">
@@ -69,6 +70,9 @@
   </form>
   {% endif %}
 
+  {% if labels %}
+  <form method="post" action="/etiketten/einreihen" class="row" style="margin-bottom:10px"><input type="hidden" name="query" value="{{ query }}">
+    <button class="btn sm">＋ {{ labels|length }} Etikett{{ 'en' if labels|length != 1 }} in die Druckwarteschlange</button><span class="small muted">sammeln und später gemeinsam drucken</span></form>{% endif %}
   {% if loc_ids %}
   <form method="post" action="/etiketten/gedruckt" class="row" style="margin-bottom:10px">
     <input type="hidden" name="ids" value="{{ loc_ids|join(',') }}"><button class="btn sm">Als gedruckt markieren</button>

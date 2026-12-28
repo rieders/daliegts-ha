@@ -287,8 +287,8 @@ function scanApp(cfg) {
         const l = this.loc.lots.find((x) => x.item_id === item.id);
         if (l) { this.confirmLot(l); return; }
         if (confirm(`„${item.name}“ ist hier nicht erwartet. Mit Menge 1 hier einlagern?`)) {
-          api("/api/v1/stock/add", { item_id: item.id, location: this.loc.id, quantity: 1, note: "Inventur: gefunden" })
-            .then(() => { toast("Eingelagert"); this.refreshLoc(); });
+          api("/api/v1/stock/add", { item_id: item.id, location: this.loc.id, quantity: 1, note: "Inventur: gefunden", label: lwLabel.mode() })
+            .then((r) => { lwLabel.toast("Eingelagert", r.label); this.refreshLoc(); });
         }
         return;
       }
@@ -311,16 +311,16 @@ function scanApp(cfg) {
     async commit() {
       try {
         if (this.mode === "einlagern") {
-          await api("/api/v1/stock/add", { item_id: this.item.id, location: this.loc.id, quantity: +this.qty });
-          toast(`✔ ${this.fmt(this.qty)} × ${this.item.name} → ${this.loc.name}`);
+          const r = await api("/api/v1/stock/add", { item_id: this.item.id, location: this.loc.id, quantity: +this.qty, label: lwLabel.mode() });
+          lwLabel.toast(`✔ ${this.fmt(this.qty)} × ${this.item.name} → ${this.loc.name}`, r.label);
           this.item = null; this.qty = 1;  // Ort bleibt für weitere Artikel
         } else if (this.mode === "entnehmen") {
           const r = await api("/api/v1/stock/remove", { lot_id: this.lot.id, quantity: +this.qty });
           toast(`✔ entnommen – Rest ${this.fmt(r.lot.quantity)} ${r.lot.unit}`);
           this.reset();
         } else if (this.mode === "umlagern") {
-          await api("/api/v1/stock/move", { lot_id: this.lot.id, location: this.target.id, quantity: this.qty === "" ? null : +this.qty });
-          toast("✔ umgelagert nach " + this.target.name);
+          const r = await api("/api/v1/stock/move", { lot_id: this.lot.id, location: this.target.id, quantity: this.qty === "" ? null : +this.qty, label: lwLabel.mode() });
+          lwLabel.toast("✔ umgelagert nach " + this.target.name, r.label);
           this.reset();
         }
       } catch (e) { toast("Fehler: " + e.message, 4000); }
@@ -373,13 +373,13 @@ function scanApp(cfg) {
     async quickCreate() {
       const fd = new FormData();
       fd.append("name", this.qc.name); fd.append("catalog_key", this.qc.key); fd.append("location", this.qc.location);
-      fd.append("quantity", this.qc.qty || 0); fd.append("barcode", this.qc.barcode);
+      fd.append("quantity", this.qc.qty || 0); fd.append("barcode", this.qc.barcode); fd.append("label", lwLabel.mode());
       if (this.qc.category) fd.append("category_id", this.qc.category);
       const f = this.$refs.photo.files[0];
       if (f) fd.append("photo", f);
       try {
         const r = await api("/api/v1/items/quick", fd);
-        toast("✔ angelegt: " + r.item.name);
+        lwLabel.toast("✔ angelegt: " + r.item.name, r.label);
         this.qc = { name: "", key: "", catalog: [], category: this.qc.category, location: this.qc.location, locationPath: this.qc.locationPath, qty: 1, barcode: "" };
         this.$refs.photo.value = "";
         const pv = document.getElementById("qc-preview");

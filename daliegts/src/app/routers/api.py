@@ -4,6 +4,7 @@ Authentifizierung: Sitzung (Browser) oder Header "Authorization: Bearer <token>"
 """
 from __future__ import annotations
 
+import asyncio
 from datetime import date
 
 from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Request, UploadFile
@@ -14,7 +15,7 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..models import Item, Loan, Location, StockLot
 from ..security import check, require
-from ..services import audit
+from ..services import audit, labelqueue
 from ..services import stock as stocksvc
 from ..services.codes import CodeConflict, add_item_code, add_location_alias, add_lot_code, check_free, resolve
 from ..services.items import catalog_search, create_from_catalog, create_item, image_url, reindex
@@ -368,6 +369,7 @@ class AddBody(BaseModel):
     note: str = ""
     serial: str = ""
     batch: str = ""
+    label: str = ""  # v0.38.20: print | queue = danach Etikett drucken bzw. in die Warteschlange
 
 
 @router.post("/stock/add")
@@ -380,7 +382,8 @@ def api_add(body: AddBody, db: Session = Depends(get_db), ctx=Depends(require("s
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
     db.commit()
-    return {"ok": True, "lot": _lot_json(lot, TreeCache(db))}
+    label = labelqueue.after_save(db, ctx, [labelqueue.label_for(lot, item)], body.label)
+    return {"ok": True, "lot": _lot_json(lot, TreeCache(db)), "label": label}
 
 
 class LotQtyBody(BaseModel):
@@ -443,6 +446,7 @@ class MoveBody(BaseModel):
     from_location_id: int | None = None
     location: str | int
     quantity: float | None = None
+    label: str = ""
 
 
 @router.post("/stock/move")
@@ -452,7 +456,8 @@ def api_move(body: MoveBody, db: Session = Depends(get_db), ctx=Depends(require(
         if body.lot_id:
             lot = stocksvc.move_stock(db, _lot_or_404(db, body.lot_id), target, body.quantity, ctx.user_id)
             db.commit()
-            return {"ok": True, "lot": _lot_json(lot, TreeCache(db))}
+            label = labelqueue.after_save(db, ctx, [labelqueue.label_for(lot, lot.item)], body.label)
+            return {"ok": True, "lot": _lot_json(lot, TreeCache(db)), "label": label}
         if body.from_location_id:
             check(ctx, "locations", 2)
             src = db.get(Location, body.from_location_id)
@@ -631,7 +636,7 @@ def api_alias_remove(body: AliasRemoveBody, db: Session = Depends(get_db), ctx=D
 
 @router.post("/items/quick")
 async def api_quick_item(name: str = Form(""), catalog_key: str = Form(""), category_id: int | None = Form(None), location: str = Form(""),
-                         quantity: float = Form(0), barcode: str = Form(""), photo: UploadFile | None = File(None),
+                         quantity: float = Form(0), barcode: str = Form(""), photo: UploadFile | None = File(None), label: str = Form(""),
                          db: Session = Depends(get_db), ctx=Depends(require("items", 3))):
     if catalog_key:
         try:
@@ -657,12 +662,14 @@ async def api_quick_item(name: str = Form(""), catalog_key: str = Form(""), cate
         loc = resolve_location(db, location)
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
+    lot = None
     if loc or quantity:
-        stocksvc.add_stock(db, item, loc, quantity, ctx.user_id, "Schnell-Anlage")
+        lot = stocksvc.add_stock(db, item, loc, quantity, ctx.user_id, "Schnell-Anlage")
     reindex(db, item)
     audit.log(db, ctx.user_id, "create", "item", item.id, f"Schnell-Anlage {item.name}")
     db.commit()
-    return {"ok": True, "item": _item_json(item, TreeCache(db))}
+    res = await asyncio.to_thread(labelqueue.after_save, db, ctx, [labelqueue.label_for(lot, item)], label)
+    return {"ok": True, "item": _item_json(item, TreeCache(db)), "label": res}
 
 
 def _shopping_open(db: Session) -> int:

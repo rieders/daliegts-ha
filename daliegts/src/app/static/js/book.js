@@ -188,12 +188,12 @@ function bookApp(cfg) {
       const whole = !(p > 0) || (l.stock_mode === "exact" && p >= l.quantity);
       const moved = whole ? (l.quantity || 0) : p;
       try {
-        const r = await api("/api/v1/stock/move", { lot_id: l.id, location: target.id, quantity: whole ? null : p });
+        const r = await api("/api/v1/stock/move", { lot_id: l.id, location: target.id, quantity: whole ? null : p, label: lwLabel.mode() });
         beep();
         const what = l.stock_mode === "exact" ? `${this.fmt(moved)} ${l.unit} ` : "";
         this.pushLog(`${l.location ? "🔀" : "📌"} ${what}${l.item}: ${this.short(l.location)} → ${this.short(target.path)}`,
           { kind: "move", lot_id: r.lot.id, quantity: moved, location_id: l.location_id });
-        toast(`✔ ${l.item} → ${target.name}`);
+        lwLabel.toast(`✔ ${l.item} → ${target.name}`, r.label);
       } catch (e) { toast("Fehler: " + e.message, 4000); }
       const keep = this.mode === "ein" ? this.target : null;
       this.reset(); this.target = keep;
@@ -204,10 +204,10 @@ function bookApp(cfg) {
       if (!(n >= 0)) return toast("Menge fehlt");
       const it = this.item, target = this.target;
       try {
-        const r = await api("/api/v1/stock/add", { item_id: it.id, location: target.id, quantity: n, note: "Zugeordnet (Scan)" });
+        const r = await api("/api/v1/stock/add", { item_id: it.id, location: target.id, quantity: n, note: "Zugeordnet (Scan)", label: lwLabel.mode() });
         beep();
         this.pushLog(`📌 ${this.fmt(n)} ${it.unit || ""} ${it.name} → ${this.short(target.path)} (neu zugeordnet)`, { kind: "add", lot_id: r.lot.id, quantity: n });
-        toast(`✔ ${it.name} → ${target.name}`);
+        lwLabel.toast(`✔ ${it.name} → ${target.name}`, r.label);
       } catch (e) { toast("Fehler: " + e.message, 4000); }
       const keep = this.mode === "ein" ? target : null;
       this.reset(); this.target = keep;

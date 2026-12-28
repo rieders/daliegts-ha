@@ -133,11 +133,11 @@ function unplacedPanel(cfg) {
       if (this.busy) return;
       this.busy = true;
       try {
-        const r = await api("/api/v1/ohne-lagerort/einlagern", { location_id: locId, moves });
+        const r = await api("/api/v1/ohne-lagerort/einlagern", { location_id: locId, moves, label: lwLabel.mode() });
         this.cancel();
         this.sel = {};
         await this.reload();
-        this.showSnack(r.message, r.undo);
+        this.showSnack(r.message + lwLabel.text(r.label), r.undo);
         if (this.canLed && r.location && r.location.lit) api("/api/v1/locate", { purpose: "suche", location_id: locId }).catch(() => {});
         window.dispatchEvent(new CustomEvent("lw:stock-changed", { detail: { location_id: locId } }));
       } catch (e) { toast(e.message || "Fehler beim Einlagern"); } finally { this.busy = false; }

@@ -180,16 +180,16 @@ const lwLocScan = {
     let res, undo;
     try {
       if (d.scanBook === "add") {
-        res = await api("/api/v1/stock/add", { item_id: Number(d.item), location: loc.id, quantity: qty || 1 });
+        res = await api("/api/v1/stock/add", { item_id: Number(d.item), location: loc.id, quantity: qty || 1, label: lwLabel.mode() });
         undo = { kind: "add", lot_id: res.lot.id, quantity: qty || 1 };
       } else {
         const moved = qty || Number(d.lotQty || 0);
-        res = await api("/api/v1/stock/move", { lot_id: Number(d.lot), location: loc.id, quantity: qty });
+        res = await api("/api/v1/stock/move", { lot_id: Number(d.lot), location: loc.id, quantity: qty, label: lwLabel.mode() });
         undo = { kind: "move", lot_id: res.lot.id, quantity: moved, location_id: d.lotLoc ? Number(d.lotLoc) : null };
       }
     } catch (e) { toast("Nicht eingelagert: " + e.message, 5000); return; }
     const amount = undo.quantity ? String(+undo.quantity.toFixed(3)).replace(".", ",") + " " : "";
-    try { sessionStorage.setItem(LW_SCAN_UNDO, JSON.stringify({ undo, text: `${amount}eingelagert in ${loc.path}`, t: Date.now() })); } catch (_) { /* egal */ }
+    try { sessionStorage.setItem(LW_SCAN_UNDO, JSON.stringify({ undo, text: `${amount}eingelagert in ${loc.path}${lwLabel.text(res.label)}`, t: Date.now() })); } catch (_) { /* egal */ }
     location.reload();
   },
 };

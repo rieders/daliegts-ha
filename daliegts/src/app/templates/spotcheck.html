@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/labelopt.html" import labelopt, printbtn with context %}
 {% block title %}Stichproben-Inventur{% endblock %}
 {% block content %}
 <div class="row spread">
@@ -31,9 +32,10 @@
 <div class="row spread" style="margin:16px 0 8px">
   <h2 class="mt0 mb0">{{ done }} von {{ sample|length }} Fächern geprüft</h2>
   {% if done == sample|length %}<span class="badge ok">✔ Stichprobe erledigt</span>{% endif %}
+  {{ labelopt(mode_only=true) }}
 </div>
 {% for s in sample %}{% set loc = s.loc %}
-<div class="card spot {{ 'done' if s.done }}" id="fach-{{ loc.id }}">
+<div class="card spot {{ 'done' if s.done }}" id="fach-{{ loc.id }}" data-label-scope>
   <div class="row spread">
     <div>
       <b style="font-size:1.1rem">{{ s.path.split(' / ')[-2:]|join(' › ') }}</b> <span class="badge code">{{ loc.code }}</span>
@@ -49,15 +51,16 @@
     <input type="hidden" name="back" value="{{ back }}">
     {% if s.lots %}
     <div class="table-wrap"><table>
-      <tr><th>Artikel</th><th class="num">Erwartet</th><th>Gezählt</th></tr>
+      <tr><th>Artikel</th><th class="num">Erwartet</th><th>Gezählt</th>{% if me.can('labels') %}<th></th>{% endif %}</tr>
       {% for lot in s.lots %}{% set it = lot.item %}
-      <tr>
+      <tr data-label-scope>
         <td><a href="/artikel/{{ it.id }}">{{ it.name }}</a>{% if lot.location_id != loc.id %} <span class="small muted">({{ lot.location.name }})</span>{% endif %}
           {% if lot.needs_review %} <span class="badge">prüfen</span>{% endif %}<div class="small muted">{{ (it.description or '')[:70] }}</div></td>
         <td class="num">{% if it.stock_mode == 'exact' %}{{ lot.quantity|qty(it.unit) }}{% elif it.stock_mode == 'coarse' %}<span class="amp {{ lot.coarse or 'empty' }}"></span> {{ COARSE_LEVELS.get(lot.coarse or '', '–') }}{% else %}vorhanden{% endif %}</td>
         <td>{% if it.stock_mode == 'exact' %}<input type="number" name="lot_{{ lot.id }}" step="any" min="0" value="{{ lot.quantity|qty }}" style="width:100px" {{ 'disabled' if not me.can('inventory', 2) }}>
           {% elif it.stock_mode == 'coarse' %}<select name="lot_{{ lot.id }}" style="width:auto">{% for k, v in COARSE_LEVELS.items() %}<option value="{{ k }}" {{ 'selected' if lot.coarse == k }}>{{ v }}</option>{% endfor %}</select>
           {% else %}<span class="small muted">nur Sichtprüfung</span>{% endif %}</td>
+        {% if me.can('labels') %}<td>{{ printbtn('lot', [lot.id], title='Etikett drucken: ' ~ it.name) }}</td>{% endif %}
       </tr>
       {% endfor %}
     </table></div>
@@ -65,6 +68,10 @@
     {% if me.can('inventory', 2) %}<button class="btn {{ '' if s.done else 'primary' }}" style="margin-top:8px">{{ '↻ nochmal buchen' if s.done else '✔ Fach geprüft' }}</button>
     <span class="small muted">Geänderte Mengen werden als Inventur gebucht, alles andere gilt als bestätigt.</span>{% endif %}
   </form>
+  {% if me.can('labels') %}<div class="row" style="margin-top:8px">
+    {{ printbtn('lot', s.lots|map(attribute='id')|list, '🖨 Alle Etiketten dieses Fachs drucken (%d)'|format(s.lots|length), title='Für jeden Bestand ein Etikett') }}
+    {{ printbtn('location', [loc.id], '🖨 Fach-Etikett drucken', title='Etikett von ' ~ loc.name) }}
+  </div>{% endif %}
 </div>
 {% endfor %}
 {% endif %}
