@@ -18,6 +18,7 @@
   <textarea name="web" rows="8" class="mono">{{ web }}</textarea>
   {% if me.can('system', 2) %}<button class="btn primary" style="margin-top:8px">Speichern</button>{% else %}<p class="note">Zum Ändern bitte Admin-Modus einschalten.</p>{% endif %}
 </form>
+{% include "partials/device_prefs.html" %}
 <div class="card small">
   <h2 class="mt0">Server</h2>
   <dl class="kv"><dt>BASE_URL (für QR-Codes)</dt><dd class="mono">{{ base_url }}</dd><dt>Datenordner</dt><dd class="mono">{{ data_dir }}</dd></dl>

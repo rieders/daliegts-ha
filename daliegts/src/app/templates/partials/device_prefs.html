@@ -1,0 +1,11 @@
+{# Einstellungen je Gerät (v0.38.24) – Verwaltung › Einstellungen und Konto; app.js speichert sie im Browser #}
+<div class="card">
+  <h2 class="mt0">Dieses Gerät</h2>
+  <p class="small muted" style="margin-top:0">Gilt nur für diesen Browser bzw. diese App und wird sofort gemerkt.</p>
+  <div class="row" style="margin:6px 0"><label class="inline" for="scan-button">Grüner Scan-Knopf</label>
+    <select id="scan-button" data-device-pref="lw-scan-button" data-default="auto" autocomplete="off" style="width:auto"><option value="auto">automatisch</option><option value="camera">Kamera</option><option value="hand">Handscanner</option></select></div>
+  <p class="small muted" style="margin:0 0 8px">„automatisch“: Handy und Tablet öffnen den Scanner. Am PC startet auf der Scanner-Seite keine Kamera, das Eingabefeld ist sofort bereit für den Handscanner.</p>
+  <div class="row" style="margin:6px 0"><label class="inline" for="hand-global">Handscanner auf jeder Seite erkennen</label>
+    <select id="hand-global" data-device-pref="lw-hand-global" data-default="1" autocomplete="off" style="width:auto"><option value="1">an</option><option value="0">aus</option></select></div>
+  <p class="small muted" style="margin:0">Steht der Cursor in keinem Eingabefeld, öffnet ein gescannter Code direkt den Ort, Artikel oder Bestand. Erkannt wird das an der schnellen Eingabe mit Enter am Ende.</p>
+</div>

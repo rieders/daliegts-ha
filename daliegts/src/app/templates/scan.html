@@ -31,6 +31,7 @@
       <input x-ref="manualInput" x-model="manualCode" class="grow" placeholder="Code eingeben/scannen oder Name suchen" autocomplete="off" style="flex:1">
       <button class="btn">OK</button>
     </form>
+    <p class="small" x-show="hand" x-cloak style="margin:6px 0 0;color:var(--accent)">⌨ Bereit für Handscanner <span class="muted">– einfach scannen, das Feld bleibt für den nächsten Code bereit</span></p>
     <div x-show="searchResults.length" class="itemlist" style="margin-top:8px">
       <template x-for="it in searchResults" :key="it.id">
         <button type="button" class="itemrow" @click="useItem(it)" style="text-align:left">

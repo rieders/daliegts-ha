@@ -119,7 +119,7 @@
     </details>
     {% endif %}
     {% if has_wled() %}<button class="btn ghost icon-btn" title="Alle LEDs aus" hx-post="/wled/aus" hx-swap="none" onclick="toast('LEDs aus')">{{ icon('bulboff') }}</button>{% endif %}
-    <a class="btn primary" href="/scan" title="Scannen">{{ icon('scan') }}<span class="hide-sm">Scannen</span></a>
+    <a class="btn primary" href="/scan" data-scan-go title="Scannen">{{ icon('scan') }}<span class="hide-sm">Scannen</span></a>
     {% else %}
     <a class="brand" href="/">{% include "partials/logo.svg" %}<span>{{ APP_NAME }}</span></a>
     {% endif %}
@@ -139,7 +139,7 @@
 <nav class="tabbar" aria-label="Schnellzugriff">
   <a href="/" class="{{ 'active' if path == '/' }}">{{ icon('home') }}<span>Start</span></a>
   <a href="/suche" class="{{ 'active' if path.startswith('/suche') or path.startswith('/artikel') }}">{{ icon('search') }}<span>Suchen</span></a>
-  <a href="/scan" class="scan {{ 'active' if path.startswith('/scan') }}">{{ icon('scan') }}<span>Scannen</span></a>
+  <a href="/scan" data-scan-go class="scan {{ 'active' if path.startswith('/scan') }}">{{ icon('scan') }}<span>Scannen</span></a>
   {% if me.can('stock', 2) %}<a href="/buchen" class="{{ 'active' if path.startswith('/buchen') }}">{{ icon('swap') }}<span>Buchen</span></a>
   {% else %}<a href="/lager" class="{{ 'active' if path.startswith('/lager') }}">{{ icon('grid') }}<span>Lager</span></a>{% endif %}
   <button type="button" onclick="lwNav(true)">{{ icon('menu') }}<span>Menü</span>{% if me.can('labels') %}{% set lqc = label_queue_count() %}<i class="tab-badge" style="font-style:normal" data-lq-count {{ 'hidden' if not lqc }}>🖨 {{ lqc }}</i>{% endif %}</button>

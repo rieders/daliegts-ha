@@ -103,6 +103,15 @@ def _regex_mappings(db: Session) -> list[dict]:
     return list(s.value) if s and isinstance(s.value, list) else []
 
 
+TEST_PRINT_RE = re.compile(r"da\s?liegt.{0,4}s.{0,3}testdruck", re.I)  # Handscanner verändern den Apostroph
+TEST_PRINT_HINT = ("Das ist der Code vom Testdruck (Messmuster) des Etikettendruckers. Er gehört zu keinem Artikel oder Lagerort und zeigt nur, "
+                   "dass der Druck lesbar ist.")
+
+
+def is_test_print(raw: str) -> bool:
+    return bool(TEST_PRINT_RE.search(raw or ""))
+
+
 def resolve(db: Session, raw: str) -> Resolved:
     key = normalize(raw)
     if not key:

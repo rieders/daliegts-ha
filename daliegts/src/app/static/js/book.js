@@ -74,6 +74,7 @@ function bookApp(cfg) {
       const r = await scanResolve(code);
       this.busy = false;
       if (!r) return toast("Code nicht lesbar: " + code);
+      if (r.hint) { toast(r.hint, 8000); return this.focusScan(); }  // v0.38.24: Testdruck-Code
       if (r.kind === "location") return this.onLocation(r.location);
       if (r.kind === "item") return this.onItem(r.item, null);
       if (r.kind === "lot") return this.onItem(r.item, r.lot);

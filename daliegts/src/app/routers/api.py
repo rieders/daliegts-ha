@@ -18,7 +18,7 @@ from ..models import Item, Loan, Location, StockLot
 from ..security import check, require
 from ..services import audit, labelqueue
 from ..services import stock as stocksvc
-from ..services.codes import CodeConflict, add_item_code, add_location_alias, add_lot_code, check_free, resolve
+from ..services.codes import TEST_PRINT_HINT, CodeConflict, add_item_code, add_location_alias, add_lot_code, check_free, is_test_print, resolve
 from ..services.items import catalog_search, create_from_catalog, create_item, image_url, reindex
 from ..services.locations import TreeCache
 from ..services.search import SearchQuery, search
@@ -89,6 +89,8 @@ def api_resolve(code: str, db: Session = Depends(get_db), ctx=Depends(require("i
         return {"kind": "order", "order": {"id": r.id, "code": r.code, "url": f"/projekte/{r.id}"}}
     if r.kind == "order":
         return {"kind": "order", "order": {"id": r.id, "code": r.code, "url": f"/auftraege/{r.id}"}}
+    if r.kind == "unknown" and is_test_print(code):
+        return {"kind": "unknown", "code": code, "hint": TEST_PRINT_HINT}
     if r.kind == "label":
         from ..services.labelparse import parse_label
 
@@ -104,6 +106,8 @@ def api_location_code(code: str, db: Session = Depends(get_db), ctx=Depends(requ
     ({"stocklocation": n}) oder Alias-Code. Nur Lagerorte; alles andere -> 404 mit Meldung (das Feld bleibt)."""
     r = resolve(db, code)
     loc = db.get(Location, r.id) if r.kind == "location" and r.id else None
+    if loc is None and is_test_print(code):
+        raise HTTPException(404, TEST_PRINT_HINT)
     if loc is None:
         what = {"item": "ein Artikel-Code", "lot": "ein Bestands-Code", "project": "ein Projekt-Code", "order": "ein Auftrags-Code"}.get(r.kind)
         raise HTTPException(404, f"„{code[:60]}“ ist {what}, kein Lagerort." if what else f"Unbekannter Code „{code[:60]}“ – kein Lagerort gefunden.")
@@ -572,6 +576,8 @@ def api_alias(body: AliasBody, db: Session = Depends(get_db), ctx=Depends(requir
 
     kind, tid = ("lot", body.lot_id) if body.lot_id else ("location", body.location_id) if body.location_id else ("item", body.item_id)
     moved_from, note = None, ""
+    if is_test_print(body.code):  # sonst wäre der Testdruck danach ein gültiges Etikett
+        raise HTTPException(400, TEST_PRINT_HINT)
     if tid:
         try:
             check_free(db, body.code, kind, tid)

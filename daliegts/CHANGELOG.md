@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.38.24 – 2026-12-28
+
+### Grüner Scan-Knopf passt sich dem Gerät an
+- **Behoben: In der Home-Assistant-App öffnete der grüne Knopf (oben und „Scannen“ unten) keinen Scanner.** Er war nur ein Link auf die Scan-Seite und verließ sich auf den Autostart, den es dort seit v0.38.23 nicht mehr gibt. Jetzt lädt erst die Seite fertig, dann öffnet sich der Scanner der App. Ist die Scan-Seite schon offen, öffnet er sich sofort.
+- **Handy-Browser:** wie bisher die Kamera in der Seite.
+- **PC:** Auf der Scan-Seite startet keine Kamera mehr. Das Eingabefeld ist sofort bereit („⌨ Bereit für Handscanner“) und bleibt es nach jedem Scan. „📷 Kamera“ gibt es weiterhin als Knopf.
+- **Neu unter Verwaltung › Einstellungen und unter „Konto“: „Dieses Gerät“** (gilt nur für den jeweiligen Browser):
+  - „Grüner Scan-Knopf“: automatisch, Kamera oder Handscanner.
+  - „Handscanner auf jeder Seite erkennen“: an oder aus. Die Erkennung selbst gibt es schon länger, bisher war sie nicht abschaltbar.
+- **Handscanner auf der Scan-Seite:** Codes werden auch mit falscher Tastaturbelegung am Scanner erkannt (ß statt -, y/z vertauscht).
+- **Testdruck-Code:** Wer den Code des Messmusters scannt, bekommt eine Erklärung. Er lässt sich auch nicht mehr versehentlich einem Fach oder Artikel zuordnen.
+
 ## v0.38.23 – 2026-12-28
 
 ### Scanner der Home-Assistant-App (hilft, wenn die App beim Öffnen der Kamera abstürzt)

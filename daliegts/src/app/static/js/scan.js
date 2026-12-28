@@ -244,6 +244,15 @@ function cameraMixin() {
   };
 }
 
+// v0.38.24: ?kamera=1|0 vom grünen Knopf einmal auslesen und aus der Adresse nehmen (Neuladen/„letzte Seite“ öffnet sonst wieder)
+const LW_SCAN_GO = (() => {
+  try {
+    const q = new URLSearchParams(location.search), v = q.get("kamera") || "";
+    if (v) { q.delete("kamera"); history.replaceState(history.state, "", location.pathname + (q.toString() ? "?" + q : "") + location.hash); }
+    return v;
+  } catch (_) { return ""; }
+})();
+
 function scanApp(cfg) {
   return {
     caps: cfg, mode: cfg.mode || "info",
@@ -257,7 +266,7 @@ function scanApp(cfg) {
       { id: "zuordnen", label: "Etiketten", icon: "🏷", show: cfg.canAlias },
     ],
     ...cameraMixin(),
-    manualCode: "", searchResults: [],
+    manualCode: "", searchResults: [], hand: false,  // hand: bereit für den Handscanner, keine Kamera (v0.38.24)
     item: null, loc: null, lot: null, target: null, moveWhole: null, unknownCode: null, unknownLabel: null, qty: 1, checked: {},
     qc: { name: "", key: "", catalog: [], category: "", location: "", locationPath: "", qty: 1, barcode: "" },
     assign: { furniture: null, options: [], cells: [], idx: 0, rule: "rows", rules: {}, suggested: "", saved: false, started: false,
@@ -269,9 +278,18 @@ function scanApp(cfg) {
       // Hardware-Scanner (Tastatur-Emulation) landen im Eingabefeld
       this.$nextTick(() => this.$refs.manualInput && this.$refs.manualInput.focus());
       this.camWatch();
-      this.camAutostart(cfg.camAutostart);  // v0.37.2
+      this.hand = LW_SCAN_GO === "0" || (LW_SCAN_GO !== "1" && lwScanDevice() === "hand");
+      if (LW_SCAN_GO === "1") lwWhenReady(() => { if (!this.camOn && !this.camStarting && !this.camNative) this.startCamera(); });
+      else if (!this.hand) this.camAutostart(cfg.camAutostart);  // v0.37.2
+      window.addEventListener("lw:scan-go", (e) => { e.preventDefault(); this.scanGo(); });
       // Handscanner, während der Cursor nicht im Eingabefeld steht
       window.addEventListener("lw:scan", (e) => { e.preventDefault(); beep(); this.handle(e.detail.code, true); });
+    },
+    focusField() { this.$nextTick(() => { const el = this.$refs.manualInput; if (el) el.focus(); }); },
+    scanGo() {  // grüner Knopf, während die Scan-Seite schon offen ist
+      this.hand = lwScanDevice() === "hand";
+      if (this.hand) { if (this.camOn) this.stopCamera(); window.scrollTo(0, 0); this.focusField(); }
+      else if (!this.camOn && !this.camStarting) this.startCamera();
     },
     // v0.38.23: Scanner der HA-App – Text und ob nach einem Treffer gleich weitergescannt wird
     camHint() {
@@ -290,7 +308,7 @@ function scanApp(cfg) {
       return false;
     },
     fmt(v) { return v === null || v === undefined ? "–" : String(+(+v).toFixed(3)).replace(".", ","); },
-    setMode(m) { this.mode = m; this.reset(); if (m === "zuordnen" && !this.assign.furniture) this.furnitureSearch(""); },
+    setMode(m) { this.mode = m; this.reset(); if (this.hand && m !== "neu") this.focusField(); if (m === "zuordnen" && !this.assign.furniture) this.furnitureSearch(""); },
     reset() { this.item = this.loc = this.lot = this.target = this.moveWhole = this.unknownCode = this.unknownLabel = null; this.qty = 1; this.searchResults = []; this.checked = {}; },
 
     prompt() {
@@ -312,10 +330,11 @@ function scanApp(cfg) {
     },
     commitLabel() { return { einlagern: "Einlagern", entnehmen: "Entnehmen", umlagern: "Umlagern" }[this.mode] || "OK"; },
 
-    manual() {
+    async manual() {
       const v = this.manualCode.trim();
       this.manualCode = "";
-      if (v) this.handle(v, true);
+      if (this.hand) this.focusField();  // „OK“ angeklickt: Feld bleibt bereit
+      if (v) await this.handle(v, true);
     },
 
     // ------------------------------------------------ Verarbeitung
@@ -323,6 +342,7 @@ function scanApp(cfg) {
       if (this.mode === "zuordnen") return this.assignCode(code);
       if (this.mode === "neu") {
         const r = await api("/api/v1/resolve?code=" + encodeURIComponent(code), undefined, "GET").catch(() => null);
+        if (r && r.hint) { toast(r.hint, 8000); return; }
         if (r && r.kind === "location") { this.qc.location = r.location.code; this.qc.locationPath = r.location.path; }
         else if (typed && !this.qc.name) { this.qc.name = code; this.catalogSearch(); }
         else this.qc.barcode = code;
@@ -330,9 +350,11 @@ function scanApp(cfg) {
       }
       this.busy = true;
       let r;
-      try { r = await api("/api/v1/resolve?code=" + encodeURIComponent(code), undefined, "GET"); }
+      // getippt/Handscanner: auch mit falscher Tastaturbelegung (ß statt -, y/z)
+      try { r = (typed && await scanResolve(code)) || await api("/api/v1/resolve?code=" + encodeURIComponent(code), undefined, "GET"); }
       catch (e) { toast(e.message); this.busy = false; return; }
       this.busy = false;
+      if (r.hint) { this.unknownCode = null; toast(r.hint, 8000); return; }  // v0.38.24: Testdruck-Code
       if (r.kind === "unknown") {
         if (typed && !r.label) return this.search(code);
         this.unknownCode = code;

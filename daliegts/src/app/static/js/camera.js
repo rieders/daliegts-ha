@@ -265,6 +265,44 @@ function lwScanRoute() {
 }
 function lwInHaApp() { try { return /Home ?Assistant\//.test(navigator.userAgent || ""); } catch (_) { return false; } }
 
+// ------------------------------------------------------------------ Grüner Scan-Knopf (v0.38.24)
+// Je Gerät: "camera" (Scanner der HA-App oder Kamera in der Seite) oder "hand" (Feld bereit für den Handscanner, keine Kamera).
+// automatisch: HA-App und Geräte mit Touch-Bedienung -> camera, sonst (Maus/Tastatur) -> hand. Gemerkt je Gerät.
+const LW_SCAN_BUTTON = "lw-scan-button";
+function lwScanPref() { try { return localStorage.getItem(LW_SCAN_BUTTON) || "auto"; } catch (_) { return "auto"; } }
+function lwScanDevice() {
+  const pref = lwScanPref();
+  if (pref === "camera" || pref === "hand") return pref;
+  if (lwScanRoute() !== "page" || lwInHaApp() || !window.matchMedia) return "camera";
+  return window.matchMedia("(pointer: coarse)").matches ? "camera" : "hand";
+}
+// Ziel des Knopfs. kamera=1: Scanner nach dem Laden öffnen, kamera=0: Handscanner; ohne: Autostart-Einstellung gilt (Handy-Browser)
+function lwScanTarget() {
+  if (lwScanDevice() === "hand") return "/scan?kamera=0";
+  return lwScanPref() === "camera" || lwScanRoute() === "native" ? "/scan?kamera=1" : "/scan";
+}
+if (typeof document !== "undefined" && document.addEventListener) {
+  document.addEventListener("click", (e) => {
+    const a = e.target && e.target.closest && e.target.closest("a[data-scan-go]");
+    if (!a || e.defaultPrevented || e.button || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    // schon auf der Scan-Seite: nicht neu laden, die Seite öffnet selbst
+    if (window.dispatchEvent(new CustomEvent("lw:scan-go", { cancelable: true }))) lwGo(lwScanTarget());
+  });
+}
+// fn erst ausführen, wenn die Seite fertig geladen und sichtbar ist; nicht mehr, wenn sie inzwischen verlassen wurde
+function lwWhenReady(fn) {
+  let gone = false;
+  window.addEventListener("pagehide", () => { gone = true; });
+  const go = () => setTimeout(() => {
+    if (gone) return;
+    if (document.visibilityState !== "hidden") { fn(); return; }
+    const vis = () => { if (document.visibilityState === "hidden") return; document.removeEventListener("visibilitychange", vis); go(); };
+    document.addEventListener("visibilitychange", vis);
+  }, 250);
+  if (document.readyState === "complete") go(); else window.addEventListener("load", go, { once: true });
+}
+
 // Foto über den Dateidialog (ohne capture): in der HA-App statt der Kamera in der Seite. -> Datei oder null
 function lwPickPhoto() {
   return new Promise((resolve) => {

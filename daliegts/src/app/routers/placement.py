@@ -9,7 +9,7 @@ from ..db import get_db
 from ..models import AuditLog, Location, StockLot
 from ..security import require
 from ..services import labelqueue, placement
-from ..services.codes import resolve
+from ..services.codes import TEST_PRINT_HINT, is_test_print, resolve
 
 router = APIRouter()
 
@@ -35,6 +35,8 @@ def target(location_id: int | None = None, code: str = "", db: Session = Depends
         loc = db.get(Location, location_id)
     elif code.strip():
         r = resolve(db, code.strip())
+        if r.kind != "location" and is_test_print(code):
+            raise HTTPException(404, TEST_PRINT_HINT)
         if r.kind != "location":
             raise HTTPException(404, f"„{code.strip()[:40]}“ ist kein Lagerort-Etikett.")
         loc = db.get(Location, r.id)

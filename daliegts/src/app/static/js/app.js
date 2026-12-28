@@ -105,12 +105,15 @@ document.addEventListener("click", (ev) => {
 // USB-/Funk-Scanner wie der EY-034 „tippen“ den Code sehr schnell und drücken Enter. Steht der Cursor in keinem
 // Eingabefeld, fängt Lagerwerk das ab und springt zum Fach, Artikel oder Bestand. Seiten können das Ereignis
 // „lw:scan“ selbst übernehmen (preventDefault), z. B. die Lageransicht oder der Scanner.
+// v0.38.24: abschaltbar je Gerät (Verwaltung › Einstellungen › Dieses Gerät).
 const SCAN_GAP_MS = 60;
+const LW_HAND_GLOBAL = "lw-hand-global";
+function lwHandGlobal() { try { return localStorage.getItem(LW_HAND_GLOBAL) !== "0"; } catch (_) { return true; } }
 let scanBuf = "", scanLast = 0;
 document.addEventListener("keydown", (e) => {
   const t = e.target;
   if (t && (/INPUT|TEXTAREA|SELECT/.test(t.tagName) || t.isContentEditable)) { scanBuf = ""; return; }
-  if (e.ctrlKey || e.altKey || e.metaKey) return;
+  if (e.ctrlKey || e.altKey || e.metaKey || !lwHandGlobal()) return;
   const now = performance.now(), burst = now - scanLast < SCAN_GAP_MS;
   if (!burst) scanBuf = "";
   scanLast = now;
@@ -150,6 +153,7 @@ async function scanResolve(code) {
 async function scanNavigate(code) {
   const r = await scanResolve(code);
   if (!r) { toast("Code nicht lesbar: " + code); return; }
+  if (r.hint) { toast(r.hint, 8000); return; }
   if (r.kind === "location") {
     const l = r.location;
     lwGo(l.wall ? `/orte/${l.wall}/wand?orte=${l.id}` : l.url);
@@ -159,6 +163,20 @@ async function scanNavigate(code) {
   else if (r.label && Object.keys(r.label).length) lwGo("/artikel/erkennen?code=" + encodeURIComponent(code));
   else toast("Unbekannter Code: " + code + " – im Scanner (📷) kannst du ihn zuordnen.");
 }
+
+// Einstellungen je Gerät (v0.38.24): <select data-device-pref="schlüssel" data-default="…"> – liegt nur in diesem Browser
+document.addEventListener("DOMContentLoaded", () => {
+  document.querySelectorAll("[data-device-pref]").forEach((el) => {
+    const key = el.dataset.devicePref;
+    try { el.value = localStorage.getItem(key) || el.dataset.default; } catch (_) { /* privat */ }
+    el.addEventListener("change", () => {
+      try {
+        if (el.value === el.dataset.default) localStorage.removeItem(key); else localStorage.setItem(key, el.value);
+        toast("Für dieses Gerät gemerkt.");
+      } catch (_) { toast("Der Browser kann das hier nicht speichern (privater Modus?)."); }
+    });
+  });
+});
 
 // Tastenkürzel: "/" fokussiert die Suche
 document.addEventListener("keydown", (e) => {
