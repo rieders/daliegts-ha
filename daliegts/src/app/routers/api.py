@@ -341,6 +341,7 @@ class CameraLogIn(BaseModel):
     height: int | None = None
     fps: int | None = None
     engine: str = ""
+    route: str = "page"
     reason: str = ""
     seconds: int | None = None
     fallback: bool = False

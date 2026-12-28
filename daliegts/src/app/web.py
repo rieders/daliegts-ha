@@ -85,16 +85,20 @@ def has_wled() -> bool:
 env.globals["has_wled"] = has_wled
 
 
-def cam_gentle() -> bool:
-    """„Kamera schonend“ (v0.38.22, Verwaltung › Einstellungen): 640×480, keine Kamera-Auswahl, kein Weiterlaufen."""
+SCANNER_MODES = {"auto": "automatisch", "native": "nativ (HA-App)", "page": "in der Seite"}
+
+
+def cam_config() -> dict:
+    """Verwaltung › Einstellungen: „Kamera schonend“ (v0.38.22) und Scanner-Weg (v0.38.23: auto | native | page)."""
     from . import db as dbmod
     from .security import get_setting
 
     with dbmod.SessionLocal() as db:
-        return bool(get_setting(db, "scan_camera_gentle", False))
+        mode = get_setting(db, "scan_scanner", "auto")
+        return {"gentle": bool(get_setting(db, "scan_camera_gentle", False)), "scanner": mode if mode in SCANNER_MODES else "auto"}
 
 
-env.globals["cam_gentle"] = cam_gentle
+env.globals["cam_config"] = cam_config
 
 
 def printers3d_nav() -> list:

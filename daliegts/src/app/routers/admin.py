@@ -18,7 +18,7 @@ from ..security import current, get_setting, hash_password, new_api_token, requi
 from ..services import audit, camera_log
 from ..services.backup import backup_database, export_v1, import_v1, rotate
 from ..services.permissions import AREAS
-from ..web import back, flash, redirect, render
+from ..web import SCANNER_MODES, back, cam_config, flash, redirect, render
 
 router = APIRouter()
 
@@ -136,12 +136,13 @@ def settings_page(request: Request, db: Session = Depends(get_db), ctx=Depends(r
         "web": json.dumps(get_setting(db, "web_search_urls", []), ensure_ascii=False, indent=1),
         "base_url": settings.base_url, "data_dir": settings.data_dir,
         "cam_autostart": get_setting(db, "scan_camera_autostart", True), "cam_soft": get_setting(db, "scan_camera_gentle", False),
+        "scanner": cam_config()["scanner"], "scanner_modes": SCANNER_MODES,
     })
 
 
 @router.post("/admin/einstellungen")
 def settings_save(request: Request, guest: bool = Form(False), pin: bool = Form(False), regex: str = Form("[]"), web: str = Form("[]"),
-                  cam_autostart: bool = Form(False), cam_soft: bool = Form(False), db: Session = Depends(get_db), ctx=Depends(require("system", 2))):
+                  cam_autostart: bool = Form(False), cam_soft: bool = Form(False), scanner: str = Form("auto"), db: Session = Depends(get_db), ctx=Depends(require("system", 2))):
     try:
         set_setting(db, "scan_regex_mappings", json.loads(regex or "[]"))
         set_setting(db, "web_search_urls", json.loads(web or "[]"))
@@ -152,6 +153,7 @@ def settings_save(request: Request, guest: bool = Form(False), pin: bool = Form(
     set_setting(db, "pin_login_enabled", pin)
     set_setting(db, "scan_camera_autostart", cam_autostart)  # v0.37.2
     set_setting(db, "scan_camera_gentle", cam_soft)  # v0.38.22
+    set_setting(db, "scan_scanner", scanner if scanner in SCANNER_MODES else "auto")  # v0.38.23
     audit.log(db, ctx.user_id, "update", "settings", None, "Einstellungen geändert")
     db.commit()
     flash(request, "Einstellungen gespeichert.")

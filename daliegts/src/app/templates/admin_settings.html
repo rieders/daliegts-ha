@@ -7,6 +7,9 @@
   <label class="inline"><input type="checkbox" name="pin" value="true" {{ 'checked' if pin }}> Schnellanmeldung per PIN auf freigegebenen Geräten</label><br>
   <label class="inline"><input type="checkbox" name="cam_autostart" value="true" {{ 'checked' if cam_autostart }}> Kamera auf Scan-Seiten automatisch starten <span class="small muted">(Scanner, Buchen, Platten scannen, ISBN-Serienscan; in Formularen bleibt sie auf Knopfdruck)</span></label><br>
   <label class="inline"><input type="checkbox" name="cam_soft" value="true" {{ 'checked' if cam_soft }}> Kamera schonend (für ältere/Xiaomi-Geräte) <span class="small muted">(gilt für alle Geräte: niedrige Auflösung, keine Kamera-Auswahl; nach App-Wechsel oder 📷 am Feld startet der Scanner erst wieder auf Tippen)</span></label>
+  <div class="row" style="margin:6px 0"><label class="inline" for="scanner">Scanner</label>
+    <select name="scanner" id="scanner" style="width:auto">{% for k, v in scanner_modes.items() %}<option value="{{ k }}" {{ 'selected' if scanner == k }}>{{ v }}</option>{% endfor %}</select></div>
+  <p class="small muted" style="margin:0 0 4px">„automatisch“ nutzt in der Home-Assistant-App deren eigenen Barcode-Scanner, sonst die Kamera in der Seite. Fotos kommen in der Home-Assistant-App dann aus dem Dateidialog.</p>
   {% if me.has_right('audit') %}<p class="small muted" style="margin:4px 0">Kamera-Starts, Fehler und vermutete Abstürze: <a href="/admin/audit?entity=camera">Kamera-Diagnose im Audit-Log</a></p>{% endif %}
   <label>Scan-Regeln (JSON) – erkennt Fremd-Etiketten per regulärem Ausdruck</label>
   <textarea name="regex" rows="5" class="mono">{{ regex }}</textarea>

@@ -101,6 +101,7 @@ function unplacedPanel(cfg) {
       document.body.classList.remove("lw-picking");
       if (this.camOn) this.stopCamera();
     },
+    camHint() { return { title: "Ziel-Etikett scannen", text: "Fach oder Lagerort" }; },  // Scanner der HA-App
     async handle(code) {  // gescannter Code (Kamera oder Handscanner)
       try {
         const t = await api("/api/v1/ohne-lagerort/ziel?code=" + encodeURIComponent(code), undefined, "GET");

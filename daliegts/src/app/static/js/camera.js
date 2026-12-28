@@ -176,7 +176,7 @@ const lwCam = {
         method: "POST", keepalive: true, credentials: "same-origin", lwQuiet: true,
         headers: { "Content-Type": "application/json", "X-Lagerwerk": "1" },
         body: JSON.stringify({ event, page: i.page || this._page(), kind: i.kind || "", width: i.width || null, height: i.height || null, fps: i.fps || null,
-                               engine: i.engine || "", reason: i.reason || "", seconds: i.seconds ?? null, fallback: !!i.fallback,
+                               engine: i.engine || "", route: i.route || "page", reason: i.reason || "", seconds: i.seconds ?? null, fallback: !!i.fallback,
                                gentle: lwCamGentle(), message: String(i.message || "").slice(0, 300) }),
       }).catch(() => {});
     } catch (_) { /* Diagnose darf nie stören */ }
@@ -185,6 +185,99 @@ const lwCam = {
 if (typeof window !== "undefined") {
   window.lwCam = lwCam;
   lwCam.crashCheck();  // gleich beim Laden: der Autostart der Scan-Seiten überschreibt sonst den Merker
+}
+
+// ------------------------------------------------------------------ Scanner der Home-Assistant-App (v0.38.23)
+// Auf manchen Handys stürzt die WebView ab, sobald eine Webseite die Kamera öffnet (getUserMedia). Die Companion-App hat einen
+// eigenen Barcode-Scanner, den das HA-Frontend über seinen „External Bus“ steuert (hass.auth.external):
+//   bar_code/scan { title, description, alternative_option_label } -> bar_code/scan_result { rawValue, format } | bar_code/aborted { reason }
+// Der Scanner liegt über der ganzen Seite und bleibt nach einem Treffer offen, bis bar_code/close kommt. DaLiegt’s läuft per
+// Ingress im iframe derselben Herkunft: Senden über fireMessage(), Antworten durch Mithören an receiveMessage() – das Frontend
+// verarbeitet und quittiert jede Nachricht weiterhin selbst.
+const lwNative = {
+  cur: null,  // { owner, onCode, onAbort, since, off }
+  bus() {
+    try {
+      for (let w = window, i = 0; i < 5 && w.parent && w.parent !== w; i++) {
+        w = w.parent;
+        const el = w.document.querySelector("home-assistant");
+        const x = el && el.hass && el.hass.auth && el.hass.auth.external;
+        if (x) return x.config && x.config.hasBarCodeScanner && typeof x.fireMessage === "function" && typeof x.receiveMessage === "function" ? x : null;
+      }
+    } catch (_) { /* fremde Herkunft */ }
+    return null;
+  },
+  // o: { owner, title, description, series, onCode(code, format), onAbort(grund) }
+  open(o) {
+    const x = this.bus();
+    if (!x) return false;
+    this.stop(undefined, "other");
+    const me = { owner: o.owner, onCode: o.onCode, onAbort: o.onAbort, since: Date.now(), x };
+    const own = Object.prototype.hasOwnProperty.call(x, "receiveMessage"), orig = x.receiveMessage;
+    const listen = (...args) => {
+      const msg = args[0];
+      if (this.cur === me && msg && msg.type === "command" && /^bar_code\//.test(msg.command || "")) setTimeout(() => this._message(me, msg), 0);
+      return orig.apply(x, args);
+    };
+    const hide = () => this.stop(undefined, "pagehide");  // Seite weg: nichts im Elternfenster zurücklassen
+    x.receiveMessage = listen;
+    window.addEventListener("pagehide", hide);
+    me.off = () => {
+      if (x.receiveMessage === listen) { if (own) x.receiveMessage = orig; else delete x.receiveMessage; }
+      if (window.removeEventListener) window.removeEventListener("pagehide", hide);
+    };
+    this.cur = me;
+    const payload = { title: o.title || "Etikett scannen", description: o.description || "Code in den Rahmen halten." };
+    if (o.series) payload.alternative_option_label = "Fertig";
+    try { x.fireMessage({ type: "bar_code/scan", payload }); } catch (_) { this.cur = null; me.off(); return false; }
+    lwCam._mark({ phase: "native", since: me.since });
+    lwCam.log("start", { route: "native" });
+    return true;
+  },
+  _message(me, msg) {
+    if (this.cur !== me) return;
+    const p = msg.payload || {};
+    if (msg.command === "bar_code/scan_result") { const code = String(p.rawValue || ""); if (code) me.onCode(code, p.format || ""); }
+    else if (msg.command === "bar_code/aborted") this._end(me, "canceled", true);
+  },
+  _end(me, why, tell) {
+    this.cur = null;
+    me.off();
+    lwCam._mark(null);
+    lwCam.log("stop", { route: "native", reason: why, seconds: Math.round((Date.now() - me.since) / 1000) });
+    if (tell && me.onAbort) try { me.onAbort(why); } catch (_) { /* egal */ }
+  },
+  // wie lwCam.stop(): mit owner nur, wenn der Scanner ihm gehört; ohne owner immer, mit Rückmeldung
+  stop(owner, why) {
+    const me = this.cur;
+    if (!me || (owner !== undefined && me.owner !== owner)) return false;
+    try { me.x.fireMessage({ type: "bar_code/close" }); } catch (_) { /* egal */ }
+    this._end(me, why || "user", owner === undefined);
+    return true;
+  },
+};
+// Welcher Weg? Einstellung „Scanner“: auto | native | page. -> "native" | "page" | "none" (nativ erzwungen, aber die HA-App bietet keinen)
+function lwScanRoute() {
+  const mode = window.LW_SCANNER || "auto";
+  if (mode === "page") return "page";
+  if (lwNative.bus()) return "native";
+  return mode === "native" && lwInHaApp() ? "none" : "page";
+}
+function lwInHaApp() { try { return /Home ?Assistant\//.test(navigator.userAgent || ""); } catch (_) { return false; } }
+
+// Foto über den Dateidialog (ohne capture): in der HA-App statt der Kamera in der Seite. -> Datei oder null
+function lwPickPhoto() {
+  return new Promise((resolve) => {
+    const i = document.createElement("input");
+    i.type = "file"; i.accept = "image/*"; i.hidden = true;
+    const done = (f) => { i.remove(); resolve(f || null); };
+    i.addEventListener("change", () => done(i.files && i.files[0]));
+    i.addEventListener("cancel", () => done(null));
+    document.body.append(i);  // im Dokument, damit die WebView die Auswahl sicher zustellt
+    if (typeof toast === "function") toast("In der Home-Assistant-App bitte ein Foto aus der Galerie wählen. Die Auswahl „Kamera“ kann die App beenden.", 7000);
+    lwCam.log("start", { route: "file", kind: "photo" });
+    i.click();
+  });
 }
 
 // Ein anderer Dialog (Lagerort-Feld, Foto) braucht die Kamera kurz: Scanner der Seite hält an ("open") bzw. läuft weiter ("close")
@@ -233,6 +326,7 @@ const lwCamera = {
   async shoot(opts) {
     opts = opts || {};
     if (this.current) this.current(null);
+    if (lwScanRoute() !== "page") return lwPickPhoto();  // v0.38.23: HA-App – keine Kamera in der Seite
     let closeUi = null;
     lwCamHand("open");  // Scanner der Seite hält solange an
     try { await lwOpenPhotoCamera("shoot", () => closeUi && closeUi(null)); } catch (e) {

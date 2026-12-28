@@ -13,6 +13,7 @@ function toast(msg, ms = 2600) {
   const t = document.getElementById("toast");
   if (!t) return;
   t.textContent = msg;
+  window.lwToastText = msg; window.lwToastSeq = (window.lwToastSeq || 0) + 1;  // v0.38.23: letzte Meldung für den Scanner der HA-App
   t.classList.remove("hide");
   clearTimeout(t._h);
   t._h = setTimeout(() => t.classList.add("hide"), ms);

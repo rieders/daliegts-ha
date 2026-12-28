@@ -16,7 +16,7 @@
 <script src="/static/js/session.js?v={{ APP_VERSION }}" defer></script>
 <script src="/static/js/locscan.js?v={{ APP_VERSION }}" defer></script>
 <script src="/static/js/label_print.js?v={{ APP_VERSION }}" defer></script>
-<script>window.LW_VERSION = "{{ APP_VERSION }}"; window.LW_CAM_GENTLE = {{ "true" if cam_gentle() else "false" }};</script>
+<script>window.LW_VERSION = "{{ APP_VERSION }}"; {% set cc = cam_config() %}window.LW_CAM_GENTLE = {{ "true" if cc.gentle else "false" }}; window.LW_SCANNER = "{{ cc.scanner }}";</script>
 <script>
 /* v0.38.8: Beim neuen Öffnen auf der Startseite (z. B. HA hat die App neu geladen) zur zuletzt geöffneten Seite zurück –
    vor dem Zeichnen, damit nichts flackert. Nicht nach „Schließen“/„Abmelden“ und nicht bei Klick auf „Start“ in der App. */

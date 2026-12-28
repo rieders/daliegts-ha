@@ -66,6 +66,7 @@ function cameraMixin() {
     camOn: false, camError: "", engine: "", stream: null, detector: null, torchAvailable: false, torch: false,
     lastCode: "", lastTime: 0, busy: false, camResume: false, camStarting: false, camHanded: false,
     camOwner: "scan" + (++lwScanSeq), camRun: 0, camTimer: null,
+    camNative: false, natCode: "", natTime: 0,  // v0.38.23: Scanner der HA-App
     async toggleCamera() {
       if (this.camStarting) return;  // Doppeltipp
       return this.camOn ? this.stopCamera() : this.startCamera();
@@ -75,6 +76,7 @@ function cameraMixin() {
     // bleibt der Knopf „📷 Kamera starten“ mit Hinweis.
     async camAutostart(enabled) {
       if (enabled === false || this.camOn) return false;
+      if (lwScanRoute() !== "page") return false;  // Der Scanner der HA-App verdeckt die ganze Seite: nur auf Tippen
       const ok = await this.startCamera();
       if (!ok && this.camError) this.camError += " – zum erneuten Versuch „📷 Kamera starten“ antippen.";
       return ok;
@@ -108,7 +110,14 @@ function cameraMixin() {
     },
     async startCamera() {
       const run = ++this.camRun;
-      this.camError = ""; this.camOn = false; this.camStarting = true; this.camResume = false;
+      this.camError = ""; this.camOn = false; this.camResume = false;
+      const route = lwScanRoute();
+      if (route === "native") return this.nativeOpen(run);
+      if (route === "none") {
+        this.camError = "Diese Version der Home-Assistant-App bietet keinen Scanner an. Verwaltung › Einstellungen › Scanner auf „in der Seite“ stellen.";
+        return false;
+      }
+      this.camStarting = true;
       try {
         // v0.38.9: zuletzt gewählte Kamera (Kamera-Auswahl im Lagerort-Scan) – sonst Rückkamera
         const stream = await lwCam.open({ owner: this.camOwner, kind: "scan", device: lwCamDevice(), onStop: (why) => this.camLost(run, why),
@@ -138,6 +147,40 @@ function cameraMixin() {
       this.loop(run);
       return true;
     },
+    // ---------------- Scanner der HA-App (v0.38.23)
+    // Liegt über der ganzen Seite, deshalb: Treffer -> schließen -> verarbeiten -> bei Serien (camSeries) mit dem Ergebnis im Text
+    // wieder öffnen, bis „Fertig“/Abbruch oder bis die Seite eine Eingabe braucht. camHint(): { title, text }.
+    nativeOpen(run, note) {
+      lwCam.stop(undefined, "other");
+      const h = (this.camHint && this.camHint()) || {};
+      this.camNative = lwNative.open({
+        owner: this.camOwner, title: h.title, description: [note, h.text].filter(Boolean).join(" – "), series: !!this.camSeries,
+        onCode: (code) => this.nativeCode(run, code),
+        onAbort: (why) => { if (run !== this.camRun) return; this.camRun++; this.camNative = false; if (this.onCamLost) this.onCamLost(why); },
+      });
+      if (!this.camNative) this.camError = "Der Scanner der Home-Assistant-App ließ sich nicht öffnen.";
+      return this.camNative;
+    },
+    async nativeCode(run, code) {
+      if (run !== this.camRun || !this.camNative) return;
+      // Dasselbe Etikett liegt noch vor der Kamera (die App meldet es alle 1,5 s): erst wieder nach einer Lücke annehmen
+      const now = Date.now(), again = code === this.natCode && now - this.natTime < 2500;
+      this.natCode = code; this.natTime = now;
+      if (again) return;
+      this.camNative = false;
+      lwNative.stop(this.camOwner, "result");
+      beep();
+      const said = window.lwToastSeq || 0;
+      try { await this.handle(code); } catch (e) { toast("Fehler: " + e.message, 4000); }
+      const more = run === this.camRun && this.camSeries ? await this.camSeries() : false;
+      if (!more || run !== this.camRun) return;
+      await new Promise((r) => setTimeout(r, lwCam.PAUSE));
+      // Ältere App-Versionen: der Scanner ist ein eigenes Fenster, die Seite gilt nach dem Schließen noch kurz als verborgen
+      for (let i = 0; i < 30 && document.visibilityState === "hidden"; i++) await new Promise((r) => setTimeout(r, 100));
+      if (run !== this.camRun || document.visibilityState === "hidden") return;
+      this.natTime = Date.now();
+      this.nativeOpen(run, (window.lwToastSeq || 0) !== said ? window.lwToastText : "");
+    },
     async camZxing(run) {
       this.detector = null;
       try { await loadZxing(); this.engine = "zxing"; return true; } catch (_) {
@@ -148,9 +191,10 @@ function cameraMixin() {
     },
     stopCamera() {
       this.camRun++;
-      this.camOn = false; this.camStarting = false; this.torch = false;
+      this.camOn = false; this.camStarting = false; this.torch = false; this.camNative = false;
       this.stream = null;
       lwCam.stop(this.camOwner, "user");
+      lwNative.stop(this.camOwner, "user");
     },
     async toggleTorch() {
       const track = this.stream && this.stream.getVideoTracks()[0];
@@ -229,6 +273,22 @@ function scanApp(cfg) {
       // Handscanner, während der Cursor nicht im Eingabefeld steht
       window.addEventListener("lw:scan", (e) => { e.preventDefault(); beep(); this.handle(e.detail.code, true); });
     },
+    // v0.38.23: Scanner der HA-App – Text und ob nach einem Treffer gleich weitergescannt wird
+    camHint() {
+      const A = this.assign;
+      if (this.mode === "zuordnen" && A.started) return { title: "Nächstes Etikett", text: [A.warn, A.msg || this.nextText()].filter(Boolean).join(" – ") };
+      if (this.mode === "inventur" && this.loc) return { title: "Inventur: " + this.loc.name, text: `${Object.keys(this.checked).length} von ${(this.loc.lots || []).length} abgehakt – nächsten Artikel scannen` };
+      return { title: this.prompt() };
+    },
+    camSeries() {
+      const m = this.mode, A = this.assign;
+      if (this.unknownCode) return false;  // Rückfrage auf der Seite
+      if (m === "zuordnen") return A.started && !A.conflict && !!this.cellAt(A.idx);
+      if (m === "inventur") return !!this.loc;
+      if (m === "einlagern") return !!this.item !== !!this.loc;
+      if (m === "umlagern") return !!(this.moveWhole || this.lot) && !this.target;
+      return false;
+    },
     fmt(v) { return v === null || v === undefined ? "–" : String(+(+v).toFixed(3)).replace(".", ","); },
     setMode(m) { this.mode = m; this.reset(); if (m === "zuordnen" && !this.assign.furniture) this.furnitureSearch(""); },
     reset() { this.item = this.loc = this.lot = this.target = this.moveWhole = this.unknownCode = this.unknownLabel = null; this.qty = 1; this.searchResults = []; this.checked = {}; },
@@ -283,7 +343,7 @@ function scanApp(cfg) {
       this.searchResults = [];
       if (r.kind === "location") return this.onLocation(r.location);
       if (r.kind === "item") return this.onItem(r.item);
-      if (r.kind === "lot") { this.onItem(r.item); this.pickLot(r.lot); }
+      if (r.kind === "lot") { const p = this.onItem(r.item); this.pickLot(r.lot); return p; }
     },
     async search(q) {
       const r = await api("/api/v1/search?q=" + encodeURIComponent(q) + "&limit=15", undefined, "GET");
@@ -325,10 +385,10 @@ function scanApp(cfg) {
       const m = this.mode;
       if (m === "inventur" && this.loc) {
         const l = this.loc.lots.find((x) => x.item_id === item.id);
-        if (l) { this.confirmLot(l); return; }
+        if (l) return this.confirmLot(l);
         if (confirm(`„${item.name}“ ist hier nicht erwartet. Mit Menge 1 hier einlagern?`)) {
-          api("/api/v1/stock/add", { item_id: item.id, location: this.loc.id, quantity: 1, note: "Inventur: gefunden", label: lwLabel.mode() })
-            .then((r) => { lwLabel.toast("Eingelagert", r.label); this.refreshLoc(); });
+          return api("/api/v1/stock/add", { item_id: item.id, location: this.loc.id, quantity: 1, note: "Inventur: gefunden", label: lwLabel.mode() })
+            .then((r) => { lwLabel.toast("Eingelagert", r.label); return this.refreshLoc(); });
         }
         return;
       }

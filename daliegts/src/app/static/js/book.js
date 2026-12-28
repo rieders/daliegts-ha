@@ -23,6 +23,9 @@ function bookApp(cfg) {
     short(path) { if (!path) return "ohne Ort"; const p = path.split(" / "); return p.slice(-2).join(" › "); },
     fmt(v) { return v === null || v === undefined ? "–" : String(+(+v).toFixed(3)).replace(".", ","); },
     num(v) { const n = parseFloat(String(v).replace(",", ".")); return Number.isFinite(n) ? n : NaN; },
+    // v0.38.23: Scanner der HA-App
+    camHint() { return { title: this.prompt() }; },
+    camSeries() { return !this.needQty && !this.choices.length && !this.results.length && !(this.mode === "aus" && this.lot); },
     focusScan() { this.$nextTick(() => { const el = this.$refs.scan; if (el && !this.camOn) el.focus(); }); },
     focusQty() {
       // nach dem Einblenden des Mengenfelds fokussieren (x-show braucht einen Moment)

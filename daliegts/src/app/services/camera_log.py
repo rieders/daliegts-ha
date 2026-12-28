@@ -15,7 +15,9 @@ from . import audit
 ENTITY = "camera"
 MAX = 300
 REASONS = {"user": "ausgeschaltet", "hidden": "App im Hintergrund", "pagehide": "Seite verlassen", "other": "anderer Scanner/Foto", "ended": "vom Gerät beendet",
-           "open": "beim Öffnen der Kamera", "run": "bei laufender Kamera"}
+           "open": "beim Öffnen der Kamera", "run": "bei laufender Kamera",
+           "native": "im Scanner der HA-App", "result": "Code gelesen", "canceled": "abgebrochen"}
+ROUTES = {"native": "Scanner der HA-App", "file": "Dateidialog", "page": "Kamera in der Seite"}
 
 
 def device(ua: str) -> str:
@@ -38,7 +40,7 @@ def device(ua: str) -> str:
 
 def describe(e: dict) -> str:
     head = {"start": "Kamera gestartet", "stop": "Kamera gestoppt", "error": "Kamera-Fehler", "crash": "App vermutlich abgestürzt"}[e["event"]]
-    parts = []
+    parts = [ROUTES[e["route"]]] if e.get("route") in ROUTES and e["event"] != "crash" else []
     if e.get("reason"):
         parts.append(REASONS.get(e["reason"], e["reason"][:40]))
     if e.get("message"):

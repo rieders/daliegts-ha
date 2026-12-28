@@ -156,6 +156,11 @@ function photoCamMixin() {
       if (this.stopCamera) this.stopCamera();  // Barcode-Kamera freigeben
       if (this.draftTouch) this.draftTouch();  // ab jetzt sichern
       this.pc.err = "";
+      if (lwScanRoute() !== "page") {  // v0.38.23: HA-App – Dateidialog statt Kamera in der Seite
+        const f = await lwPickPhoto();
+        if (f) await this.photoSet(role, f);
+        return !!f;
+      }
       const mine = ++run;
       try {
         const s = await lwOpenPhotoCamera("pc", () => { if (mine === run) this.pcStop(); });  // camera.js: Rückkamera
@@ -741,9 +746,11 @@ function bookForm(cfg) {
       this.camWatch();
       if (!this.id && this.mode === "scan") this.camAutostart(cfg.camAutostart);  // ISBN-Serienscan (v0.37.2)
     },
+    camHint() { return { title: "ISBN-Barcode scannen" }; },
+    camSeries() { return this.serial && !this.dup; },  // Scanner der HA-App: Serienscan
     handle(code) {
       if (!looksLikeIsbn(code)) { toast("Kein ISBN-Barcode: " + code); return; }
-      this.lookup(code);
+      return this.lookup(code);
     },
     get serial() { return this.autoSave && this.mode === "scan" && !this.id; },
     resetBook() {
@@ -900,7 +907,13 @@ function recordScan(cfg) {
         if (this.$refs.scan) this.$refs.scan.focus();
       });
     },
-    handle(code) { this.enqueue({ code }); },  // Kamera
+    handle(code) { this.openBefore = this.pending.length; this.enqueue({ code }); },  // Kamera
+    // v0.38.23: Scanner der HA-App – weiter, wenn die Platte ohne neue Rückfrage verarbeitet ist
+    camHint() { return { title: "Platten-Barcode scannen" }; },
+    async camSeries() {
+      while (this.working) await new Promise((r) => setTimeout(r, 100));
+      return this.pending.length <= (this.openBefore || 0);
+    },
     submitInput() {
       const v = this.input.trim();
       this.input = "";

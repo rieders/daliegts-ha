@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.38.23 – 2026-12-28
+
+### Scanner der Home-Assistant-App (hilft, wenn die App beim Öffnen der Kamera abstürzt)
+- **In der Home-Assistant-App scannt jetzt deren eigener Barcode-Scanner** statt der Kamera in der Seite. Auf manchen Handys (z. B. Xiaomi) stürzt Android System WebView ab, sobald eine Webseite die Kamera öffnet.
+  - Gilt überall: Scanner-Seite mit Inventur und Etiketten-Modus, Buchen, 📷 an Lagerort-Feldern, „Ohne Lagerort“, Platten und Bücher. Die Codes werden verarbeitet wie bisher.
+  - Im Browser und in App-Versionen ohne eigenen Scanner bleibt es bei der Kamera in der Seite.
+- **Mehrere Codes hintereinander** (Etiketten-Modus, Inventur, Einräumen, Umbuchen, Platten- und ISBN-Serienscan): Der Scanner öffnet sich nach jedem Treffer wieder und zeigt das letzte Ergebnis an, bis „Fertig“. Braucht die Seite eine Eingabe, bleibt er zu.
+- Der Scanner der App verdeckt die ganze Seite. Er startet deshalb nie von selbst, auch wenn „Kamera auf Scan-Seiten automatisch starten“ an ist.
+- **Neue Einstellung „Scanner“** unter Verwaltung › Einstellungen: automatisch, nativ (HA-App) oder in der Seite.
+- **Fotos in der Home-Assistant-App** kommen aus dem Dateidialog statt aus der Kamera in der Seite. Am sichersten ist ein Foto aus der Galerie: Die Auswahl „Kamera“ startet die Kamera-App, und Android kann die Home-Assistant-App dabei beenden.
+- **Kamera-Diagnose** nennt den benutzten Weg: Scanner der HA-App, Kamera in der Seite oder Dateidialog.
+
 ## v0.38.22 – 2026-12-28
 
 ### Kamera schont das Gerät (Abstürze der Home-Assistant-App beim Scannen, z. B. Xiaomi)

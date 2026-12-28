@@ -73,12 +73,13 @@ const lwLocScan = {
         <div class="ls-row">
           <select class="ls-cams" hidden aria-label="Kamera"></select>
           <button type="button" class="btn ghost sm ls-torch" hidden>🔦</button>
+          <button type="button" class="btn primary sm ls-again" hidden>📷 Scannen</button>
         </div>
         <label class="inline small ls-book" hidden><input type="checkbox"> Nach dem Scan gleich einlagern</label>
       </div>`;
     document.body.append(bg);
     const q = (s) => bg.querySelector(s);
-    this.ui = { bg, video: q("video"), msg: q(".ls-msg"), cams: q(".ls-cams"), torch: q(".ls-torch"), book: q(".ls-book"), bookCb: q(".ls-book input") };
+    this.ui = { bg, video: q("video"), msg: q(".ls-msg"), cams: q(".ls-cams"), torch: q(".ls-torch"), stage: q(".ls-video"), again: q(".ls-again"), book: q(".ls-book"), bookCb: q(".ls-book input") };
     q(".ls-close").addEventListener("click", () => this.close());
     bg.addEventListener("click", (e) => { if (e.target === bg) this.close(); });
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && this.input) this.close(); });
@@ -89,11 +90,12 @@ const lwLocScan = {
       if (this.scanner) { this.scanner.stopCamera(); await this.start(); }  // lwCam wartet zwischen Stopp und Start
     });
     // v0.38.22: im Hintergrund ist die Kamera aus. Zurück: nach kurzer Pause weiter, bei „Kamera schonend“ erst auf Tippen.
-    const again = () => { const sc = this.scanner; if (this.input && sc && !sc.camOn && !sc.camStarting && document.visibilityState !== "hidden") this.start(); };
+    const again = () => { const sc = this.scanner; if (this.input && sc && !sc.camOn && !sc.camStarting && !sc.camNative && document.visibilityState !== "hidden") this.start(); };
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState !== "hidden" && this.scanner && this.scanner.camResume) setTimeout(again, lwCam.RESUME);
     });
     this.ui.video.addEventListener("click", again);
+    this.ui.again.addEventListener("click", again);
   },
 
   msg(text, cls) { this.ui.msg.textContent = text; this.ui.msg.className = "ls-msg small " + (cls || "muted"); },
@@ -119,15 +121,27 @@ const lwLocScan = {
     const self = this;
     const ui = this.ui;
     if (this.scanner) this.scanner.stopCamera();
+    const page = lwScanRoute() === "page";  // sonst Scanner der HA-App: kein Bild in der Seite
+    ui.stage.hidden = !page; ui.again.hidden = page;
     const sc = this.scanner = Object.assign(cameraMixin(), {
       $refs: { video: ui.video },
       $nextTick: () => Promise.resolve(),
       handle: (code) => self.handle(code),
-      onCamLost: () => { if (self.scanner === sc) self.msg(sc.camError || "Kamera angehalten – zum Weiterscannen auf das Bild tippen.", sc.camError ? "err" : ""); },
+      camHint: () => ({ title: "Lagerort scannen", text: "Etikett des Fachs/Lagerorts in den Rahmen halten." }),
+      camSeries: () => self.scanner === sc && !!self.input,  // unbekannter Code: gleich noch einmal
+      onCamLost: (why) => {
+        if (self.scanner !== sc) return;
+        if (why === "canceled") {  // Scanner der HA-App abgebrochen: Dialog nur stehen lassen, wenn es dort etwas einzustellen gibt
+          if (ui.book.hidden) self.close(); else self.msg("Zum Scannen auf „📷 Scannen“ tippen.");
+          return;
+        }
+        self.msg(sc.camError || "Kamera angehalten – zum Weiterscannen auf das Bild tippen.", sc.camError ? "err" : "");
+      },
     });
     const ok = await sc.startCamera();
     if (this.scanner !== sc) { sc.stopCamera(); return; }  // inzwischen geschlossen oder neu gestartet
     if (!ok) { if (sc.camError) this.msg(sc.camError, "err"); return; }
+    if (sc.camNative) return;
     this.msg("Etikett des Fachs/Lagerorts in den Rahmen halten.");
     ui.torch.hidden = !sc.torchAvailable;
     const cams = lwCamGentle() ? [] : await lwCameraList();
