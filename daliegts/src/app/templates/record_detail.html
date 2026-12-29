@@ -88,9 +88,10 @@
         {% if rec.sales_last_sold %} · zuletzt verkauft {{ rec.sales_last_sold.strftime('%d.%m.%Y') }}{% endif %}
         {% if rec.sales_updated_at %} · Stand {{ rec.sales_updated_at|dt }}{% endif %}</p>{% endif %}
       {% if rec.market_error %}<p class="small" style="color: var(--warn)">{{ rec.market_error }}</p>{% endif %}
+      {% with value = rec.market_value if src in ('manual', 'estimate') else none %}{% include "partials/media_value.html" %}{% endwith %}
       {% if me.can('items', 2) %}
         {% if rec.discogs_id %}<form method="post" action="/sammlung/tontraeger/{{ rec.id }}/marktwert"><button class="btn sm primary">Marktwert jetzt aktualisieren</button></form>
-        {% else %}<p class="small muted">Für den Marktwert braucht der Tonträger eine Discogs-ID – <a href="/sammlung/tontraeger/{{ rec.id }}/bearbeiten">bearbeiten</a> und über die Suche verknüpfen.</p>{% endif %}
+        {% else %}<p class="small muted">Für den Marktwert braucht der Tonträger eine Discogs-ID – <a href="/sammlung/tontraeger/{{ rec.id }}/bearbeiten">bearbeiten</a> und über die Suche verknüpfen, oder „Wert schätzen“ (sucht mit Discogs-Token über den Barcode).</p>{% endif %}
         {% if not has_token %}<p class="small muted">Ohne Discogs-Token gibt es nur das niedrigste Angebot; den Preisvorschlag zum Zustand liefert Discogs nur mit Token (<a href="/admin/sammlung">Verwaltung › Sammlung</a>).</p>{% endif %}
 
         {# v0.37.5: Discogs-Verkaufsstatistik als Reserve – nur von Hand eingefügt (die API gibt sie nicht heraus). #}

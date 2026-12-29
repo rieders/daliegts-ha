@@ -16,6 +16,7 @@ from ..security import get_setting, require, set_setting
 from ..services import audit, gtin, videos
 from ..services import collection as col
 from ..services import collection_market as market
+from ..services.infosync import job_status
 from ..services.locations import TreeCache
 from ..services.providers import sammlung as cfg
 from ..services.providers.books import BOOK_MARKET_PROVIDERS
@@ -33,7 +34,7 @@ def _int(v) -> int | None:
 
 @router.get("/sammlung")
 def collection_page(request: Request, art: str = "tontraeger", ansicht: str = "gruppen", q: str = "", medium: str = "", genre: str = "",
-                    jahr: str = "", digital: str = "", ort: str = "", reihe: str = "", sprache: str = "", gelesen: str = "", job: str = "",
+                    jahr: str = "", digital: str = "", ort: str = "", reihe: str = "", sprache: str = "", gelesen: str = "", wert: str = "", job: str = "", wjob: str = "",
                     db: Session = Depends(get_db), ctx=Depends(require("items", 1))):
     art = art if art in ("buecher", "videos") else "tontraeger"
     ansicht = ansicht if ansicht in VIEWS else "gruppen"
@@ -43,7 +44,7 @@ def collection_page(request: Request, art: str = "tontraeger", ansicht: str = "g
     tot = col.totals(db)
     from ..services import vision
     c = {"art": art, "ansicht": ansicht, "views": VIEWS, "q": q, "filters": {"medium": medium, "genre": genre, "jahr": jahr, "digital": digital,
-         "ort": ort, "reihe": reihe, "sprache": sprache, "gelesen": gelesen}, "totals": tot, "tc": tc, "job": job,
+         "ort": ort, "reihe": reihe, "sprache": sprache, "gelesen": gelesen, "wert": wert}, "totals": tot, "tc": tc, "job": job, "wjob": wjob if job_status(wjob) else "",
          "MEDIA_MEDIUMS": MEDIA_MEDIUMS, "VIDEO_MEDIUMS": VIDEO_MEDIUMS, "GRADES": GRADES, "vision_active": vision.active(db)}
     placed = f.location_id or f.unplaced
     if art == "tontraeger":
@@ -69,6 +70,11 @@ def collection_page(request: Request, art: str = "tontraeger", ansicht: str = "g
                  series=sorted({b.series for b in all_rows if b.series}, key=str.lower),
                  languages=sorted({b.language for b in all_rows if b.language}),
                  shown_value=round(sum(b.market_value or 0 for b in rows), 2))
+    if wert in ("ohne", "mit"):  # v0.38.30
+        rows = [r for r in rows if (r.market_value is None) == (wert == "ohne")]
+        c.update(rows=rows, groups=(col.group_records if art == "tontraeger" else videos.group if art == "videos" else col.group_books)(rows),
+                 shown_value=round(sum(r.market_value or 0 for r in rows), 2))
+    c["no_value"] = [r.item_id for r in rows if r.market_value is None]
     c["locations"], c["unplaced_n"] = col.location_options(db, [r.item_id for r in all_rows], tc, f.location_id)
     c["covers"] = {}  # Front-Bild steht in item.image
     c["copy_counts"] = col.copy_counts(db, rows)  # Badge „×2“ (v0.35)
@@ -300,7 +306,7 @@ def settings_page(request: Request, db: Session = Depends(get_db), ctx=Depends(r
     conf = cfg.load(db)
     return render(request, "admin_collection.html", {
         "conf": conf, "has_token": bool(conf.get("discogs_token")), "has_google": bool(conf.get("google_key")),
-        "has_tmdb": bool(conf.get("tmdb_key")),
+        "has_tmdb": bool(conf.get("tmdb_key")), "has_ebay": bool(conf.get("ebay_app_id") and conf.get("ebay_cert_id")),
         "sources": cfg.BOOK_SOURCES, "market_providers": BOOK_MARKET_PROVIDERS, "last_run": get_setting(db, "collection.last_run"),
         "ratelimit": Discogs.remaining,
     })
@@ -390,12 +396,19 @@ async def settings_test(request: Request, db: Session = Depends(get_db), ctx=Dep
     """Kurzer Verbindungstest: MusicBrainz, Discogs (mit Token) und die erste Buchquelle."""
     from ..services.providers import ProviderError
     from ..services.providers import books as bookprov
+    from ..services.providers.ebay import Ebay
     from ..services.providers.music import MusicBrainz
     from ..services.providers.video import Tmdb
 
     conf = cfg.load(db)
     msgs = []
     async with market.new_client() as client:
+        eb = Ebay(conf, client)
+        if eb.active:
+            try:
+                msgs.append(("ok", f"eBay: {len(await eb.offers('7321921025082'))} Angebote zum Test-Barcode."))
+            except ProviderError as e:
+                msgs.append(("err", str(e)))
         try:
             n = len(await MusicBrainz(conf, client).search(artist="Kraftwerk", album="Autobahn", limit=3))
             msgs.append(("ok", f"MusicBrainz: {n} Treffer."))

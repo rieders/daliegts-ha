@@ -41,7 +41,9 @@ TRIED_KEY = "valuation.tried"
 RETRY_DAYS = 30
 NIGHTLY_BUDGET = 30
 SOURCES = {"shop": "Shop-Preis eines gleichwertigen Neuteils", "ki": "KI-Schätzung", "manuell": "eigene Angabe",
-           "sammlung": "Marktwert"}
+           "sammlung": "Marktwert", "discogs": "Discogs", "google": "Google Books", "ebay": "eBay"}
+MEDIA_KINDS = ("tontraeger", "buch", "video")
+JOB_LIMIT = 15 * 60  # Sekunden je Sammelschätzung der Sammlung, der Rest folgt im Nachtlauf (v0.38.30)
 
 # Seltene Alt-Teile: Bauteilart oder typische Ost-Typbezeichnung
 _RARE_WORDS = re.compile(r"röhre|roehre|\btube\b|relais|transistor|thyristor|schaltkreis|\bic\b|mikrocontroller|\bcpu\b|"
@@ -80,6 +82,20 @@ def value_label(item: Item) -> str:
     if src:
         bits.append(SOURCES.get(src, src))
     return ", ".join(bits)
+
+
+def source_note(item: Item) -> str:
+    """Kurzform für die Sammlung (v0.38.30): „Discogs, 3 Angebote, 29.12.2026“."""
+    m = item.value_meta or {}
+    bits = [SOURCES.get(m.get("source") or "", m.get("source") or "")]
+    if m.get("offers"):
+        bits.append(f"{m['offers']} Angebot{'e' if m['offers'] != 1 else ''}")
+    if m.get("date"):
+        try:
+            bits.append(date.fromisoformat(m["date"][:10]).strftime("%d.%m.%Y"))
+        except ValueError:
+            pass
+    return ", ".join(b for b in bits if b)
 
 
 @dataclass
@@ -126,6 +142,8 @@ class Estimate:
     reason: str = ""
     rare: bool = False
     date: str = ""
+    offers: int | None = None    # Zahl der Angebote (Discogs, eBay)
+    market: dict | None = None   # Discogs-Rohwerte für den Tonträger
 
     def to_dict(self) -> dict:
         d = asdict(self)
@@ -291,7 +309,23 @@ async def ai_ask(db: Session, prompt: str) -> str | None:
     conf = vision.load_config(db)
     if not (conf.get("enabled") and conf.get("api_key")):
         return None
+    from .media_value import THROTTLE
+
+    await THROTTLE.wait("ki")
     return await vision.ask_text(prompt, conf)
+
+
+def ai_missing(db: Session) -> str:
+    """Warum es keine KI-Schätzung geben kann (v0.38.30), leer = eingerichtet."""
+    from . import vision
+
+    conf = vision.load_config(db)
+    if not conf.get("enabled"):
+        return "KI ist ausgeschaltet (Verwaltung › Info-Provider › Bilderkennung)"
+    if not conf.get("api_key"):
+        name = vision.PROVIDERS[conf["provider"]]
+        return f"KI: kein Zugang zu {name}" if conf["provider"] == "homeassistant" else f"KI: für {name} ist kein Schlüssel hinterlegt (Verwaltung › Info-Provider)"
+    return ""
 
 
 def _num(v) -> float | None:
@@ -302,43 +336,60 @@ def _num(v) -> float | None:
     return f if f >= 0 else None
 
 
-async def ai_estimate(db: Session, item: Item) -> Estimate | None:
-    from .vision import extract_json
+async def ai_estimate(db: Session, item: Item, skip: dict | None = None) -> tuple[Estimate | None, str]:
+    """(Schätzung oder None, Grund im Klartext). v0.38.30: Der echte Grund geht nicht mehr verloren."""
+    from .vision import VisionError, extract_json
 
+    if skip and "ki" in skip:
+        return None, skip["ki"]
     try:
         text = await ai_ask(db, ai_prompt(item))
+    except VisionError as e:
+        log.warning("Wert schätzen, KI (%s): %s", e.kind, e)
+        reason = "KI: " + str(e).rstrip(".")
+        if skip is not None and e.kind in ("quota", "key", "offline", "tls", "model"):  # der nächste Artikel scheitert genauso
+            skip["ki"] = reason
+        return None, reason
     except Exception as e:  # noqa: BLE001
-        log.info("Zeitwert KI: %s", e)
-        return None
+        log.exception("Wert schätzen, KI")
+        return None, f"KI: unerwarteter Fehler ({type(e).__name__})"
     if not text:
-        return None
+        return None, ai_missing(db) or "KI: keine Antwort"
     try:
         d = extract_json(text)
-    except Exception:  # noqa: BLE001
-        return None
+    except VisionError:
+        return None, "KI: Antwort nicht lesbar, bitte noch einmal versuchen"
     lo, hi, sug = _num(d.get("von")), _num(d.get("bis")), _num(d.get("vorschlag"))
     if sug is None and lo is not None and hi is not None:
         sug = round((lo + hi) / 2, 2)
     if sug is None:
-        return None
+        return None, "KI: konnte keinen Wert nennen"
     lo = sug if lo is None else lo
     hi = sug if hi is None else hi
     lo, hi = min(lo, hi, sug), max(lo, hi, sug)
-    return Estimate(round(sug, 2), round(lo, 2), round(hi, 2), "ki", "KI", str(d.get("begruendung") or "")[:300])
+    return Estimate(round(sug, 2), round(lo, 2), round(hi, 2), "ki", "KI", str(d.get("begruendung") or "")[:300]), ""
 
 
-async def estimate(db: Session, item: Item, client: httpx.AsyncClient | None = None, providers=None) -> tuple[Estimate | None, str]:
-    """(Schätzung oder None, Hinweis)."""
-    rare = is_rare(item)
-    est = None if rare or item.kind == "video" else await shop_estimate(db, item, client, providers)
+async def estimate(db: Session, item: Item, client: httpx.AsyncClient | None = None, providers=None, skip: dict | None = None,
+                   media_client: httpx.AsyncClient | None = None) -> tuple[Estimate | None, str]:
+    """(Schätzung oder None, Hinweis). Sammlung (v0.38.30): erst Discogs/Google Books/eBay, dann die KI."""
+    from .media_value import market_estimate
+
+    why = ""
+    if item.kind in MEDIA_KINDS:
+        rare = False
+        est, why = await market_estimate(db, item, media_client, skip)
+    else:
+        rare = is_rare(item)
+        est = None if rare else await shop_estimate(db, item, client, providers)
     if est is None:
-        est = await ai_estimate(db, item)
+        est, ai_why = await ai_estimate(db, item, skip)
     if est is None:
-        if item.kind == "video":
-            return None, "Keine Schätzung möglich: keine KI eingerichtet oder keine Antwort (Verwaltung › Info-Provider › Bilderkennung)."
+        if item.kind in MEDIA_KINDS:
+            return None, f"Keine Schätzung möglich. {why}. {ai_why}."
         if rare:
-            return None, "Seltenes Alt-Teil: kein Wert aus Neuteilen – und keine KI-Schätzung verfügbar. Bitte selbst eintragen."
-        return None, "Keine Schätzung möglich: kein gleichwertiges Teil bei den aktiven Shops gefunden und keine KI eingerichtet."
+            return None, f"Seltenes Alt-Teil: kein Wert aus Neuteilen. {ai_why}. Bitte selbst eintragen."
+        return None, f"Keine Schätzung möglich: kein gleichwertiges Teil bei den aktiven Shops gefunden. {ai_why}."
     est.rare = rare
     est.date = datetime.now().replace(microsecond=0).isoformat()
     return est, ""
@@ -354,17 +405,39 @@ def accept(item: Item, value: float | None = None) -> bool:
     s = item.value_suggestion
     if not s:
         return False
+    if value is not None and item.kind in MEDIA_KINDS and abs(value - float(s["suggested"])) >= 0.005:
+        set_manual(item, value)  # geänderter Vorschlag ist eine eigene Angabe
+        item.value_suggestion = None
+        return True
     item.collector_value = round(value if value is not None else float(s["suggested"]), 4)
     item.value_meta = {"estimated": True, "source": s.get("source", ""), "date": (s.get("date") or date.today().isoformat())[:10],
                        "low": s.get("low"), "high": s.get("high"), "reason": s.get("reason", ""), "basis": s.get("basis", "")}
+    if s.get("offers") is not None:
+        item.value_meta = {**item.value_meta, "offers": s["offers"]}
     item.value_suggestion = None
+    _mirror(item, s.get("market"))
     return True
 
 
+def _mirror(item: Item, market: dict | None = None) -> None:
+    if item.kind in MEDIA_KINDS:
+        from .media_value import mirror
+
+        mirror(item, market)
+
+
 def set_manual(item: Item, value: float | None, estimated: bool = True) -> None:
-    """Wert von Hand (Formular/Direkt-Eingabe)."""
+    """Wert von Hand (Formular/Direkt-Eingabe). In der Sammlung hat er Vorrang vor allen Preisquellen (v0.38.30)."""
     if value is None:
         item.collector_value, item.value_meta = None, None
+        _mirror(item)
+        return
+    if item.kind in MEDIA_KINDS:
+        if item.collector_value is None or abs(item.collector_value - value) >= 1e-9:
+            item.collector_value = round(value, 4)
+            item.value_meta = {"estimated": estimated, "source": "manuell", "date": date.today().isoformat()}
+            item.value_suggestion = None
+            _mirror(item)
         return
     if item.collector_value is not None and abs(item.collector_value - value) < 1e-9 and item.value_meta and \
             bool(item.value_meta.get("estimated")) == estimated:
@@ -382,12 +455,19 @@ def mark_legacy(item: Item, on: bool = True) -> bool:
     return changed
 
 
+def refreshable(item: Item) -> bool:
+    """Darf eine Preisquelle den Wert direkt setzen? Ohne Wert ja, einen Wert von Hand oder von der KI nie."""
+    from .media_value import MARKET_SOURCES
+
+    return item.collector_value is None or (item.value_meta or {}).get("source") in MARKET_SOURCES
+
+
 def auto_apply(item: Item, est: Estimate) -> str:
     """Massenaktion/Nachtlauf: nur ohne Wert; Shop-Wert eines gewöhnlichen Teils direkt, sonst Vorschlag. -> applied|offered|skipped"""
     if item.collector_value is not None:
         return "skipped"
     offer(item, est)
-    if est.source == "shop" and not est.rare:
+    if est.source not in ("ki", "manuell") and not est.rare:
         accept(item)
         return "applied"
     return "offered"
@@ -423,15 +503,20 @@ def _mark_tried(db: Session, iid: int) -> None:
     set_setting(db, TRIED_KEY, tried)
 
 
-async def run(item_ids: list[int], st: dict | None = None, delay: float = 1.5) -> dict:
+async def run(item_ids: list[int], st: dict | None = None, delay: float = 1.5, limit: float | None = None) -> dict:
     """Schätzt der Reihe nach; jeder erledigte Artikel verlässt die Warteschlange (Rest setzt der Nachtlauf fort)."""
+    import time
+
     from .. import db as dbmod
+    from . import collection_market
     from .infosync import new_client
     from .providers import active_providers
 
+    skip: dict = {}  # Dienste am Limit (v0.38.30)
+    started = time.monotonic()
     st = st if st is not None else {"done": 0, "total": len(item_ids), "messages": []}
     res = {"applied": 0, "offered": 0, "none": 0}
-    async with new_client() as client:
+    async with new_client() as client, collection_market.new_client() as media_client:
         with dbmod.session_scope() as db:
             provs = [p for p in active_providers(db, client) if p.kind != "link"]
         for n, iid in enumerate(item_ids):
@@ -439,10 +524,15 @@ async def run(item_ids: list[int], st: dict | None = None, delay: float = 1.5) -
                 st["cancelled"] = True
                 st["messages"].append(f"Abgebrochen nach {st['done']} von {st['total']} Artikeln – der Rest folgt im Nachtlauf.")
                 break
+            if limit and time.monotonic() - started > limit:
+                st["cancelled"] = True
+                st["messages"].append(f"Zeitlimit erreicht nach {st['done']} von {st['total']} – der Rest folgt im Nachtlauf.")
+                break
             with dbmod.session_scope() as db:
                 item = db.get(Item, iid)
+                media = item is not None and item.kind in MEDIA_KINDS
                 if item is not None and item.collector_value is None and not item.value_suggestion:
-                    est, note = await estimate(db, item, client, provs)
+                    est, note = await estimate(db, item, client, provs, skip, media_client)
                     if est is None:
                         res["none"] += 1
                         st["messages"].append(f"{item.name}: {note}")
@@ -459,12 +549,12 @@ async def run(item_ids: list[int], st: dict | None = None, delay: float = 1.5) -
             st["linked"] = res["applied"]
             st["asked"] = res["offered"]
             st["messages"] = st["messages"][-30:]
-            if delay and n < len(item_ids) - 1:
+            if delay and n < len(item_ids) - 1 and not media:  # Sammlung: Ratenbegrenzung je Dienst statt fester Pause
                 await asyncio.sleep(delay)
     return res
 
 
-def start_job(db: Session, item_ids: list[int], label: str = "Wert schätzen") -> tuple[str, int]:
+def start_job(db: Session, item_ids: list[int], label: str = "Wert schätzen", limit: float | None = None) -> tuple[str, int]:
     """Massenaktion starten: nur Artikel ohne Wert; Fortschritt/Abbruch über /jobs/{id} wie die Preissuche."""
     from .infosync import JOBS
 
@@ -477,7 +567,7 @@ def start_job(db: Session, item_ids: list[int], label: str = "Wert schätzen") -
 
     async def _run():
         try:
-            await run(ids, st)
+            await run(ids, st, limit=limit)
         except Exception as e:
             log.exception("Zeitwert-Auftrag")
             st["messages"].append(f"Abgebrochen: {e}")
@@ -511,7 +601,7 @@ def can_estimate(db: Session) -> bool:
     from . import vision
     from .providers import active_providers
 
-    return bool(active_providers(db)) or vision.active(db)
+    return bool(active_providers(db)) or vision.active(db) or bool(_queue(db))
 
 
 async def nightly(budget: int = NIGHTLY_BUDGET, delay: float = 2.0) -> dict:

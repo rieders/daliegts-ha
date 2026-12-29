@@ -12,10 +12,13 @@ from __future__ import annotations
 import base64
 import io
 import json
+import logging
 import os
 import re
 
 import httpx
+
+log = logging.getLogger("lagerwerk.ki")
 
 API_URL = "https://api.anthropic.com/v1/messages"
 DEFAULT_MODEL = "claude-sonnet-5-5"
@@ -31,12 +34,12 @@ GEMINI_FALLBACK_MODEL = "gemini-flash-latest"  # nur wenn kein Modell gewählt i
 GEMINI_THINKING_HEADROOM = 8192  # „denkende“ Gemini-Modelle verbrauchen Ausgabe-Tokens fürs Nachdenken
 GEMINI_SKIP = ("embedding", "tts", "image", "imagen", "live", "audio", "aqa", "veo", "computer-use", "robotics", "learnlm")
 
-PROVIDERS = {"anthropic": "Anthropic Claude", "gemini": "Google Gemini"}
+PROVIDERS = {"anthropic": "Anthropic Claude", "gemini": "Google Gemini", "homeassistant": "Home Assistant (KI-Aufgabe)"}
 DEFAULT_PROVIDER = "anthropic"  # bestehende Installationen ohne Angabe bleiben bei Anthropic
 
 
 class VisionError(Exception):
-    """Fehler der Bilderkennung mit deutscher Meldung. kind (v0.38.6): offline, timeout, key, quota, overloaded, model,
+    """Fehler der Bilderkennung mit deutscher Meldung. kind (v0.38.6): offline, tls, timeout, key, quota, overloaded, model,
     image, answer oder other – danach richten sich automatische Wiederholung und Hinweis in der Oberfläche."""
 
     def __init__(self, message: str, kind: str = "other"):
@@ -44,14 +47,48 @@ class VisionError(Exception):
         self.kind = kind
 
 
+def _cause(e: BaseException) -> str:
+    """Eigentliche Ursache eines Verbindungsfehlers (v0.38.30): tls | dns | refused | timeout | ''."""
+    import socket
+    import ssl
+
+    seen: list[str] = [str(e)]
+    x: BaseException | None = e
+    for _ in range(8):
+        if isinstance(x, ssl.SSLError):
+            return "tls"
+        if isinstance(x, socket.gaierror):
+            return "dns"
+        if isinstance(x, ConnectionRefusedError):
+            return "refused"
+        x = (x.__cause__ or x.__context__) if x is not None else None
+        if x is None:
+            break
+        seen.append(str(x))
+    text = " ".join(seen).lower()
+    if "certificate" in text or "ssl" in text:
+        return "tls"
+    if "name or service" in text or "getaddrinfo" in text or "name resolution" in text:
+        return "dns"
+    return "timeout" if isinstance(e, httpx.ConnectTimeout) else ""
+
+
+CAUSES = {"dns": "der Name des Dienstes lässt sich nicht auflösen (DNS)", "refused": "die Verbindung wurde abgelehnt",
+          "timeout": "kein Verbindungsaufbau innerhalb von 15 s"}
+
+
 def network_error(e: Exception) -> VisionError:
     """Netzfehler -> verständliche Meldung (v0.38.6): kein Internet vs. KI zu langsam vs. Verbindung abgebrochen."""
     name = type(e).__name__
+    cause = _cause(e) if isinstance(e, (httpx.ConnectError, httpx.ConnectTimeout)) else ""
+    if cause == "tls":  # v0.38.30: hieß bis dahin fälschlich „Kein Internet“
+        return VisionError("Verbindung fehlgeschlagen: Das Sicherheitszertifikat der KI wird auf dem Server nicht anerkannt. Meist schaltet sich "
+                           "ein Virenscanner, Proxy oder Werbefilter in die HTTPS-Verbindung ein, oder die Uhrzeit des Servers ist falsch.", "tls")
     if isinstance(e, (httpx.ReadTimeout, httpx.WriteTimeout, httpx.PoolTimeout)):
         return VisionError("Zeitüberschreitung – die KI hat nicht rechtzeitig geantwortet (sie ist gerade langsam, "
                            "die Internetverbindung ist in Ordnung).", "timeout")
     if isinstance(e, (httpx.ConnectError, httpx.ConnectTimeout)):
-        return VisionError(f"Kein Internet – die KI ist vom Server aus nicht erreichbar ({name}). Netzwerk/DNS des Servers "
+        return VisionError(f"Kein Internet – die KI ist vom Server aus nicht erreichbar ({CAUSES.get(cause, name)}). Netzwerk/DNS des Servers "
                            "(bei Home Assistant: Einstellungen › System › Netzwerk) prüfen.", "offline")
     if isinstance(e, (httpx.RemoteProtocolError, httpx.ReadError, httpx.WriteError)):
         return VisionError(f"Die Verbindung zur KI ist abgebrochen ({name}).", "timeout")
@@ -72,9 +109,14 @@ def load_config(db) -> dict:
         a_model = DEFAULT_MODEL
     a_key = os.environ.get("LAGERWERK_VISION_API_KEY") or os.environ.get("ANTHROPIC_API_KEY") or sec.get("api_key") or ""
     g_key = os.environ.get("LAGERWERK_VISION_GEMINI_API_KEY") or os.environ.get("GEMINI_API_KEY") or sec.get("gemini_api_key") or ""
+    from . import ha
+
+    hc = ha.conn(db)
     conf = {"enabled": bool(pub.get("enabled")), "provider": pub.get("provider") if pub.get("provider") in PROVIDERS else DEFAULT_PROVIDER,
             "anthropic": {"api_key": a_key, "model": a_model},
-            "gemini": {"api_key": g_key, "model": clean_gemini_model(pub.get("gemini_model"))}}
+            "gemini": {"api_key": g_key, "model": clean_gemini_model(pub.get("gemini_model"))},
+            # v0.38.30: KI-Aufgabe in Home Assistant – kein eigener Schlüssel, nur der Zugang zu HA („api_key“ = eingerichtet)
+            "homeassistant": {"api_key": "ha" if hc else "", "model": clean_entity(pub.get("ha_entity")), "ha": hc}}
     return use_provider(conf, conf["provider"])
 
 
@@ -85,6 +127,11 @@ def use_provider(conf: dict, provider: str) -> dict:
     sub = conf.get(provider) or {}
     out.update(provider=provider, api_key=sub.get("api_key", ""), model=sub.get("model", ""))
     return out
+
+
+def clean_entity(v) -> str:
+    s = str(v or "").strip().lower()
+    return s if re.fullmatch(r"ai_task\.[a-z0-9_]{1,120}", s) else ""
 
 
 def clean_gemini_model(v) -> str:
@@ -277,18 +324,45 @@ def gemini_error(r: httpx.Response, model: str) -> VisionError:
     return VisionError(f"{text} Meldung der API: {raw}"[:500] if raw else text, kind)
 
 
+def _open(timeout, second: bool = False) -> httpx.AsyncClient:
+    """HTTP-Client der KI-Aufrufe. Zweiter Versuch (v0.38.30): nur IPv4 und zusätzlich die Zertifikate des Betriebssystems –
+    hilft bei halb kaputtem IPv6 im Heimnetz und bei eigenen Stammzertifikaten."""
+    if not second:
+        return httpx.AsyncClient(timeout=timeout)
+    import ssl
+
+    import certifi
+
+    ctx = ssl.create_default_context()
+    ctx.load_verify_locations(certifi.where())
+    return httpx.AsyncClient(timeout=timeout, transport=httpx.AsyncHTTPTransport(local_address="0.0.0.0", verify=ctx))  # noqa: S104
+
+
+async def _send(method: str, url: str, headers: dict, body: dict | None, timeout) -> httpx.Response:
+    first: Exception | None = None
+    for second in (False, True):
+        try:
+            async with _open(timeout, second) as client:
+                return await client.request(method, url, json=body, headers=headers)
+        except (httpx.ConnectError, httpx.ConnectTimeout) as e:  # Anfrage kam nie an: Wiederholen ist gefahrlos
+            log.warning("KI: Verbindung zu %s fehlgeschlagen (%s, %s)%s", httpx.URL(url).host, type(e).__name__, _cause(e) or "unbekannt",
+                        "" if second else " – neuer Versuch über IPv4")
+            first = first or e
+        except httpx.HTTPError as e:
+            raise network_error(e) from e
+    raise network_error(first) from first
+
+
 async def _request(method: str, url: str, headers: dict, body: dict | None, client: httpx.AsyncClient | None,
                    on_error, model: str, timeout: float | httpx.Timeout = TIMEOUT) -> dict:
     """Gemeinsamer HTTP-Weg beider Backends: Netzfehler und HTTP-Fehler -> VisionError im Klartext (mit kind)."""
-    own = client is None
-    client = client or httpx.AsyncClient(timeout=timeout)
-    try:
-        r = await client.request(method, url, json=body, headers=headers)
-    except httpx.HTTPError as e:
-        raise network_error(e) from e
-    finally:
-        if own:
-            await client.aclose()
+    if client is not None:
+        try:
+            r = await client.request(method, url, json=body, headers=headers)
+        except httpx.HTTPError as e:
+            raise network_error(e) from e
+    else:
+        r = await _send(method, url, headers, body, timeout)
     if r.status_code >= 400:
         raise on_error(r, model)
     try:
@@ -406,10 +480,22 @@ def gemini_thinking(model: str) -> dict | None:
     return None
 
 
+def gemini_sampling(model: str) -> bool:
+    """Darf „temperature“ mit? Neue Modelle (ab 3.6, 3.5 Flash-Lite, „-latest“) wollen sie nicht mehr – wie in der
+    Gemini-Integration von Home Assistant (v0.38.30)."""
+    low = (model or "").lower()
+    if low.startswith("gemini-3.5-flash-lite") or low.endswith("-latest"):
+        return False
+    m = re.match(r"gemini-(\d+)(?:\.(\d+))?", low)
+    return not m or (int(m.group(1)), int(m.group(2) or 0)) < (3, 6)
+
+
 def gemini_body(b64_images: list[str], prompt: str, max_tokens: int, json_mode: bool = True, model: str = "") -> dict:
     parts: list[dict] = [{"inline_data": {"mime_type": "image/jpeg", "data": b}} for b in b64_images]
     parts.append({"text": prompt})
-    gen: dict = {"maxOutputTokens": max_tokens + GEMINI_THINKING_HEADROOM, "temperature": 0.1}
+    gen: dict = {"maxOutputTokens": max_tokens + GEMINI_THINKING_HEADROOM}
+    if gemini_sampling(model):
+        gen["temperature"] = 0.1
     if json_mode:
         gen["responseMimeType"] = "application/json"
     if thinking := gemini_thinking(model):
@@ -449,9 +535,11 @@ async def _gemini_ask(b64_images: list[str], prompt: str, conf: dict, client, ma
     try:
         data = await _gemini_generate(conf, model, body, client)
     except VisionError as e:
-        if e.kind != "thinking" or "thinkingConfig" not in body["generationConfig"]:
+        extra = {"thinkingConfig", "temperature"} & set(body["generationConfig"])
+        if e.kind not in ("thinking", "other") or not extra or (e.kind == "other" and "400" not in str(e)):
             raise
-        body["generationConfig"].pop("thinkingConfig")  # Modell kennt die Einstellung nicht -> ohne
+        for k in extra:  # Modell kennt eine der Einstellungen nicht -> ohne
+            body["generationConfig"].pop(k)
         data = await _gemini_generate(conf, model, body, client)
     return gemini_text(data)
 
@@ -462,14 +550,80 @@ async def _gemini_check(conf: dict, client) -> dict:
     models = await gemini_models(conf, client)
     default = default_gemini_model(models)
     model = clean_gemini_model(conf.get("model")) or default or GEMINI_FALLBACK_MODEL
-    body = {"contents": [{"role": "user", "parts": [{"text": "Antworte nur mit: OK"}]}], "generationConfig": {"maxOutputTokens": 64}}
-    await _gemini_generate(conf, model, body, client)
+    # v0.38.30: derselbe Weg wie echte Anfragen (Denkzeit, JSON …) – vorher war der Test grün, obwohl echte Aufrufe scheiterten
+    await _gemini_ask([], 'Antworte nur mit dem JSON-Objekt {"ok": true}', {**conf, "model": model}, client, 64)
     hint = "" if not models or model in models else " (nicht in der Modellliste, funktioniert aber)"
     return {"ok": True, "provider": "gemini", "model": model, "models": models, "default": default,
             "message": f"Verbindung OK – Modell {model} antwortet{hint}. {len(models)} Modelle mit Bildeingabe verfügbar."}
 
 
-BACKENDS = {"anthropic": (_anthropic_ask, _anthropic_check), "gemini": (_gemini_ask, _gemini_check)}
+# ------------------------------------------------------------------ Backend: Home Assistant (ai_task, v0.38.30)
+def _ha_error(e) -> VisionError:
+    low = str(e).lower()
+    if e.kind == "failed" and ("quota" in low or "429" in low or "resource_exhausted" in low):
+        return VisionError(f"Kontingent der KI in Home Assistant erschöpft. {e}", "quota")
+    return VisionError(str(e), {"timeout": "timeout", "offline": "offline", "config": "key", "auth": "key"}.get(e.kind, "other"))
+
+
+async def _ha_entity(conf: dict) -> str:
+    """Gewählte KI-Aufgabe; ohne Wahl die einzige bzw. erste vorhandene."""
+    from . import ha
+
+    if conf.get("model"):
+        return conf["model"]
+    rows = sorted(s["entity_id"] for s in await ha.states(conf["homeassistant"]["ha"], "ai_task"))
+    if not rows:
+        raise VisionError("In Home Assistant ist keine KI-Aufgabe (ai_task) eingerichtet – dort z. B. die Integration „Google Gemini“ hinzufügen.", "model")
+    return rows[0]
+
+
+async def _ha_ask(b64_images: list[str], prompt: str, conf: dict, client, max_tokens: int) -> str:
+    """Derselbe Weg wie im Rezeptbuch: ai_task.generate_data. Fotos liegen dafür kurz im Medienordner von Home Assistant."""
+    from uuid import uuid4
+
+    from . import ha
+
+    c = (conf.get("homeassistant") or {}).get("ha")
+    if not c:
+        raise VisionError("Keine Verbindung zu Home Assistant eingerichtet.", "key")
+    media: list[str] = []
+    try:
+        data = {"task_name": "DaLiegt’s", "instructions": prompt, "entity_id": await _ha_entity(conf)}
+        for b in b64_images:
+            up = await ha.request(c, "POST", "/media_source/local_source/upload", data={"media_content_id": "media-source://media_source/local/."},
+                                  files={"file": (f"daliegts-{uuid4().hex}.jpg", base64.b64decode(b), "image/jpeg")})
+            media.append(up["media_content_id"])
+        if media:
+            data["attachments"] = [{"media_content_id": m, "media_content_type": "image/jpeg"} for m in media]
+        out = (await ha.call(c, "ai_task", "generate_data", data, response=True, timeout=100)).get("data")
+    except ha.HaError as e:
+        raise _ha_error(e) from e
+    finally:
+        for m in media:
+            try:
+                await ha.ws_command(c, {"type": "media_source/local_source/remove", "media_content_id": m})
+            except ha.HaError as e:
+                log.warning("KI: Foto-Kopie in Home Assistant nicht gelöscht: %s", e)
+    text = out if isinstance(out, str) else json.dumps(out, ensure_ascii=False) if out else ""
+    if not text.strip():
+        raise VisionError("Die KI hat kein verwertbares Ergebnis geliefert.", "answer")
+    return text
+
+
+async def _ha_check(conf: dict, client) -> dict:
+    from . import ha
+
+    try:
+        rows = sorted(s["entity_id"] for s in await ha.states(conf["homeassistant"]["ha"], "ai_task"))
+        entity = await _ha_entity(conf)
+    except ha.HaError as e:
+        raise _ha_error(e) from e
+    await _ha_ask([], "Antworte nur mit: OK", {**conf, "model": entity}, client, 20)
+    return {"ok": True, "provider": "homeassistant", "model": entity, "models": rows, "default": rows[0] if rows else "",
+            "message": f"Verbindung OK – {entity} antwortet."}
+
+
+BACKENDS = {"anthropic": (_anthropic_ask, _anthropic_check), "gemini": (_gemini_ask, _gemini_check), "homeassistant": (_ha_ask, _ha_check)}
 
 
 def _backend(conf: dict):
@@ -481,7 +635,7 @@ async def check(conf: dict, client: httpx.AsyncClient | None = None) -> dict:
     Liefert {"ok": True, "model", "message"} – bei Gemini zusätzlich "provider", "models" (mit Bildeingabe) und "default";
     Fehler als VisionError mit der Meldung der API."""
     if not conf.get("api_key"):
-        raise VisionError("Kein API-Schlüssel hinterlegt.")
+        raise VisionError("Keine Verbindung zu Home Assistant eingerichtet." if conf.get("provider") == "homeassistant" else "Kein API-Schlüssel hinterlegt.", "key")
     return await _backend(conf)[1](conf, client)
 
 

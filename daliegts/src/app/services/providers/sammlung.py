@@ -25,7 +25,7 @@ DEFAULTS = {
     "nightly_videos": False,  # Videos ohne Wert nachts per KI schätzen (nur Vorschläge)
     "book_market": "",  # optionaler Marktwert-Provider für Bücher (Schlüssel aus books.BOOK_MARKET_PROVIDERS)
 }
-SECRET_FIELDS = ("discogs_token", "google_key", "tmdb_key")
+SECRET_FIELDS = ("discogs_token", "google_key", "tmdb_key", "ebay_app_id", "ebay_cert_id")
 
 
 OLD_CONTACTS = {"https://daliegts.de", "http://daliegts.de", "daliegts.de"}  # frühere Vorgabe, oft unverändert gespeichert

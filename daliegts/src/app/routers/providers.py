@@ -53,7 +53,9 @@ def settings_page(request: Request, db: Session = Depends(get_db), ctx=Depends(r
                                                                "model": vconf["anthropic"]["model"],
                                                                "api_key": bool(vconf["anthropic"]["api_key"]),
                                                                "gemini_model": vconf["gemini"]["model"],
-                                                               "gemini_api_key": bool(vconf["gemini"]["api_key"])}})
+                                                               "gemini_api_key": bool(vconf["gemini"]["api_key"]),
+                                                               "ha_ready": bool(vconf["homeassistant"]["api_key"]),
+                                                               "ha_entity": vconf["homeassistant"]["model"]}})
 
 
 @router.post("/admin/info-provider")
@@ -98,6 +100,8 @@ async def settings_save(request: Request, db: Session = Depends(get_db), ctx=Dep
                  "model": (f.get("vision.model") or vision.DEFAULT_MODEL).strip()[:80]})
     if "vision.gemini_model" in f:
         vpub["gemini_model"] = vision.clean_gemini_model(f.get("vision.gemini_model"))
+    if "vision.ha_entity" in f:
+        vpub["ha_entity"] = vision.clean_entity(f.get("vision.ha_entity"))
     set_setting(db, "vision", vpub)
     vsec = dict(get_setting(db, "secret.vision", {}) or {})
     for field, key, clear in (("vision.api_key", "api_key", "vision.clear"), ("vision.gemini_api_key", "gemini_api_key", "vision.gemini_clear")):

@@ -83,14 +83,19 @@ async def estimate_one(item_id: int, request: Request, db: Session = Depends(get
     check(ctx, "prices", 1)
     item = _item(db, item_id)
     est, note = await val.estimate(db, item)
+    saved = False
     if est is not None:
+        market = item.kind in val.MEDIA_KINDS and est.source != "ki" and val.refreshable(item)  # v0.38.30: Preisquelle direkt eintragen
         val.offer(item, est)
+        saved = market and val.accept(item)
         audit.log(db, ctx.user_id, "update", "item", item.id, f"Wert geschätzt: {est.suggested} ({est.low}–{est.high}, {est.source})")
         db.commit()
     if _wants_json(request):
-        return JSONResponse({"ok": est is not None, "message": note, "suggestion": est.to_dict() if est else None})
+        return JSONResponse({"ok": est is not None, "message": note, "suggestion": est.to_dict() if est else None, "saved": bool(saved)})
     if est is None:
         flash(request, note, "warn")
+    elif saved:
+        flash(request, f"Wert ca. {val.de_money(item.collector_value)} gespeichert ({val.source_note(item)}).")
     else:
         flash(request, f"Schätzung: {val.de_money(est.suggested)} je {item.unit} (Spanne {val.de_money(est.low)}–{val.de_money(est.high)}) – "
                        "zum Übernehmen tippen.")
@@ -121,6 +126,23 @@ def reject_one(item_id: int, request: Request, db: Session = Depends(get_db), ct
     item.value_suggestion = None
     db.commit()
     return redirect(f"/artikel/{item.id}#preis")
+
+
+@router.post("/sammlung/werte")
+async def estimate_collection(request: Request, db: Session = Depends(get_db), ctx=Depends(require("items", 2))):
+    """„Werte schätzen“ (v0.38.30): alle angezeigten Medien ohne Wert, im Hintergrund, mit Zeitlimit und Ratenbegrenzung."""
+    check(ctx, "prices", 1)
+    f = await request.form()
+    ids = [int(x) for x in str(f.get("ids") or "").split(",") if x.isdigit()]
+    rows = db.scalars(select(Item.id).where(Item.id.in_(ids), Item.kind.in_(val.MEDIA_KINDS)))
+    todo = val.candidates(db, list(rows))
+    back = str(f.get("zurueck") or "")
+    back = back if back.startswith("/sammlung?") else "/sammlung?"
+    if not todo:
+        flash(request, "Alle angezeigten Medien haben schon einen Wert oder einen offenen Vorschlag.")
+        return redirect(back)
+    job, n = val.start_job(db, todo, label=f"Werte schätzen ({len(todo)})", limit=val.JOB_LIMIT)
+    return redirect(f"{back}{'' if back.endswith(('?', '&')) else '&'}wjob={job}")
 
 
 # ------------------------------------------------------------------ Sammelbestätigung

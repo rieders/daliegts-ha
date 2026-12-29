@@ -63,7 +63,13 @@ def nl2br(v: str) -> Markup:
     return Markup("<br>".join(escape(v or "").split("\n")))
 
 
-env.filters.update(safe_url=safe_url, ts=lambda v: datetime.fromtimestamp(v).strftime("%d.%m.%Y %H:%M"), qty=fmt_qty, dt=fmt_dt, img=image_url, si=format_si, nl2br=nl2br, euro=fmt_euro, price=fmt_price)
+def value_source(item) -> str:
+    from .services.valuation import source_note
+
+    return source_note(item)
+
+
+env.filters.update(value_source=value_source, safe_url=safe_url, ts=lambda v: datetime.fromtimestamp(v).strftime("%d.%m.%Y %H:%M"), qty=fmt_qty, dt=fmt_dt, img=image_url, si=format_si, nl2br=nl2br, euro=fmt_euro, price=fmt_price)
 env.globals.update(
     APP_NAME=APP_NAME, APP_VERSION=APP_VERSION, ITEM_KINDS=ITEM_KINDS, STOCK_MODES=STOCK_MODES, COARSE_LEVELS=COARSE_LEVELS,
     LOT_STATUS=LOT_STATUS, MOVEMENT_KINDS=MOVEMENT_KINDS, ORDER_STATUS=ORDER_STATUS, LOCATION_TYPES=LOCATION_TYPES, AREAS=AREAS, LEVELS=LEVELS,

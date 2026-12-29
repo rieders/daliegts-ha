@@ -37,6 +37,7 @@
         {% if b.condition %}<tr><th>Zustand</th><td>{{ b.condition }}</td></tr>{% endif %}
         <tr><th>Gelesen</th><td>{{ 'ja' if b.read else 'nein' }}{% if b.signed %} · ✍ signiert{% endif %}</td></tr>
         <tr><th>Marktwert</th><td>{% if b.market_value is not none %}<b>{{ b.market_value|euro if b.market_currency == 'EUR' else b.market_value ~ ' ' ~ b.market_currency }}</b>{% if b.market_checked_at %} <span class="small muted">Stand {{ b.market_checked_at|dt }}</span>{% endif %}{% else %}<span class="muted">nicht erfasst</span>{% endif %}
+          {% with value = b.market_value %}{% include "partials/media_value.html" %}{% endwith %}
           {% if market_provider and me.can('items', 2) %}<button class="btn sm" style="margin-left:6px" onclick="api('/api/v1/collection/books/{{ b.id }}/market').then(r => { toast(r.message); if (r.ok) location.reload() }).catch(e => toast(e.message))">Aktualisieren</button>{% endif %}</td></tr>
       </table>
       {% if b.isbn13 %}<div class="row" style="margin-top:8px">

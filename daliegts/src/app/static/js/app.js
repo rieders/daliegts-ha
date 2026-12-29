@@ -483,3 +483,29 @@ document.addEventListener("submit", async (ev) => {
   }
   lwGo(start.result);
 });
+
+// v0.38.30: Wert eines Mediums (Tonträger, Buch, Video) – schätzen, Vorschlag beantworten, von Hand eintragen
+function mediaValue(itemId) {
+  return {
+    busy: false, note: "", edit: false,
+    async estimate() {
+      this.busy = true; this.note = "Preise werden nachgeschlagen …";
+      try {
+        const r = await api(`/artikel/${itemId}/wert-schaetzen`);
+        if (r.ok) { location.reload(); return; }
+        this.note = r.message;
+      } catch (e) { this.note = "Fehler: " + e.message; }
+      this.busy = false;
+    },
+    async send(what, body) {
+      this.busy = true;
+      try {
+        const r = await fetch(lwUrl(`/artikel/${itemId}/${what}`), { method: "POST", credentials: "same-origin", headers: { "X-Lagerwerk": "1" }, body });
+        if (!r.ok) throw new Error(r.statusText || "Fehler " + r.status);
+        location.reload();
+      } catch (e) { this.note = "Fehler: " + e.message; this.busy = false; }
+    },
+    answer(what) { return this.send(what); },
+    manual(v) { return this.send("wert", new URLSearchParams({ wert: v })); },
+  };
+}

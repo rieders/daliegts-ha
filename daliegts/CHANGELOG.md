@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.38.30 – 2026-12-29
+
+### Sammlung: „Wert schätzen“ geht jetzt auch ohne KI
+- **Preisquellen zuerst, KI nur noch als letzter Weg:** Tonträger bei Discogs (über Discogs-ID, mit Token auch über den Barcode), Bücher bei Google Books über die ISBN, Videos über aktuelle eBay-Angebote zum Barcode (Median, ohne Versand).
+- **eBay braucht einen eigenen kostenlosen Schlüssel:** Verwaltung › Sammlung › Videos (App-ID und Cert-ID aus dem eBay-Entwicklerkonto). Verkaufte Artikel gibt eBay darüber nicht heraus, der Wert liegt daher eher zu hoch.
+- **Anzeige mit Herkunft**, z. B. „ca. 4,50 € (Discogs, 3 Angebote, 29.12.2026)“, dazu die Spanne. Google Books nennt oft den Preis des E-Books, das steht dann dabei.
+- **„✏️ Von Hand“** bei Tonträgern, Büchern und Videos. Ein eigener Wert hat Vorrang und wird nie überschrieben. KI-Schätzungen bleiben Vorschläge zum Übernehmen.
+- **„Werte schätzen (n)“** in der Sammlung schätzt alle angezeigten Medien ohne Wert im Hintergrund, mit Fortschritt und Abbrechen. Die Dienste werden geschont, nach 15 Minuten übernimmt der Nachtlauf den Rest. Neuer Filter „Wert: ohne / mit“.
+
+### KI: der echte Grund statt „keine KI eingerichtet oder keine Antwort“
+- Meldungen unterscheiden: ausgeschaltet, kein Schlüssel, Schlüssel ungültig, Kontingent erschöpft, Zeitüberschreitung, DNS, Zertifikat nicht anerkannt. Ein Zertifikatsfehler hieß bisher fälschlich „Kein Internet“.
+- **Behoben: Einstellungen, die neue Gemini-Modelle nicht mehr annehmen.** DaLiegt’s wählt automatisch das neueste Flash-Modell, schickte aber weiter die alte Einstellung „temperature“ mit.
+- **Behoben: „Verbindung testen“ konnte grün sein, obwohl echte Anfragen scheiterten.** Der Test nimmt jetzt denselben Weg.
+- Klappt der Verbindungsaufbau nicht, folgt ein zweiter Versuch über IPv4 mit den Zertifikaten des Betriebssystems.
+- **Neu: Anbieter „Home Assistant (KI-Aufgabe)“.** Nutzt die in Home Assistant eingerichtete KI, denselben Weg wie das Rezeptbuch, ohne eigenen Schlüssel. Fotos liegen dafür kurz im Medienordner von Home Assistant.
+
 ## v0.38.29 – 2026-12-29
 
 ### Videos: Händlertitel führen zum Film

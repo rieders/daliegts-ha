@@ -67,6 +67,17 @@
       {% if vision.gemini_api_key and can_edit %}<label class="inline small"><input type="checkbox" name="vision.gemini_clear" value="1"> Schlüssel löschen</label>{% endif %}
     </div>
 
+    <div data-vision-provider="homeassistant" x-show="prov === 'homeassistant'" {{ 'style="display:none"'|safe if vision.provider != 'homeassistant' }}>
+      <p class="small muted">Nutzt eine KI-Aufgabe (<code>ai_task</code>), die in Home Assistant schon eingerichtet ist – derselbe Weg wie im Rezeptbuch. Kein eigener Schlüssel nötig.
+        Welcher Dienst die Daten bekommt, bestimmt die gewählte KI-Aufgabe. Fotos liegen für die Dauer der Erkennung im Medienordner von Home Assistant und werden danach gelöscht.</p>
+      {% if not vision.ha_ready %}<p class="small" style="color:var(--warn)">Keine Verbindung zu Home Assistant: nur als HA-App verfügbar, sonst Adresse und Token unter WLED › Steckdose eintragen.</p>{% endif %}
+      <div class="fields"><div><label>KI-Aufgabe</label>
+        <select name="vision.ha_entity" id="ha-entity" {{ 'disabled' if not can_edit }}>
+          <option value="">automatisch (erste vorhandene)</option>
+          {% if vision.ha_entity %}<option value="{{ vision.ha_entity }}" selected>{{ vision.ha_entity }}</option>{% endif %}
+        </select><div class="small muted">„Verbindung testen“ lädt die vorhandenen KI-Aufgaben.</div></div></div>
+    </div>
+
     <div class="row" style="margin-top:6px">
       <button type="button" class="btn sm" onclick="visionCheck(this)">Verbindung testen</button>
       <button class="btn sm ghost" formaction="/admin/info-provider/vision/test" title="Erkennt ein gezeichnetes Testbild (gespeicherte Einstellungen – vorher speichern)">Testbild erkennen</button>
@@ -78,13 +89,17 @@
       async function visionCheck(btn) {
         const f = btn.form, out = document.getElementById("vision-check");
         const prov = (f.querySelector('input[name="vision.provider"]:checked') || {}).value || "anthropic";
-        const gem = prov === "gemini";
-        const key = f.elements[gem ? "vision.gemini_api_key" : "vision.api_key"].value;
-        const model = f.elements[gem ? "vision.gemini_model" : "vision.model"].value;
+        const gem = prov === "gemini", ha = prov === "homeassistant";
+        const key = ha ? "" : f.elements[gem ? "vision.gemini_api_key" : "vision.api_key"].value;
+        const model = f.elements[ha ? "vision.ha_entity" : gem ? "vision.gemini_model" : "vision.model"].value;
         btn.disabled = true; out.style.color = ""; out.textContent = "Teste Verbindung …";
         try {
           const r = await api("/api/v1/vision/check", { provider: prov, api_key: key, model: model });
           if (gem && r.models) fillGeminiModels(r.models, r.default, model);
+          if (ha && r.models) {
+            const sel = document.getElementById("ha-entity");
+            if (!sel.disabled) { sel.replaceChildren(new Option("automatisch (erste vorhandene)", ""), ...r.models.map((m) => new Option(m, m))); sel.value = model; }
+          }
           out.style.color = r.ok ? "var(--ok)" : "var(--err)";
           out.textContent = (r.ok ? "✓ " : "✗ ") + r.message;
         } catch (e) { out.style.color = "var(--err)"; out.textContent = "✗ " + e.message; }

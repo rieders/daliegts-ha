@@ -1,0 +1,25 @@
+{# v0.38.30: Wert eines Mediums – Schätzung aus Preisquellen, Vorschlag der KI, Eingabe von Hand. Erwartet: item, value, me; optional ebay #}
+{% set meta = item.value_meta or {} %}{% set sug = item.value_suggestion %}
+<div data-media-value="{{ item.id }}" x-data="mediaValue({{ item.id }})">
+  {% if value is not none and meta.source %}
+  <p class="value-line">{% if meta.source == 'manuell' %}<b>{{ value|euro }}</b> <span class="small muted">von Hand eingetragen{% if meta.date %}, {{ meta.date[8:10] }}.{{ meta.date[5:7] }}.{{ meta.date[:4] }}{% endif %}</span>
+    {% else %}<b>ca. {{ value|euro }}</b> <span class="small muted">({{ item|value_source }})</span>
+    {% if meta.low is not none and meta.high is not none and meta.low != meta.high %}<br><span class="small muted">Spanne {{ meta.low|euro }} bis {{ meta.high|euro }}</span>{% endif %}
+    {% if meta.reason %}<br><span class="small muted">{{ meta.reason }}</span>{% endif %}{% endif %}</p>
+  {% endif %}
+  {% if sug %}<div class="note">Vorschlag: <b>{{ sug.suggested|euro }}</b> (Spanne {{ sug.low|euro }} bis {{ sug.high|euro }}){% if sug.reason %}<div class="small muted">{{ sug.reason }}</div>{% endif %}
+    {% if me.can('items', 2) %}<div class="row" style="margin-top:6px"><button type="button" class="btn sm primary" :disabled="busy" @click="answer('wert-uebernehmen')">Übernehmen</button>
+      <button type="button" class="btn sm ghost" :disabled="busy" @click="answer('wert-verwerfen')">Verwerfen</button></div>{% endif %}</div>{% endif %}
+  {% if me.can('items', 2) %}
+  <div class="row" style="margin-top:8px">
+    <button type="button" class="btn sm" :disabled="busy" @click="estimate()">Wert schätzen</button>
+    <button type="button" class="btn sm ghost" @click="edit = !edit">✏️ Von Hand</button>
+    {% if ebay %}<a class="btn sm" href="{{ ebay }}" target="_blank" rel="noopener noreferrer">Verkauft bei eBay ↗</a>{% endif %}
+  </div>
+  <form class="row" x-show="edit" x-cloak style="margin-top:8px" @submit.prevent="manual($refs.val.value)">
+    <input x-ref="val" inputmode="decimal" aria-label="Wert in Euro" placeholder="Wert in €, leer = entfernen" value="{{ ('%.2f'|format(value))|replace('.', ',') if value is not none else '' }}" style="max-width:220px">
+    <button class="btn sm primary" :disabled="busy">Speichern</button>
+  </form>
+  {% elif ebay %}<a class="btn sm" href="{{ ebay }}" target="_blank" rel="noopener noreferrer">Verkauft bei eBay ↗</a>{% endif %}
+  <p class="small muted" x-show="note" x-cloak x-text="note" aria-live="polite"></p>
+</div>

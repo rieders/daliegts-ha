@@ -37,18 +37,10 @@
       </table>
       {% if v.tmdb_id %}<div class="row" style="margin-top:8px"><a class="btn sm" href="https://www.themoviedb.org/{{ v.tmdb_type or 'movie' }}/{{ v.tmdb_id }}" target="_blank" rel="noopener noreferrer">TMDb ↗</a></div>{% endif %}
     </div>
-    <div class="card" id="markt" x-data="videoValue({{ item.id }})">
+    <div class="card" id="markt">
       <h2 class="mt0">Wert</h2>
-      {% set meta = item.value_meta or {} %}{% set sug = item.value_suggestion %}
-      <p>{% if v.market_value is not none %}<b>{{ v.market_value|euro }}</b>{% if meta.estimated %} <span class="small muted">geschätzt{% if meta.source == 'ki' %} von der KI{% endif %}{% if meta.date %}, {{ meta.date[8:10] }}.{{ meta.date[5:7] }}.{{ meta.date[:4] }}{% endif %}</span>{% endif %}{% else %}<span class="muted">nicht erfasst</span>{% endif %}</p>
-      {% if sug %}<div class="note">Vorschlag: <b>{{ sug.suggested|euro }}</b> (Spanne {{ sug.low|euro }} bis {{ sug.high|euro }}){% if sug.reason %}<div class="small muted">{{ sug.reason }}</div>{% endif %}
-        {% if me.can('items', 2) %}<div class="row" style="margin-top:6px"><button type="button" class="btn sm primary" :disabled="busy" @click="answer('wert-uebernehmen')">Übernehmen</button>
-          <button type="button" class="btn sm ghost" :disabled="busy" @click="answer('wert-verwerfen')">Verwerfen</button></div>{% endif %}</div>{% endif %}
-      <div class="row" style="margin-top:8px">
-        {% if me.can('items', 2) %}<button type="button" class="btn sm" :disabled="busy" @click="estimate()" {% if not vision_active %}disabled title="In Verwaltung › Info-Provider die KI einrichten"{% endif %}>Wert schätzen</button>{% endif %}
-        <a class="btn sm" href="{{ ebay }}" target="_blank" rel="noopener noreferrer">Verkauft bei eBay ↗</a>
-      </div>
-      <p class="small muted" x-show="note" x-cloak x-text="note"></p>
+      {% if v.market_value is none %}<p class="muted">nicht erfasst</p>{% elif not (item.value_meta or {}).source %}<p><b>{{ v.market_value|euro }}</b></p>{% endif %}
+      {% with value = v.market_value %}{% include "partials/media_value.html" %}{% endwith %}
     </div>
     {% if others %}
     <div class="card" id="exemplare">

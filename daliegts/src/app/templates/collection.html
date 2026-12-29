@@ -6,7 +6,7 @@
 {% set rec_mode = art == 'tontraeger' %}{% set vid_mode = art == 'videos' %}{% set tot = totals.records if rec_mode else totals.videos if vid_mode else totals.books %}
 {% macro qs() -%}
 {%- set p = {'art': art, 'ansicht': ansicht, 'q': q, 'medium': filters.medium, 'genre': filters.genre, 'jahr': filters.jahr,
-             'digital': filters.digital, 'ort': filters.ort, 'reihe': filters.reihe, 'sprache': filters.sprache, 'gelesen': filters.gelesen} -%}
+             'digital': filters.digital, 'ort': filters.ort, 'reihe': filters.reihe, 'sprache': filters.sprache, 'gelesen': filters.gelesen, 'wert': filters.wert} -%}
 {%- set _ = p.update(kwargs) -%}
 /sammlung?{% for k, v in p.items() if v %}{{ k }}={{ v|urlencode }}{{ '&' if not loop.last }}{% endfor %}
 {%- endmacro %}
@@ -53,6 +53,17 @@
   <template x-if="st && st.messages && st.messages.length"><ul class="small muted"><template x-for="m in st.messages.slice(-5)"><li x-text="m"></li></template></ul></template>
 </div>
 {% endif %}
+{% if wjob %}
+<div class="card" data-value-job x-data="{st: null}" x-init="const tick = async () => { try { st = await api('/jobs/{{ wjob }}', undefined, 'GET'); } catch (e) { return; } if (!st.finished) setTimeout(tick, 1500); }; tick()">
+  <div class="row spread"><b x-text="st && st.finished ? 'Werte schätzen: fertig' : 'Werte schätzen …'">Werte schätzen …</b>
+    <button type="button" class="btn sm ghost" x-show="st && !st.finished" x-cloak @click="api('/jobs/{{ wjob }}/abbrechen')">Abbrechen</button>
+    <a class="btn sm" x-show="st && st.finished" x-cloak href="{{ qs() }}">Liste aktualisieren</a></div>
+  <progress style="width:100%" :max="st ? st.total : 1" :value="st ? st.done : 0"></progress>
+  <div class="small" x-text="st ? st.done + ' von ' + st.total + ' · ' + st.linked + ' eingetragen · ' + st.asked + ' Vorschläge der KI' : 'startet …'"></div>
+  <template x-if="st && st.messages.length"><ul class="small muted"><template x-for="m in st.messages.slice(-6)"><li x-text="m"></li></template></ul></template>
+  <p class="small muted" x-show="st && st.asked" x-cloak><a href="/wertvorschlaege">Vorschläge bestätigen</a></p>
+</div>
+{% endif %}
 
 <form class="card" method="get" action="/sammlung">
   <input type="hidden" name="art" value="{{ art }}"><input type="hidden" name="ansicht" value="{{ ansicht }}">
@@ -71,6 +82,7 @@
     <div><label>Gelesen</label><select name="gelesen"><option value="">egal</option><option value="ja" {{ 'selected' if filters.gelesen == 'ja' }}>ja</option><option value="nein" {{ 'selected' if filters.gelesen == 'nein' }}>nein</option></select></div>
     {% endif %}
     <div><label>Lagerort</label><select name="ort"><option value="">alle</option>{% if unplaced_n or filters.ort == 'ohne' %}<option value="ohne" {{ 'selected' if filters.ort == 'ohne' }}>ohne Lagerort ({{ unplaced_n }})</option>{% endif %}{% for lid, path, n in locations %}<option value="{{ lid }}" {{ 'selected' if filters.ort == lid|string }}>{{ path }} ({{ n }})</option>{% endfor %}</select></div>
+    <div><label>Wert</label><select name="wert"><option value="">egal</option><option value="ohne" {{ 'selected' if filters.wert == 'ohne' }}>ohne Wert</option><option value="mit" {{ 'selected' if filters.wert == 'mit' }}>mit Wert</option></select></div>
     <div class="row"><button class="btn primary">Filtern</button>{% if q or filters.values()|select|list %}<a class="btn ghost" href="/sammlung?art={{ art }}&ansicht={{ ansicht }}">Zurücksetzen</a>{% endif %}</div>
   </div>
 </form>
@@ -82,6 +94,10 @@
   </div>
   {% if rec_mode and me.can('items', 2) and totals.records.count %}
   <form method="post" action="/sammlung/tontraeger/marktwerte" class="inline"><button class="btn sm" title="Discogs: niedrigstes Angebot und Preisvorschlag zum Zustand">Marktwerte jetzt aktualisieren</button></form>
+  {% endif %}
+  {% if me.can('items', 2) and no_value %}
+  <form method="post" action="/sammlung/werte" class="inline"><input type="hidden" name="ids" value="{{ no_value|join(',') }}"><input type="hidden" name="zurueck" value="{{ qs() }}">
+    <button class="btn sm" title="Alle angezeigten ohne Wert: {{ 'Discogs' if rec_mode else 'eBay' if vid_mode else 'Google Books' }}, sonst KI">Werte schätzen ({{ no_value|length }})</button></form>
   {% endif %}
   {% if me.can('items', 2) and rows %}<button type="button" class="btn sm" @click="toggle()" x-text="on ? 'Auswahl beenden' : '☑ Auswählen'">☑ Auswählen</button>{% endif %}
 </div>

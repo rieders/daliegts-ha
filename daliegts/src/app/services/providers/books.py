@@ -214,6 +214,21 @@ class GoogleBooks(_Source):
                        language=(v.get("language") or "")[:5], pages=v.get("pageCount") or None,
                        genre=", ".join((v.get("categories") or [])[:2]), cover_url=cover, url=v.get("infoLink") or "")
 
+    async def price(self, isbn13: str) -> dict | None:
+        """v0.38.30: Preisangaben aus saleInfo (Euro): {"low", "high", "ebook"}. Google nennt oft nur den Preis des E-Books."""
+        r = await self._get(GB_BASE, {**self._params(f"isbn:{isbn13}", 5), "country": "DE"})
+        if r.status_code != 200:
+            raise ProviderError("Google Books: Anfragelimit erreicht – später erneut versuchen." if r.status_code == 429 else f"Google Books: Fehler {r.status_code}.")
+        prices, ebook = [], False
+        for it in (r.json() or {}).get("items") or []:
+            s = it.get("saleInfo") or {}
+            for k in ("retailPrice", "listPrice"):
+                p = s.get(k) or {}
+                if p.get("currencyCode") == "EUR" and isinstance(p.get("amount"), (int, float)) and p["amount"] > 0:
+                    prices.append(float(p["amount"]))
+                    ebook = ebook or bool(s.get("isEbook"))
+        return {"low": min(prices), "high": max(prices), "ebook": ebook} if prices else None
+
     async def isbn(self, isbn13: str) -> BookHit | None:
         r = await self._get(GB_BASE, self._params(f"isbn:{isbn13}", 5))
         items = (r.json() or {}).get("items") or [] if r.status_code == 200 else []

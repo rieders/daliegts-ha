@@ -60,6 +60,15 @@
         <div class="small"><a href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener noreferrer">Schlüssel erzeugen ↗</a> (TMDb-Konto › Einstellungen › API, private Nutzung)
           {% if has_tmdb and can_edit %} · <label class="inline small"><input type="checkbox" name="tmdb_key.clear" value="1"> Schlüssel löschen</label>{% endif %}</div></div>
     </div>
+    <div class="fields">
+      <div><label>eBay – App-ID (Client ID)</label>
+        <input type="password" name="ebay_app_id" autocomplete="off" placeholder="{{ 'gespeichert' if has_ebay else 'optional, für Preise' }}" {{ 'disabled' if not can_edit }}>
+        <div class="small"><a href="https://developer.ebay.com/my/keys" target="_blank" rel="noopener noreferrer">Schlüssel erzeugen ↗</a> (eBay-Entwicklerkonto › Application Keys › Production)</div></div>
+      <div><label>eBay – Cert-ID (Client Secret)</label>
+        <input type="password" name="ebay_cert_id" autocomplete="off" placeholder="{{ 'gespeichert' if has_ebay else 'optional, für Preise' }}" {{ 'disabled' if not can_edit }}>
+        <div class="small muted">„Wert schätzen“ nimmt den Median der aktuellen Angebote zum Barcode. Ohne Schlüssel schätzt die KI.
+          {% if has_ebay and can_edit %}<label class="inline small"><input type="checkbox" name="ebay_app_id.clear" value="1"> App-ID löschen</label> <label class="inline small"><input type="checkbox" name="ebay_cert_id.clear" value="1"> Cert-ID löschen</label>{% endif %}</div></div>
+    </div>
     <label class="inline"><input type="checkbox" name="upcitemdb" value="1" {{ 'checked' if conf.upcitemdb }} {{ 'disabled' if not can_edit }}> Barcodes bei UPCitemdb nachschlagen (frei, ohne Konto, 100 Anfragen am Tag; liefert den Händlertitel)</label><br>
     <label class="inline"><input type="checkbox" name="nightly_videos" value="1" {{ 'checked' if conf.nightly_videos }} {{ 'disabled' if not can_edit }}> Videos ohne Wert nachts von der KI schätzen lassen (höchstens 10 je Nacht, nur als Vorschlag zum Bestätigen)</label>
     <p class="small muted">Filmdaten und Poster: TMDb. This product uses the TMDB API but is not endorsed or certified by TMDB.</p>

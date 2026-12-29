@@ -854,22 +854,29 @@ class MediaRecord(Base, TimestampMixin):
         """Woher der Marktwert kommt (v0.37.5): „suggested“, „lowest“ (automatisch, hat Vorrang), sonst aus der
         eingefügten Verkaufsstatistik – Zustand eingetragen: Durchschnitt, sonst Niedrig; ohne Zustand: Niedrig, sonst
         Durchschnitt, sonst Hoch. „“ = kein Wert."""
+        src = (self.item.value_meta or {}).get("source") if self.item is not None and self.item.collector_value is not None else None
+        if src == "manuell":  # v0.38.30: von Hand hat Vorrang
+            return "manual"
         if self.market_suggested is not None:
             return "suggested"
         if self.market_lowest is not None:
             return "lowest"
         order = ("sales_median", "sales_low") if self.media_condition else ("sales_low", "sales_median", "sales_high")
-        return next((k for k in order if getattr(self, k) is not None), "")
+        return next((k for k in order if getattr(self, k) is not None), "estimate" if src == "ki" else "")
 
     @property
     def market_value(self) -> float | None:
         """Sammlerwert nach der Regel oben (auch „Wert der Sammlung“)."""
+        if self.market_source in ("manual", "estimate"):
+            return self.item.collector_value
         return {"suggested": self.market_suggested, "lowest": self.market_lowest, "sales_median": self.sales_median,
                 "sales_low": self.sales_low, "sales_high": self.sales_high}.get(self.market_source)
 
     @property
     def value_currency(self) -> str:
         """Währung des Marktwerts (die Statistik kann eine andere haben als der Abruf)."""
+        if self.market_source in ("manual", "estimate"):
+            return "EUR"
         return (self.sales_currency or "EUR") if self.market_source.startswith("sales_") else (self.market_currency or "EUR")
 
 

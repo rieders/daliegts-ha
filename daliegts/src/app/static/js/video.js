@@ -224,27 +224,3 @@ function videoScan(cfg) {
     moveAnswer(p, yes) { this.answer(p, { take: true, hit: p.hit, other: true, move_code: yes ? "yes" : "no" }); },
   };
 }
-
-// Detailseite: Wert schätzen lassen, Vorschlag übernehmen oder verwerfen (Wege aus v0.38.11)
-function videoValue(itemId) {
-  return {
-    busy: false, note: "",
-    async estimate() {
-      this.busy = true; this.note = "Die KI schätzt …";
-      try {
-        const r = await api(`/artikel/${itemId}/wert-schaetzen`);
-        if (r.ok) { location.reload(); return; }
-        this.note = r.message;
-      } catch (e) { this.note = "Fehler: " + e.message; }
-      this.busy = false;
-    },
-    async answer(what) {
-      this.busy = true;
-      try {
-        const r = await fetch(`/artikel/${itemId}/${what}`, { method: "POST", credentials: "same-origin", headers: { "X-Lagerwerk": "1" } });
-        if (!r.ok) throw new Error(r.statusText);
-        location.reload();
-      } catch (e) { this.note = "Fehler: " + e.message; this.busy = false; }
-    },
-  };
-}

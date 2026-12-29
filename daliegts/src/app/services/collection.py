@@ -481,10 +481,19 @@ def apply_market(rec: MediaRecord, lowest: float | None, suggested: float | None
     rec.market_for_sale = for_sale
     rec.market_checked_at = datetime.now().replace(microsecond=0)
     rec.market_error = (error or "")[:300]
-    rec.item.collector_value = rec.market_value
+    item = rec.item
+    if (item.value_meta or {}).get("source") != "manuell" and rec.auto_value is not None:  # v0.38.30: Herkunft und Spanne
+        lo = min(x for x in (lowest, suggested) if x is not None)
+        item.value_meta = {"estimated": True, "source": "discogs", "date": rec.market_checked_at.date().isoformat(), "low": lo,
+                           "high": rec.auto_value, "reason": "", "basis": f"Release {rec.discogs_id}" if rec.discogs_id else "",
+                           **({"offers": for_sale} if for_sale is not None else {})}
+        item.value_suggestion = None
+    item.collector_value = rec.market_value
 
 
 SOURCE_TEXT = {  # v0.37.5: Herkunft des Marktwerts für die Anzeige
+    "manual": "von Hand eingetragen",
+    "estimate": "Schätzung der KI",
     "suggested": "Preisvorschlag für Zustand {cond} (Discogs)",
     "lowest": "niedrigstes Angebot bei Discogs",
     "sales_median": "aus Discogs-Verkäufen (Durchschnitt), da derzeit kein Angebot",
@@ -612,8 +621,10 @@ def upsert_book(db: Session, data: dict, user_id: int | None, location_id: int |
         elif f in ("signed", "read"):
             setattr(book, f, _bool(v))
         elif f == "market_value":
-            book.market_value = _float(v)
-            book.market_checked_at = datetime.now().replace(microsecond=0) if book.market_value is not None else None
+            if _float(v) != book.market_value or created:  # unverändert: Herkunft (Google Books, KI) behalten
+                book.market_value = _float(v)
+                book.market_checked_at = datetime.now().replace(microsecond=0) if book.market_value is not None else None
+                item.value_meta = {"estimated": True, "source": "manuell", "date": datetime.now().date().isoformat()} if book.market_value is not None else None
         elif f == "market_currency":
             book.market_currency = (_str(v, 3) or "EUR").upper()
         elif f == "binding":
