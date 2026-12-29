@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 import base64
 
-from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Request, UploadFile
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -52,6 +52,8 @@ def item_json(db: Session, item: Item) -> dict:
 
 # ------------------------------------------------------------------ Seiten
 def _page(request: Request, db: Session, view: str, q: str, ort: str):
+    from ..services import vision
+
     rows = food.rows(db, only_due=view == "ablauf")
     due = rows if view == "ablauf" else [r for r in rows if r["state"] in ("expired", "soon")]
     if q:
@@ -62,7 +64,7 @@ def _page(request: Request, db: Session, view: str, q: str, ort: str):
     tc = TreeCache(db)
     places = sorted({(r["lot"].location_id, r["location"]) for r in food.rows(db) if r["location"]}, key=lambda x: x[1].lower())
     return render(request, "food.html", {"rows": rows, "view": view, "q": q, "ort": ort, "due": len(due), "stats": food.stats(db), "places": places, "tc": tc,
-                                         "REASONS": food.REASONS, "KINDS": food.EXPIRY_KINDS, "days_text": food.days_text, "rows_json": [_row(r) for r in rows]})
+                                         "REASONS": food.REASONS, "KINDS": food.EXPIRY_KINDS, "days_text": food.days_text, "vision_active": vision.active(db), "rows_json": [_row(r) for r in rows]})
 
 
 @router.get("/vorraete")
@@ -191,20 +193,23 @@ class ActIn(BaseModel):
     quantity: float | None = None
     reason: str = ""
     expiry: str = ""
+    expiry_kind: str = ""
     location: str | int | None = None
 
 
 @router.post(API + "/lots/{lot_id}/action", tags=["Vorräte"])
-def action(lot_id: int, body: ActIn, db: Session = Depends(get_db), ctx=Depends(require("stock", 2))):
-    """used | half | waste (reason) | frozen (expiry, location) | good (expiry)"""
+def action(lot_id: int, body: ActIn, tasks: BackgroundTasks, db: Session = Depends(get_db), ctx=Depends(require("stock", 2))):
+    """used | half | waste (reason) | frozen (expiry, location) | good (expiry) | date (expiry, expiry_kind) | nodate"""
     lot = _lot(db, lot_id)
     item = lot.item
     try:
-        food.act(db, lot, body.what, ctx.user_id, body.quantity, body.reason, food.parse_expiry(body.expiry), resolve_location(db, body.location))
+        food.act(db, lot, body.what, ctx.user_id, body.quantity, body.reason, food.parse_expiry(body.expiry), resolve_location(db, body.location), body.expiry_kind)
     except ValueError as e:
         db.rollback()
         raise HTTPException(400, str(e)) from e
     db.commit()
+    if body.what in ("date", "nodate"):
+        tasks.add_task(food_notify.expiry_changed, lot_id)
     return {"ok": True, "item": item_json(db, item)}
 
 

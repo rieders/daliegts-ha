@@ -1,0 +1,13 @@
+{# v0.38.35: der eine Weg für Foto-Uploads. Datei-Felder tragen nur data-photo, nie accept="image/…" oder capture:
+   Mit Bildfilter bietet die Home-Assistant-App (Android) selbst die Kamera-App an, und Android kann die HA-App dabei beenden.
+   change/click sind feste JS-Ausdrücke aus Vorlagen, nie Nutzereingaben. Außerhalb der HA-App ergänzt camera.js (lwPhotoInputs) den Filter. tests/test_v03835.py prüft jedes Datei-Feld darauf. #}
+{% macro photo_button(change, click='', text='Bild wählen', ha='🖼 Aus Galerie wählen', cls='btn sm ghost', types='', multiple=false, busy='', busy_text='') -%}
+<label class="{{ cls }}"{% if click %} @click="{{ click|safe }}"{% endif %}{% if busy %} :class="{disabled: {{ busy }}}"{% endif %}>
+  {%- if busy %}<span x-show="{{ busy }}" x-cloak>{{ busy_text }}</span><span x-show="!{{ busy }}">{% endif -%}
+  <span class="not-ha">{{ text }}</span><span class="ha-only">{{ ha }}</span>{% if busy %}</span>{% endif -%}
+  <input type="file" data-photo="{{ types }}" hidden{{ ' multiple' if multiple }}{% if busy %} :disabled="{{ busy }}"{% endif %} @change="{{ change|safe }}"></label>
+{%- endmacro %}
+
+{% macro photo_hint(why=false) -%}
+<p class="small muted ha-only">📷 Foto vorher mit der Kamera-App aufnehmen, dann hier auswählen.{% if why %} (Aus der Home-Assistant-App heraus startet DaLiegt’s keine Kamera, weil Android die App dabei beenden kann.){% endif %}</p>
+{%- endmacro %}

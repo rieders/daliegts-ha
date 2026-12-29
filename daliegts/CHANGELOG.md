@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.38.35 – 2026-12-29
+
+### 🏪 Lieferanten nach Bereich
+- **Jeder Lieferant hat Bereiche:** Elektronik/Bauteile, Lebensmittel (Laden), Sammlung, Sonstiges, auch mehrere. Vorhandene werden beim ersten Start automatisch eingeordnet, die Liste steht im Audit-Log. Ändern unter Lieferanten.
+- **Die Auswahl am Artikel zeigt nur passende Lieferanten**, mit „Alle anzeigen“ den Rest. Ein neuer Lieferant übernimmt den Bereich des Artikels.
+- **Lebensmittel haben „Laden hinzufügen“** statt der Elektronik-Form: Laden, Filiale, letzter Preis, Packungsgröße, Link, bevorzugt. Der Grundpreis wird sofort ausgerechnet, auch bei verschiedenen Packungsgrößen je Laden.
+- **Gleiche Läden wie im Preisverlauf:** Läden aus Kassenbons sind jetzt Lieferanten im Bereich Lebensmittel, ohne Dubletten („REWE Markt GmbH“ = „REWE“). Der letzte Preis vom Bon steht am Artikel, ein dort eingetragener Preis im Verlauf.
+
+### 📅 MHD ändern
+- **Datum antippen und ändern** oder entfernen: auf der Artikelseite am Bestand, in „Vorräte“ und „Läuft bald ab“ und auf der Scan-Karte („📅 MHD ändern“). Mit derselben Schnelleingabe wie beim Erfassen.
+- Jede Änderung steht in der Historie und im Audit-Log. Die Sensoren in Home Assistant stimmen sofort, die Mitteilung von heute und der Kalender werden nachgeführt.
+
+### 📷 Fotos in der Home-Assistant-App
+- **MHD per Foto:** in der App jetzt „Aus Galerie wählen“ mit dem Hinweis, das Foto vorher mit der Kamera-App aufzunehmen. Ein laufender Scanner in der Seite wird vorher gestoppt.
+- **Ein gemeinsamer Weg für alle Foto-Felder** (Cover, Artikelbild, Bon, MHD, Erkennung). Kein Feld meldet der App mehr einen Bildtyp, deshalb bietet sie dort keine Kamera an. Ein automatischer Test prüft jedes Datei-Feld.
+
 ## v0.38.34 – 2026-12-29
 
 ### Abhängigkeiten geprüft

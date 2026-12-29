@@ -1,7 +1,8 @@
-<form method="post" action="/artikel/{{ item.id }}/bezugsquelle" style="margin-top:6px">
+<form method="post" action="/artikel/{{ item.id }}/bezugsquelle" style="margin-top:6px" x-data="{all: false}">
   <input type="hidden" name="id" value="{{ spx.id if spx else '' }}">
   <div class="fields">
-    <div><label>Lieferant</label><input name="supplier" list="suppliers-dl" value="{{ spx.supplier.name if spx else '' }}" placeholder="z. B. Reichelt" required></div>
+    <div><label>Lieferant</label><input name="supplier" list="suppliers-dl" :list="all ? 'suppliers-all-dl' : 'suppliers-dl'" value="{{ spx.supplier.name if spx else '' }}" placeholder="z. B. {{ 'Discogs' if item.kind in ('tontraeger', 'buch', 'video') else 'Reichelt' }}" required>
+      <button type="button" class="linkbtn plain small" @click="all = !all" x-text="all ? 'Nur passende' : 'Alle anzeigen'">Alle anzeigen</button></div>
     <div><label>Bestellnummer beim Lieferanten{% if online_active %} <a href="/artikel/{{ item.id }}/online" class="small">🔎 online suchen</a>{% endif %}</label><input name="sku" value="{{ spx.sku if spx else '' }}" placeholder="z. B. BC 547C"></div>
     <div><label>Verpackungseinheit (Stück je Packung)</label><input name="pack_qty" value="{{ spx.pack_qty|qty if spx else '1' }}" inputmode="decimal"></div>
     {% if me.can('prices', 2) %}
@@ -16,4 +17,3 @@
   <label class="inline"><input type="checkbox" name="obsolete" value="1" {{ 'checked' if spx and spx.obsolete }}> nicht mehr lieferbar</label>
   <div><button class="btn primary sm" style="margin-top:8px">Speichern</button></div>
 </form>
-<datalist id="suppliers-dl">{% for s in suppliers %}<option value="{{ s.name }}">{% endfor %}</datalist>

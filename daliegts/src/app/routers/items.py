@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 from datetime import date
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Request, UploadFile
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
@@ -373,6 +373,17 @@ async def item_new(request: Request, db: Session = Depends(get_db), ctx=Depends(
     return redirect(f"/artikel/{item.id}")
 
 
+def _food_context(db: Session, item: Item) -> dict:
+    """Lebensmittel: MHD je Bestand antippbar, Läden statt Bezugsquellen (v0.38.35)."""
+    from ..services import food, vision
+    from ..services import prices as price_svc
+    from .food import item_json
+
+    f = food.of_item(db, item.id)
+    return {"food_lots": {x["id"]: x for x in item_json(db, item)["lots"]}, "KINDS": food.EXPIRY_KINDS, "vision_active": vision.active(db), "shops": price_svc.shop_rows(db, item),
+            "pack": {"qty": f"{f.pack_qty:g}".replace(".", ",") if f and f.pack_qty else "", "unit": f.pack_unit if f else ""}, "SOURCES": price_svc.SOURCES}
+
+
 @router.get("/artikel/{item_id}")
 def item_detail(item_id: int, request: Request, db: Session = Depends(get_db), ctx=Depends(require("items", 1))):
     item = _item_or_404(db, item_id)
@@ -409,6 +420,10 @@ def item_detail(item_id: int, request: Request, db: Session = Depends(get_db), c
     from ..services.labeldesign import spool_templates
 
     spool_tpls = spool_templates(db) if item.kind == "filament" else None
+    from ..services import suppliers as supsvc
+
+    sup_all = list(db.scalars(select(Supplier).where(Supplier.active.is_(True)).order_by(Supplier.name)))
+    food_ctx = _food_context(db, item) if item.kind == supsvc.FOOD else {}
     return render(request, "item_detail.html", {
         "spool_tpls": spool_tpls, "item": item, "tc": tc, "moves": moves, "eqs": eqs, "attachments": attachments, "sparts": sparts, "prices": prices,
         "loans": loans, "users": users, "web_links": web_links, "cat_path": category_path(item.category), "catalog": catalog,
@@ -416,7 +431,7 @@ def item_detail(item_id: int, request: Request, db: Session = Depends(get_db), c
         "walls_of": {lot.id: w.id for lot in item.lots if (w := walls.wall_of(lot.location)) is not None},
         "need": need, "offers": (offers := pur.offers_for(item, need, sparts)), "shop_link": pur.shop_link, "format_tiers": pur.format_tiers,
         "price": (psum := pur.price_summary(item, offers)), "pv": price_view(item, psum), "value_sources": VALUE_SOURCES, "ship_for": pur.shipping_for, "price_basis": popts.get("price_basis") or "brutto", "is_marketplace": pur.is_marketplace,
-        "search_link": pur.search_link, "suppliers": list(db.scalars(select(Supplier).where(Supplier.active.is_(True)).order_by(Supplier.name))),
+        "search_link": pur.search_link, "suppliers": supsvc.for_kind(sup_all, item.kind), "suppliers_all": sup_all, **food_ctx,
         "on_list": db.scalar(select(ShoppingItem).where(ShoppingItem.item_id == item.id, ShoppingItem.status.in_(("open", "ordered"))).limit(1)),
         "online_active": bool(_active_providers(db)),
         "open_questions": _open_questions(db, item.id),
@@ -802,12 +817,17 @@ def lot_confirm(lot_id: int, request: Request, db: Session = Depends(get_db), ct
 
 
 @router.post("/lot/{lot_id}/bearbeiten")
-def lot_edit(lot_id: int, request: Request, batch: str = Form(""), serial: str = Form(""), status: str = Form("ok"), notes: str = Form(""),
+def lot_edit(lot_id: int, request: Request, tasks: BackgroundTasks, batch: str = Form(""), serial: str = Form(""), status: str = Form("ok"), notes: str = Form(""),
              expiry: str = Form(""), db: Session = Depends(get_db), ctx=Depends(require("stock", 2))):
+    from ..services import food, food_notify
+
     lot = _lot(db, lot_id)
+    exp = date.fromisoformat(expiry) if expiry else None
+    if lot.item.kind == food.KIND:  # Lebensmittel: gleicher Weg wie „MHD ändern“ (v0.38.35)
+        if food.set_expiry(db, lot, exp, user_id=ctx.user_id):
+            tasks.add_task(food_notify.expiry_changed, lot.id)
     before = audit.snapshot(lot)
-    lot.batch, lot.serial, lot.status, lot.notes = batch, serial, status, notes
-    lot.expiry = date.fromisoformat(expiry) if expiry else None
+    lot.batch, lot.serial, lot.status, lot.notes, lot.expiry = batch, serial, status, notes, exp
     audit.log(db, ctx.user_id, "update", "lot", lot.id, f"Bestand {lot.code} geändert", audit.diff(before, audit.snapshot(lot)))
     db.commit()
     return back(request, f"/artikel/{lot.item_id}")

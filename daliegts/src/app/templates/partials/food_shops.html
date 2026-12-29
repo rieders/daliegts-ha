@@ -1,0 +1,16 @@
+{# v0.38.35: Läden eines Lebensmittels – letzter Preis, Grundpreis, Filiale. Preise kommen aus dem Preisverlauf (Bons, von Hand). #}
+{% from "partials/food_shop_form.html" import shop_form with context %}
+{% for x in shops %}
+<div class="shop-row" data-shop="{{ x.name }}" style="border-bottom:1px solid var(--border);padding:6px 0" x-data="{edit:false}">
+  <div class="row spread">
+    <div style="min-width:0"><b>{{ x.name }}</b>{% if x.branch %} <span class="muted">{{ x.branch }}</span>{% endif %}{% if x.best %} <span class="badge ok">am günstigsten</span>{% endif %}{% if x.preferred %} <span class="badge">bevorzugt</span>{% endif %}
+      <div class="small">{% if x.point %}<b>{{ x.point.price|euro }}</b>{{ '/kg' if x.point.unit == 'kg' }}{% if x.point.base_unit != 'Stk' and x.point.unit != 'kg' %} · {{ x.point.base_price|euro }}/{{ x.point.base_unit }}{% endif %}{% if x.point.promo %} <span class="badge">Aktion</span>{% endif %} <span class="muted">{{ x.point.date|dt }}, {{ SOURCES.get(x.point.source, x.point.source) }}</span>{% else %}<span class="muted">kein Preis</span>{% endif %}{% if x.size_text %} <span class="muted">· {{ x.size_text }}</span>{% endif %}</div></div>
+    <div class="row">{% if x.url|safe_url %}<a class="btn sm" href="{{ x.url|safe_url }}" target="_blank" rel="noopener noreferrer">↗</a>{% endif %}
+      {% if x.id and me.can('purchasing', 3) %}<form method="post" action="/artikel/{{ item.id }}/einkaufsliste" class="inline"><input type="hidden" name="supplier_part_id" value="{{ x.id }}"><button class="btn sm" title="Für diesen Laden auf die Einkaufsliste">🛒</button></form>{% endif %}
+      {% if me.can('items', 2) %}<button type="button" class="btn sm" @click="edit = !edit" aria-label="{{ x.name }} bearbeiten">✎</button>{% endif %}</div>
+  </div>
+  {% if me.can('items', 2) %}<div x-show="edit" x-cloak>{{ shop_form(x) }}
+    {% if x.id %}<form method="post" action="/bezugsquelle/{{ x.id }}/loeschen" style="margin-top:4px"><button class="btn sm danger" data-confirm="Laden entfernen? Die Preise im Verlauf bleiben.">Entfernen</button></form>{% endif %}</div>{% endif %}
+</div>
+{% else %}<p class="small muted">Noch kein Laden. Läden und Preise kommen auch von selbst, wenn du Kassenbons erfasst.</p>{% endfor %}
+{% if me.can('prices') %}<p class="small"><a href="/preise/artikel/{{ item.id }}">📈 Preisverlauf</a></p>{% endif %}

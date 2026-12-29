@@ -2,14 +2,15 @@
 {% block title %}Kassenbon erfassen{% endblock %}
 {% block head %}<script src="/static/js/prices.js?v={{ APP_VERSION }}" defer></script>{% endblock %}
 {% block content %}
+{% from "partials/photo.html" import photo_button, photo_hint %}
 <div class="breadcrumb"><a href="/vorraete">Vorräte</a> / <a href="/preise">Preise</a></div>
 <h1>Kassenbon erfassen</h1>
 <div x-data="receiptNew('{{ today }}')">
   <div class="card" x-show="!r">
     <p class="mt0">PDF-Bon (z. B. REWE-eBon) oder {% if vision_active %}bis zu 3 Fotos eines Bons. Fotos liest die eingerichtete KI.{% else %}Foto. Für Fotos zuerst unter <a href="/admin/info-provider#vision">Verwaltung › Info-Provider</a> die KI einrichten, PDF geht auch ohne.{% endif %}</p>
-    <div class="row"><label class="btn primary" :class="{disabled: busy}"><span x-text="busy ? '⏳ Bon wird gelesen …' : '🧾 Foto oder PDF wählen'"></span><input type="file" accept="image/*,application/pdf" multiple hidden :disabled="busy" @change="read($event)"></label>
+    <div class="row">{{ photo_button('read($event)', text='🧾 Foto oder PDF wählen', ha='🧾 Foto oder PDF wählen', cls='btn primary', types='image/*,application/pdf', multiple=true, busy='busy', busy_text='⏳ Bon wird gelesen …') }}
       <button type="button" class="btn" @click="blank()">Von Hand eintragen</button></div>
-    <p class="small muted ha-only">📷 Foto vorher mit der Kamera-App aufnehmen, dann hier auswählen.</p>
+    {{ photo_hint() }}
     <p class="small muted">Gespeichert wird erst nach deiner Bestätigung. Die Datei selbst wird nicht behalten.</p>
   </div>
   <p class="note" x-show="err" x-cloak style="background:var(--err-bg)"><span x-text="err"></span> <button type="button" class="btn sm" x-show="dup" @click="save(true)">Trotzdem speichern</button></p>

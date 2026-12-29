@@ -10,14 +10,48 @@ function foodPlus(n, unit) {  // Kurzwahl: heute + n Wochen/Monate/Jahre als JJJ
 const foodDate = (iso) => (iso ? iso.split("-").reverse().join(".") : "");
 const foodNum = (v) => String(+(+v).toFixed(3)).replace(".", ",");
 
+// Schnelleingabe fürs Datum (partials/mhd.html), beim Erfassen und beim Ändern gleich (v0.38.35). mhd(): Ziel {expiry, expiry_kind}
+function mhdInput() {
+  return {
+    dateText: "", dateErr: "", photoBusy: false,
+    mhdSet(iso) { this.mhd().expiry = iso; this.dateText = foodDate(iso); this.dateErr = ""; },
+    quick(n, u) { this.mhdSet(foodPlus(n, u)); },
+    wheel(iso) { this.mhdSet(iso); },
+    async typed() {
+      const o = this.mhd();
+      this.dateErr = "";
+      if (!this.dateText.trim()) { o.expiry = ""; return true; }
+      if (this.dateText === foodDate(o.expiry)) return true;
+      try { o.expiry = (await api("/api/v1/food/date", { raw: this.dateText })).date; this.dateText = foodDate(o.expiry); return true; }
+      catch (e) { o.expiry = ""; this.dateErr = e.message; return false; }
+    },
+    async photo(ev) {
+      const f = ev.target.files[0];
+      ev.target.value = "";
+      if (!f) return;
+      this.photoBusy = true; this.dateErr = "";
+      const fd = new FormData(); fd.append("photo", f);
+      try { const r = await api("/api/v1/food/mhd-foto", fd); this.mhdSet(r.date); this.mhd().expiry_kind = r.kind; } catch (e) { this.dateErr = e.message; }
+      this.photoBusy = false;
+    },
+  };
+}
+
 // Aktionen eines Bestands. after(item): Seite nachführen
 function foodLot(lot, after) {
   return {
-    lot, busy: false, ask: "", reason: "abgelaufen", date: "", place: "",
+    ...mhdInput(),
+    lot, busy: false, ask: "", reason: "abgelaufen", date: "", place: "", ed: { expiry: "", expiry_kind: "mhd" },
+    mhd() { return this.ed; },
+    async saveDate() {
+      if (!(await this.typed())) return;
+      if (!this.ed.expiry) { this.dateErr = "Bitte ein Datum angeben."; return; }
+      await this.act("date", { ...this.ed });
+    },
     open(what) {
       this.ask = this.ask === what ? "" : what;
       if (what === "frozen") this.date = foodPlus(3, "M");
-      if (what === "date") this.date = "";
+      if (what === "date") { this.ed = { expiry: "", expiry_kind: this.lot.kind || "mhd" }; this.mhdSet(this.lot.expiry || ""); }
       if (what === "good") this.date = foodPlus(1, "W");
       if (what === "waste") this.reason = this.lot.state === "expired" ? "abgelaufen" : "verdorben";
     },
@@ -26,11 +60,29 @@ function foodLot(lot, after) {
       this.busy = true;
       try {
         const r = await api(`/api/v1/food/lots/${this.lot.id}/action`, { what, ...(extra || {}) });
-        toast({ used: "✅ Verbraucht: ", half: "½ verbraucht: ", waste: "🗑 Weggeworfen: ", frozen: "❄️ Eingefroren: ", good: "👍 Neues Datum: ", date: "📅 Datum eingetragen: " }[what] + this.lot.name);
+        toast({ used: "✅ Verbraucht: ", half: "½ verbraucht: ", waste: "🗑 Weggeworfen: ", frozen: "❄️ Eingefroren: ", good: "👍 Neues Datum: ", date: "📅 Datum gespeichert: ", nodate: "📅 Datum entfernt: " }[what] + this.lot.name);
         this.ask = "";
+        this.lot = r.item.lots.find((l) => l.id === this.lot.id) || this.lot;
         if (after) after(r.item);
       } catch (e) { toast("Fehler: " + e.message, 4500); }
       this.busy = false;
+    },
+  };
+}
+
+// Laden an der Artikelseite: Grundpreis schon beim Tippen
+function foodShop(d) {
+  const num = (v) => { const s = String(v ?? "").trim(); return +(s.includes(",") ? s.replace(/\./g, "").replace(",", ".") : s) || 0; };
+  return {
+    ...d, all: false,
+    base() {
+      const p = num(this.price), q = num(this.size);
+      if (!(p > 0)) return "";
+      const eur = (v, u) => v.toFixed(2).replace(".", ",") + " €/" + u;
+      if (this.unit === "kg") return eur(p, "kg");
+      if (!(q > 0)) return "";
+      const [u, n] = { g: ["kg", 1000], kg: ["kg", 1], ml: ["l", 1000], l: ["l", 1], Stk: ["Stk", 1] }[this.sizeUnit] || ["Stk", 1];
+      return eur((p / q) * n, u);
     },
   };
 }
@@ -53,7 +105,9 @@ function foodScan(cfg) {
   const empty = () => ({ item_id: null, name: "", ingredient: "", brand: "", pack: "", unit: "Stk", quantity: 1, expiry: "", expiry_kind: "mhd", barcode: "", category: "", image_url: "" });
   return {
     ...cameraMixin(),
-    input: "", busy: false, item: null, lotId: null, form: null, note: "", dateText: "", dateErr: "", location: cfg.location || "", saved: [], photoBusy: false,
+    ...mhdInput(),
+    mhd() { return this.form; },
+    input: "", busy: false, item: null, lotId: null, form: null, note: "", location: cfg.location || "", saved: [],
     init() {
       if (!this.location) this.location = lwPlace.code();
       window.addEventListener("lw:place", (e) => { if (e.detail) this.location = e.detail.code; });
@@ -96,24 +150,6 @@ function foodScan(cfg) {
       const i = this.item;
       this.dateText = ""; this.dateErr = "";
       this.form = { ...empty(), item_id: i.id, name: i.name, ingredient: i.ingredient, brand: i.brand, unit: i.unit, pack: i.pack_qty ? foodNum(i.pack_qty) + " " + i.pack_unit : "" };
-    },
-    quick(n, u) { this.form.expiry = foodPlus(n, u); this.dateText = foodDate(this.form.expiry); this.dateErr = ""; },
-    wheel(iso) { this.form.expiry = iso; this.dateText = foodDate(iso); this.dateErr = ""; },
-    async typed() {
-      this.dateErr = "";
-      if (!this.dateText.trim()) { this.form.expiry = ""; return true; }
-      if (this.dateText === foodDate(this.form.expiry)) return true;
-      try { this.form.expiry = (await api("/api/v1/food/date", { raw: this.dateText })).date; this.dateText = foodDate(this.form.expiry); return true; }
-      catch (e) { this.form.expiry = ""; this.dateErr = e.message; return false; }
-    },
-    async photo(ev) {
-      const f = ev.target.files[0];
-      ev.target.value = "";
-      if (!f) return;
-      this.photoBusy = true; this.dateErr = "";
-      const fd = new FormData(); fd.append("photo", f);
-      try { const r = await api("/api/v1/food/mhd-foto", fd); this.wheel(r.date); this.form.expiry_kind = r.kind; } catch (e) { this.dateErr = e.message; }
-      this.photoBusy = false;
     },
     async save() {
       if (this.busy || !(await this.typed())) return;

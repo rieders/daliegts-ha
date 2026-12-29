@@ -1,10 +1,11 @@
 {# v0.38.32: ein Bestand mit Aktionen. l: JS-Ausdruck des Bestands, after: JS-Ausdruck (item) => … #}
+{% from "partials/mhd.html" import mhd_edit %}
 {% macro food_lot(l, after, REASONS, head=true) -%}
 <div class="food-lot" x-data="foodLot({{ l }}, {{ after }})" :data-lot="lot.id" :class="lot.state">
   <div class="row spread top">
     <div class="grow" style="min-width:0">{% if head %}<a class="food-name" :href="lwUrl('/vorraete/erfassen?artikel=' + lot.item_id)"><b x-text="lot.name"></b></a>{% endif %}
       <div class="small muted" x-text="[lot.amount, lot.unit === 'Stk' && lot.quantity !== 1 ? lot.count : '', lwPlace.short(lot.location) || 'ohne Ort'].filter(Boolean).join(' · ')"></div></div>
-    <div class="food-date"><b x-text="lot.when"></b><br><span class="small" x-text="lot.expiry ? (lot.kind === 'verbrauch' ? 'zu verbrauchen bis ' : 'MHD ') + foodDate(lot.expiry) : ''"></span></div>
+    {% if me.can('stock', 2) %}<button type="button" class="food-date" @click="open('date')" :aria-label="lot.expiry ? 'MHD ändern' : 'MHD nachtragen'">{% else %}<div class="food-date">{% endif %}<b x-text="lot.when"></b><br><span class="small" x-text="lot.expiry ? (lot.kind === 'verbrauch' ? 'zu verbrauchen bis ' : 'MHD ') + foodDate(lot.expiry) : ''"></span>{% if me.can('stock', 2) %}</button>{% else %}</div>{% endif %}
   </div>
   {% if me.can('stock', 2) %}
   <div class="row food-acts">
@@ -13,13 +14,14 @@
     <button type="button" class="btn sm" :disabled="busy" @click="act('half')">½ übrig</button>
     <button type="button" class="btn sm" :class="{active: ask === 'waste'}" @click="open('waste')" x-text="lot.state === 'expired' ? '🗑 Wegwerfen' : '🗑 Weggeworfen'"></button>
     <button type="button" class="btn sm" x-show="lot.state !== 'expired'" @click="open('frozen')">❄️ Eingefroren</button>
-    <button type="button" class="btn sm" x-show="!lot.expiry" @click="open('date')">📅 MHD nachtragen</button>
+    <button type="button" class="btn sm" :class="{active: ask === 'date'}" @click="open('date')" x-text="lot.expiry ? '📅 MHD ändern' : '📅 MHD nachtragen'"></button>
     <button type="button" class="btn sm" x-show="lot.state === 'expired'" @click="open('good')">👍 Noch gut</button>
   </div>
   <form class="row food-ask" x-show="ask === 'waste'" x-cloak @submit.prevent="act('waste', {reason})"><select x-model="reason" aria-label="Grund">{% for k, v in REASONS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select><button class="btn sm danger" :disabled="busy">Wegwerfen</button></form>
-  <form class="row food-ask" x-show="['frozen', 'good', 'date'].includes(ask)" x-cloak @submit.prevent="act(ask, {expiry: date, location: ask === 'frozen' ? $el.querySelector('[data-locpicker]').value : ''})">
+  <form class="row food-ask" x-show="['frozen', 'good'].includes(ask)" x-cloak @submit.prevent="act(ask, {expiry: date, location: ask === 'frozen' ? $el.querySelector('[data-locpicker]').value : ''})">
     <label class="inline">Neues Datum <input type="text" x-model="date" required placeholder="0327 oder 15.03.27" autocomplete="off" inputmode="numeric" style="width:150px"> <input type="date" :value="date" @change="date = $event.target.value" aria-label="Datum auswählen" style="width:auto"></label>
     <span x-show="ask === 'frozen'"><input type="text" data-locpicker placeholder="neuer Ort, leer = wie bisher" aria-label="Neuer Lagerort"></span><button class="btn sm primary" :disabled="busy">Speichern</button></form>
+  {{ mhd_edit(KINDS, vision_active and me.can('items', 3)) }}
   {% endif %}
 </div>
 {%- endmacro %}

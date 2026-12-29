@@ -4,6 +4,7 @@
 {% from "partials/labelopt.html" import labelopt, printbtn with context %}
 {% block title %}{{ loc.name }}{% endblock %}
 {% block content %}
+{% from "partials/photo.html" import photo_button, photo_hint %}
 <div class="breadcrumb"><a href="/orte">Lagerorte</a>{% for aid in path_ids %} / <a href="/orte/{{ aid }}">{{ tc.nodes[aid].name }}</a>{% endfor %}</div>
 <div class="row spread top">
   <div>
@@ -123,8 +124,8 @@
       <label>Beschreibung (z. B. „hinter der Tür links“)</label><textarea name="description" rows="2">{{ loc.description }}</textarea>
       <label>Foto</label>
       <div class="row"><button type="button" class="btn sm not-ha" data-camera="input[name=photo]" data-camera-title="Foto: {{ loc.name }}">📷 Fotografieren</button>
-        <input type="file" name="photo" accept="image/*" class="grow" title="Bild wählen"></div>
-      <p class="small muted ha-only">📷 Foto vorher mit der Kamera-App aufnehmen, dann hier auswählen.</p>
+        <input type="file" name="photo" data-photo class="grow" title="Bild wählen"></div>
+      {{ photo_hint() }}
       {% if grid %}<label>LED-Anzeige für Abteile</label><select name="light_mode"><option value="both" {{ 'selected' if loc.light_mode == 'both' }}>LED-Abschnitt + Blinkcode</option><option value="segment" {{ 'selected' if loc.light_mode == 'segment' }}>nur LED-Abschnitt (pulsiert)</option><option value="blink" {{ 'selected' if loc.light_mode == 'blink' }}>nur Blinkcode</option></select>{% endif %}
       <label class="inline"><input type="checkbox" name="structural" value="1" {{ 'checked' if loc.structural }}> nur Struktur (kein eigener Bestand)</label>
       <label class="inline"><input type="checkbox" name="is_full" value="1" {{ 'checked' if loc.is_full }}> voll</label>

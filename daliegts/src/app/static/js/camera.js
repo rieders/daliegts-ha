@@ -278,18 +278,30 @@ function lwInHaApp() {
 // v0.38.29: Die HA-App (Android, seit Herbst 2026) bietet bei jedem Datei-Feld, das Bilder annimmt, selbst die Kamera-App an – auch
 // ohne „capture“. Wer sie wählt, riskiert, dass Android die HA-App beendet. Ohne „accept“ öffnet sich nur die Dateiauswahl;
 // ob es ein Bild ist, prüfen Seite und Server ohnehin. Einen eigenen Foto-Befehl hat der External Bus der App nicht.
-function lwNoAppCamera(root) {
-  if (!lwInHaApp()) return;
-  document.documentElement.classList.add("ha-app");
+// v0.38.35: Foto-Felder tragen von Haus aus keinen Filter, nur data-photo (partials/photo.html). Den Bildfilter gibt es erst hier und
+// nur außerhalb der HA-App. Gilt für alle Foto-Uploads, auch für Felder, die Alpine erst später einfügt.
+function lwPhotoInputs(root) {
+  const app = lwInHaApp();
+  if (app) document.documentElement.classList.add("ha-app");
   (root.matches && root.matches("input") ? [root] : root.querySelectorAll('input[type="file"]')).forEach((i) => {
+    const photo = i.getAttribute("data-photo");
+    if (!app) { if (photo !== null && !i.getAttribute("accept")) i.setAttribute("accept", photo || "image/*"); return; }
     if (/image|video/.test(i.getAttribute("accept") || "")) i.removeAttribute("accept");
     i.removeAttribute("capture");
   });
 }
+// Tipp auf ein Datei-Feld. In der HA-App vor der Dateiauswahl die Kamera der Seite stoppen: Läuft der Scanner daneben weiter,
+// kann Android die App beenden, sobald sich die Auswahl davorlegt.
+function lwPhotoClick(i) {
+  lwPhotoInputs(i);
+  if (!lwInHaApp() || i.getAttribute("data-photo") === null) return;
+  lwCam.stop(undefined, "photo");
+  lwCam.log("start", { route: "file", kind: "photo" });
+}
 if (typeof document !== "undefined" && document.addEventListener && document.documentElement) {
-  try { lwNoAppCamera(document); } catch (_) { /* Tests ohne DOM */ }
-  document.addEventListener("DOMContentLoaded", () => lwNoAppCamera(document));
-  document.addEventListener("click", (e) => { const i = e.target; if (i && i.matches && i.matches('input[type="file"]')) lwNoAppCamera(i); }, true);  // auch später eingefügte Felder
+  try { lwPhotoInputs(document); } catch (_) { /* Tests ohne DOM */ }
+  document.addEventListener("DOMContentLoaded", () => lwPhotoInputs(document));
+  document.addEventListener("click", (e) => { const i = e.target; if (i && i.matches && i.matches('input[type="file"]')) lwPhotoClick(i); }, true);  // auch später eingefügte Felder
 }
 
 // ------------------------------------------------------------------ Tastatur (v0.38.29)
@@ -350,14 +362,13 @@ function lwPickPhoto() {
   return new Promise((resolve) => {
     const i = document.createElement("input");
     i.type = "file"; i.hidden = true;
-    if (!lwInHaApp()) i.accept = "image/*";  // siehe lwNoAppCamera
+    i.setAttribute("data-photo", "");
     const done = (f) => { i.remove(); resolve(f || null); };
     i.addEventListener("change", () => done(i.files && i.files[0]));
     i.addEventListener("cancel", () => done(null));
     document.body.append(i);  // im Dokument, damit die WebView die Auswahl sicher zustellt
     if (typeof toast === "function") toast("Foto vorher mit der Kamera-App aufnehmen, dann hier aus der Galerie wählen.", 6000);
-    lwCam.log("start", { route: "file", kind: "photo" });
-    i.click();
+    i.click();  // Filter und Kamera-Stopp: lwPhotoClick
   });
 }
 

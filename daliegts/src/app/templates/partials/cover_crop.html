@@ -1,9 +1,10 @@
 {# Cover mit der Handykamera (v0.34.4): Zuschnitt-Ansicht. Erwartet das Mixin coverCrop() (static/js/cover_crop.js).
    v0.36.3: „Fotografieren“ = Kamera in der Seite (camera.js), „Bild wählen“ = Galerie (ohne capture). #}
+{% from "partials/photo.html" import photo_button, photo_hint %}
 {% macro crop_buttons(role, label, take='📷 Fotografieren') -%}
 <span class="crop-buttons">
   <button type="button" class="btn sm not-ha" @click="cropCamera('{{ role }}', '{{ label }}')">{{ take }}</button>
-  <label class="btn sm ghost" @click="$data.draftTouch && $data.draftTouch()"><span class="not-ha">Bild wählen</span><span class="ha-only">🖼 Aus Galerie wählen</span><input type="file" accept="image/*" hidden @change="cropStart('{{ role }}', $event, '{{ label }}')"></label>
+  {{ photo_button("cropStart('" ~ role ~ "', $event, '" ~ label ~ "')", click='$data.draftTouch && $data.draftTouch()') }}
 </span>
 <template x-if="cropped.{{ role }}"><span class="small crop-new">neu – wird beim Speichern übernommen</span></template>
 {%- endmacro %}

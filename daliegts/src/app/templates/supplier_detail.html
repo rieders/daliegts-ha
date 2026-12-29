@@ -6,6 +6,7 @@
   <div><h1 class="mb0">{{ s.name }}</h1>
     <div class="row small" style="margin-top:4px">
       {% if not s.active %}<span class="badge">inaktiv</span>{% endif %}
+      {% for k, v in AREAS.items() if k in areas_of(s) %}<a class="badge" href="/lieferanten?bereich={{ k }}">{{ v }}</a>{% endfor %}
       {% if s.shipping_cost is not none %}<span class="badge">Versand {{ s.shipping_cost|euro }}</span>{% endif %}
       {% if s.free_shipping_from %}<span class="badge ok">frei ab {{ s.free_shipping_from|euro }}</span>{% endif %}
       {% if s.min_order_value %}<span class="badge warn">Mindestbestellwert {{ s.min_order_value|euro }}</span>{% endif %}

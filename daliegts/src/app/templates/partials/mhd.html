@@ -1,0 +1,21 @@
+{# v0.38.35: Schnelleingabe fürs MHD (Erfassen und Ändern). Erwartet das Mixin mhdInput() aus food.js; o: JS-Ausdruck des Ziels {expiry, expiry_kind} #}
+{% from "partials/photo.html" import photo_button, photo_hint %}
+{% macro mhd_fields(o, KINDS, vision=false) -%}
+<div class="row"><input type="text" name="expiry" x-model="dateText" @change="typed()" inputmode="numeric" autocomplete="off" placeholder="z. B. 0327 oder 15.03.27" aria-label="Datum eintippen" style="max-width:190px">
+  <input type="date" :value="{{ o }}.expiry" @change="wheel($event.target.value)" aria-label="Datum auswählen" style="width:auto">
+  {% if vision %}{{ photo_button('photo($event)', text='📷 Datum lesen', ha='🖼 Aus Galerie wählen', cls='btn sm', busy='photoBusy', busy_text='lese …') }}{% endif %}</div>
+{% if vision %}{{ photo_hint() }}{% endif %}
+<div class="row" style="margin-top:6px">{% for n, u, t in ((1, 'W', '+1 W'), (1, 'M', '+1 M'), (3, 'M', '+3 M'), (1, 'J', '+1 J')) %}<button type="button" class="btn sm" @click="quick({{ n }}, '{{ u }}')">{{ t }}</button>{% endfor %}
+  <select x-model="{{ o }}.expiry_kind" aria-label="Art des Datums" style="width:auto">{% for k, v in KINDS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
+<p class="small" x-show="dateErr" x-cloak x-text="dateErr" style="color:var(--err)"></p>
+{%- endmacro %}
+
+{# MHD eines Bestands ändern oder entfernen; steht in einem x-data="foodLot(…)" #}
+{% macro mhd_edit(KINDS, vision=false) -%}
+<form class="food-ask mhd-edit" x-show="ask === 'date'" x-cloak @submit.prevent="saveDate()">
+  {{ mhd_fields('ed', KINDS, vision) }}
+  <div class="row" style="margin-top:6px"><button class="btn sm primary" :disabled="busy">Speichern</button>
+    <button type="button" class="btn sm danger" x-show="lot.expiry" :disabled="busy" @click="act('nodate')">MHD entfernen</button>
+    <button type="button" class="btn sm ghost" @click="ask = ''">Abbrechen</button></div>
+</form>
+{%- endmacro %}

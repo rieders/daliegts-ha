@@ -151,7 +151,7 @@
     <label>Foto</label>
     <div class="row"><button type="button" class="btn sm" data-image-dialog data-target="input[name=qc_photo]" data-title="Foto für den neuen Artikel" @click="stopCamera()">📷 Foto wählen / fotografieren</button>
       <div class="thumb" id="qc-preview" hidden></div>
-      <input type="file" name="qc_photo" accept="image/*" x-ref="photo" hidden data-image-preview="#qc-preview"></div>
+      <input type="file" name="qc_photo" data-photo x-ref="photo" hidden data-image-preview="#qc-preview"></div>
     <label>Barcode</label><input x-model="qc.barcode" data-qc placeholder="scannen oder eintippen">
     <label>Name oder Katalog-Suche</label>
     <input x-model="qc.name" data-qc @input.debounce.300ms="catalogSearch()" placeholder="z. B. BC547 oder Akkuschrauber">

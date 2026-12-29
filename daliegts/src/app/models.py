@@ -242,6 +242,7 @@ class Supplier(Base):
     small_order_below: Mapped[float | None] = mapped_column(Float, nullable=True)
     delivery_time: Mapped[str] = mapped_column(String(60), default="", server_default="")
     shipping_unchecked: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    areas: Mapped[str] = mapped_column(String(80), default="", server_default="")  # v0.38.35: Bereiche, siehe services/suppliers.py
 
 
 class ParameterTemplate(Base):
@@ -531,6 +532,10 @@ class SupplierPart(Base):
     mpn: Mapped[str] = mapped_column(String(120), default="", server_default="")
     availability: Mapped[str] = mapped_column(String(120), default="", server_default="")
     equivalent: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    # v0.38.35, nur Lebensmittel: Filiale und Packungsgröße in diesem Laden, wenn sie von der am Artikel abweicht (g, ml, Stk)
+    branch: Mapped[str] = mapped_column(String(80), default="", server_default="")
+    size_qty: Mapped[float | None] = mapped_column(Float, nullable=True)
+    size_unit: Mapped[str] = mapped_column(String(10), default="", server_default="")
     supplier: Mapped[Supplier] = relationship(lazy="joined")
     prices: Mapped[list["PriceInfo"]] = relationship(order_by="PriceInfo.min_qty", viewonly=True)
 

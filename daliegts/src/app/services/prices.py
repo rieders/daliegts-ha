@@ -11,13 +11,14 @@ import logging
 import re
 import statistics
 from datetime import date, datetime, timedelta
+from types import SimpleNamespace
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from ..models import FoodItem, Item, PricePoint, Receipt, ReceiptLine, ReceiptMap
+from ..models import FoodItem, Item, PriceInfo, PricePoint, Receipt, ReceiptLine, ReceiptMap, SupplierPart
 from ..security import get_setting, set_setting
-from . import food, food_names, receipt_parse, vault
+from . import food, food_names, receipt_parse, suppliers, vault
 
 log = logging.getLogger("lagerwerk.preise")
 SOURCES = {"lidl": "Lidl Plus", "foto": "Foto", "pdf": "PDF", "manuell": "von Hand"}
@@ -47,21 +48,129 @@ def add_point(db: Session, item: Item, day: date, shop: str, price: float, qty: 
               line: ReceiptLine | None = None) -> PricePoint:
     if price <= 0:
         raise ValueError("Der Preis muss größer als 0 sein.")
-    b, bu = base_of(price, unit, food.of_item(db, item.id))
+    shop = suppliers.shop_label(suppliers.ensure_shop(db, shop), shop)  # Laden = Lieferant im Bereich Lebensmittel (v0.38.35)
+    b, bu = base_of(price, unit, size_for(db, item, shop))
     p = db.scalar(select(PricePoint).where(PricePoint.line_id == line.id)) if line is not None else None
     if p is None:
         p = PricePoint(line_id=line.id if line is not None else None)
         db.add(p)
-    p.item_id, p.date, p.shop, p.price, p.qty, p.unit, p.base_price, p.base_unit, p.promo, p.source = item.id, day, shop[:80], round(price, 4), qty, unit, b, bu, promo, source
+    p.item_id, p.date, p.shop, p.price, p.qty, p.unit, p.base_price, p.base_unit, p.promo, p.source = item.id, day, shop, round(price, 4), qty, unit, b, bu, promo, source
     db.flush()
+    sync_sources(db, item)
     return p
+
+
+# ------------------------------------------------------------------ Läden eines Artikels (v0.38.35)
+def sources(db: Session, item_id: int) -> list[SupplierPart]:
+    return list(db.scalars(select(SupplierPart).where(SupplierPart.item_id == item_id).order_by(SupplierPart.id)))
+
+
+def size_for(db: Session, item: Item, shop: str):
+    """Packungsgröße im Laden: eigene Angabe an der Bezugsquelle, sonst die am Artikel. -> Objekt mit pack_qty/pack_unit oder None"""
+    k = suppliers.shop_key(shop)
+    sp = next((x for x in sources(db, item.id) if x.size_qty and suppliers.shop_key(x.supplier.name) == k), None)
+    return SimpleNamespace(pack_qty=sp.size_qty, pack_unit=sp.size_unit) if sp is not None else food.of_item(db, item.id)
+
+
+def latest(db: Session, item_id: int) -> dict[str, PricePoint]:
+    """Letzter Preis je Laden."""
+    return {suppliers.shop_key(p.shop): p for p in points(db, item_id)}
+
+
+def sync_sources(db: Session, item: Item) -> None:
+    """Letzten Preis an den Läden des Artikels nachführen, damit Einkaufsliste und Preisvergleich ihn kennen."""
+    sps = sources(db, item.id)
+    if item.kind != food.KIND or not sps:
+        return
+    last = latest(db, item.id)
+    u = (item.unit or "").lower()
+    for sp in sps:
+        p = last.get(suppliers.shop_key(sp.supplier.name))
+        val = None
+        if p is not None and (p.unit == "kg") == (u in ("g", "kg")):
+            val = p.price / 1000 if u == "g" else p.price
+        for old in db.scalars(select(PriceInfo).where(PriceInfo.supplier_part_id == sp.id)):
+            db.delete(old)
+        if val is not None:
+            db.add(PriceInfo(item_id=item.id, supplier_part_id=sp.id, min_qty=1, unit_price=round(val, 6), date=datetime.combine(p.date, datetime.min.time()), source="preisverlauf"))
+        db.flush()
+        db.expire(sp, ["prices"])
+
+
+def shop_rows(db: Session, item: Item) -> list[dict]:
+    """Läden für die Artikelseite: eingetragene und solche, von denen es nur Preise gibt. Bevorzugte zuerst, dann nach Grundpreis."""
+    last, f, out, seen = latest(db, item.id), food.of_item(db, item.id), [], set()
+    comma = lambda v: "" if v is None else f"{v:g}".replace(".", ",")  # noqa: E731
+
+    def row(sp, name, p):
+        q, u = (sp.size_qty, sp.size_unit) if sp is not None and sp.size_qty else (f.pack_qty, f.pack_unit) if f is not None else (None, "")
+        return {"id": sp.id if sp is not None else None, "name": name, "branch": sp.branch if sp is not None else "", "url": sp.url if sp is not None else "",
+                "preferred": sp is not None and sp.preferred, "point": p, "price": f"{p.price:.2f}".replace(".", ",") if p else "", "unit": p.unit if p else "kg" if item.unit in ("g", "kg") else "Stk",
+                "size_qty": comma(q), "size_unit": u or "g", "size_text": food.amount_text(q, u) if q else "", "best": False}
+
+    for sp in sources(db, item.id):
+        k = suppliers.shop_key(sp.supplier.name)
+        seen.add(k)
+        out.append(row(sp, sp.supplier.name, last.get(k)))
+    out += [row(None, p.shop, p) for k, p in last.items() if k not in seen and k != "unbekannt"]
+    out.sort(key=lambda x: (not x["preferred"], x["point"] is None, x["point"].base_price if x["point"] else 0, x["name"].lower()))
+    priced = [x for x in out if x["point"]]
+    if len({x["point"].shop for x in priced}) > 1 and len({x["point"].base_unit for x in priced}) == 1:
+        low = min(x["point"].base_price for x in priced)
+        for x in priced:
+            x["best"] = x["point"].base_price == low
+    return out
+
+
+def save_source(db: Session, item: Item, supplier, data: dict, sp: SupplierPart | None = None, price: float | None = None) -> SupplierPart:
+    """Laden am Lebensmittel eintragen oder ändern. data: branch, url, preferred, size_qty, size_unit, price_unit. price None = Preis nicht anfassen."""
+    branch = re.sub(r"\s+", " ", data.get("branch") or "").strip()[:80]
+    twin = next((x for x in sources(db, item.id) if x.supplier_id == supplier.id and x.branch.lower() == branch.lower() and x is not sp), None)
+    if twin is not None and sp is not None:
+        raise ValueError(f"{supplier.name}{' ' + branch if branch else ''} ist bei diesem Artikel schon eingetragen.")
+    sp = sp or twin
+    if sp is None:
+        sp = SupplierPart(item_id=item.id, supplier_id=supplier.id)
+        db.add(sp)
+    sp.supplier_id, sp.branch, sp.url, sp.preferred = supplier.id, branch, data.get("url") or "", bool(data.get("preferred"))
+    qty, unit = data.get("size_qty"), str(data.get("size_unit") or "g")
+    if qty is not None and (qty <= 0 or unit.lower() not in food.UNITS):
+        raise ValueError("Packungsgröße muss größer als 0 sein.")
+    f = food.of_item(db, item.id)
+    if f is None or (qty and not f.pack_qty):  # erste Angabe gilt für den Artikel
+        food.save_item(db, {"pack_qty": qty, "pack_unit": unit} if qty else {}, None, item)
+        f = food.of_item(db, item.id)
+    sp.size_qty, sp.size_unit = None, ""
+    if qty:
+        u, factor = food.UNITS[unit.lower()]
+        if (round(qty * factor, 3), u) != (f.pack_qty, f.pack_unit):
+            sp.size_qty, sp.size_unit = round(qty * factor, 3), u
+    db.flush()
+    db.refresh(sp)
+    if sp.preferred:
+        for x in sources(db, item.id):
+            if x is not sp:
+                x.preferred = False
+    rebase(db, item)
+    if price is not None:
+        k, pu = suppliers.shop_key(supplier.name), "kg" if data.get("price_unit") == "kg" else "Stk"
+        old = latest(db, item.id).get(k)
+        if old is None or (round(old.price, 2), old.unit) != (round(price, 2), pu):
+            if old is not None and old.line_id is None and old.date == date.today():  # heute schon von Hand eingetragen: korrigieren
+                db.delete(old)
+                db.flush()
+            add_point(db, item, date.today(), supplier.name, price, 1, pu)
+    sync_sources(db, item)
+    return sp
 
 
 def rebase(db: Session, item: Item) -> int:
     """Packungsgröße geändert: Grundpreise neu rechnen."""
-    f, n = food.of_item(db, item.id), 0
+    size, n = {}, 0
     for p in db.scalars(select(PricePoint).where(PricePoint.item_id == item.id)):
-        new = base_of(p.price, p.unit, f)
+        if p.shop not in size:
+            size[p.shop] = size_for(db, item, p.shop)
+        new = base_of(p.price, p.unit, size[p.shop])
         if new != (p.base_price, p.base_unit):
             p.base_price, p.base_unit = new
             n += 1
@@ -98,7 +207,8 @@ def store(db: Session, data: dict, source: str, user_id: int | None, ext_id: str
         raise ValueError("Bitte das Datum des Bons angeben.") from e
     if day > date.today() + timedelta(days=1):
         raise ValueError("Das Datum des Bons liegt in der Zukunft.")
-    shop = (data.get("shop") or "").strip()[:80] or "Unbekannt"
+    typed = (data.get("shop") or "").strip()[:80] or "Unbekannt"
+    shop = suppliers.shop_label(suppliers.ensure_shop(db, typed), typed)
     total = data.get("total") or receipt_parse.total_of(lines)
     if ext_id is None and db.scalar(select(Receipt.id).where(Receipt.shop == shop, Receipt.date == day, Receipt.total == total)):
         if not data.get("force"):
@@ -106,7 +216,7 @@ def store(db: Session, data: dict, source: str, user_id: int | None, ext_id: str
     r = Receipt(shop=shop, source=source, ext_id=ext_id, date=day, total=total, created_by=user_id)
     db.add(r)
     db.flush()
-    known = {m.text_key: m for m in db.scalars(select(ReceiptMap).where(ReceiptMap.shop_key == shop_key(shop)))}
+    known = {m.text_key: m for m in db.scalars(select(ReceiptMap).where(ReceiptMap.shop_key.in_({shop_key(typed), shop_key(shop)})))}
     for i, x in enumerate(lines):
         ln = ReceiptLine(receipt_id=r.id, position=i, text=x["text"], qty=x["qty"], unit=x["unit"], unit_price=x["unit_price"], discount=x["discount"])
         db.add(ln)

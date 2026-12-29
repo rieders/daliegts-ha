@@ -4,6 +4,7 @@
 {% block content %}
 {% from "partials/food_lot.html" import food_lot with context %}
 {% from "partials/labelopt.html" import labelopt with context %}
+{% from "partials/mhd.html" import mhd_fields %}
 <div class="breadcrumb"><a href="/vorraete">Vorräte</a></div>
 <h1>Lebensmittel scannen</h1>
 <div x-data='foodScan({{ {"item": item_id, "barcode": barcode, "location": preset_location, "camAutostart": cam_autostart}|tojson }})'>
@@ -23,7 +24,7 @@
   <template x-if="item && !form"><div class="card" data-food-item>
     <div class="row"><div class="thumb" x-show="item.image"><img :src="item.image && lwUrl(item.image)" alt=""></div><div class="grow"><b x-text="item.name"></b><div class="small muted" x-text="[item.ingredient, item.brand].filter(Boolean).join(' · ')"></div></div>
       {% if me.can('prices') %}<a class="btn sm" :href="lwUrl('/preise/artikel/' + item.id)">📈 Preise</a>{% endif %}<a class="btn sm" :href="lwUrl(item.url)">Artikel öffnen</a></div>
-    <template x-for="l in [...item.lots].sort((a, b) => (b.id === lotId) - (a.id === lotId))" :key="l.id + '-' + l.quantity + l.expiry + l.location"><div>{{ food_lot('l', '(i) => { item = i; lwPlace.refresh(); }', REASONS, head=false) }}</div></template>
+    <template x-for="l in [...item.lots].sort((a, b) => (b.id === lotId) - (a.id === lotId))" :key="l.id + '-' + l.quantity + l.expiry + l.kind + l.location"><div>{{ food_lot('l', '(i) => { item = i; lwPlace.refresh(); }', REASONS, head=false) }}</div></template>
     <p class="muted small" x-show="!item.lots.length">Nichts mehr da.</p>
     {% if me.can('items', 3) %}<button type="button" class="btn" style="margin-top:8px" @click="again()">＋ Weitere einbuchen</button>{% endif %}
   </div></template>
@@ -33,12 +34,7 @@
     <h2 class="mt0" x-text="form.item_id ? 'Einbuchen: ' + form.name : 'Neues Lebensmittel'"></h2>
     <div x-show="!form.item_id"><label>Name</label><input name="name" x-model="form.name" autocomplete="off" placeholder="z. B. Gulasch, eingefroren"></div>
     <label x-text="form.expiry_kind === 'verbrauch' ? 'Zu verbrauchen bis' : 'Mindestens haltbar bis'"></label>
-    <div class="row"><input name="expiry" x-model="dateText" @change="typed()" inputmode="numeric" autocomplete="off" placeholder="z. B. 0327 oder 15.03.27" style="max-width:190px">
-      <input type="date" :value="form.expiry" @change="wheel($event.target.value)" aria-label="Datum auswählen" style="width:auto">
-      {% if vision_active %}<label class="btn sm" :class="{disabled: photoBusy}"><span x-text="photoBusy ? 'lese …' : '📷 Datum lesen'"></span><input type="file" accept="image/*" hidden @change="photo($event)"></label>{% endif %}</div>
-    <div class="row" style="margin-top:6px">{% for n, u, t in ((1, 'W', '+1 W'), (1, 'M', '+1 M'), (3, 'M', '+3 M'), (1, 'J', '+1 J')) %}<button type="button" class="btn sm" @click="quick({{ n }}, '{{ u }}')">{{ t }}</button>{% endfor %}
-      <select x-model="form.expiry_kind" aria-label="Art des Datums" style="width:auto">{% for k, v in KINDS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
-    <p class="small" x-show="dateErr" x-cloak x-text="dateErr" style="color:var(--err)"></p>
+    {{ mhd_fields('form', KINDS, vision_active) }}
     <div class="fields">
       <div><label>Menge</label><div class="row" style="flex-wrap:nowrap"><input name="quantity" x-model="form.quantity" inputmode="decimal" style="min-width:60px"><select x-model="form.unit" :disabled="!!form.item_id" aria-label="Einheit" style="width:auto">{% for u in ('Stk', 'Pck', 'g', 'kg', 'ml', 'l') %}<option>{{ u }}</option>{% endfor %}</select></div></div>
       <div x-show="!['g', 'kg', 'ml', 'l'].includes(form.unit)"><label>Inhalt je Packung</label><input name="pack" x-model="form.pack" placeholder="500 g" autocomplete="off"></div>

@@ -978,3 +978,9 @@ dialog.plc { max-height: min(80vh, 700px); }
 @media (max-width: 640px) { .re-line { grid-template-columns: 1fr 1fr 1fr 1fr; } .re-line .re-text { grid-column: 1 / -1; } }
 .linechart .cross[hidden] { display: none; }
 .prices-head { margin-bottom: 10px; } .prices td.num { white-space: nowrap; } .re-f span { white-space: nowrap; }
+
+/* v0.38.35: MHD antippen und ändern, „Alle anzeigen“ unter Auswahllisten */
+button.food-date { background: none; border: 0; padding: 4px 0 4px 8px; min-height: 44px; font: inherit; color: inherit; cursor: pointer; }
+button.food-date .small { text-decoration: underline dotted; text-underline-offset: 3px; }
+.food-lot.flat { border-bottom: 0; padding: 4px 0 4px 8px; margin-top: 4px; }
+.linkbtn.plain { color: var(--accent, inherit); margin-top: 4px; }

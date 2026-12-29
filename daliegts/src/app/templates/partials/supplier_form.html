@@ -14,6 +14,7 @@
     <div><label>Kundennummer</label><input name="customer_no" value="{{ s.customer_no if s else '' }}"></div>
     <div style="grid-column:1/-1"><label>Notiz</label><input name="notes" value="{{ s.notes if s else '' }}"></div>
   </div>
+  <div style="margin-top:6px"><span class="small muted">Bereich (mehrere möglich):</span> {% for k, v in AREAS.items() %}<label class="inline"><input type="checkbox" name="areas" value="{{ k }}" {{ 'checked' if (s and k in areas_of(s)) or (not s and bereich == k) }}> {{ v }}</label> {% endfor %}</div>
   {% if s and s.shipping_unchecked %}<p class="small" style="color:var(--warn)">⚠ Versandkosten sind vorbelegte Standardwerte (ohne Gewähr) – bitte mit dem Shop vergleichen.</p>
   <label class="inline"><input type="checkbox" name="shipping_checked" value="1"> Versandkosten geprüft</label><br>{% endif %}
   <label class="inline"><input type="checkbox" name="active" value="1" {{ 'checked' if not s or s.active }}> aktiv (wird beim Preisvergleich berücksichtigt)</label>

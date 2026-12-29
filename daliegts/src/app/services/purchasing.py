@@ -18,6 +18,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..models import Item, Manufacturer, PriceInfo, ShoppingItem, StockLot, Supplier, SupplierPart
+from . import suppliers as supsvc
 from .items import safe_url
 
 # Vorlagen für gängige Shops. Die Such-URLs lassen sich unter „Lieferanten“ jederzeit anpassen.
@@ -493,6 +494,7 @@ def merge_suppliers(db: Session, source: Supplier, target: Supplier) -> int:
     for k in ("website", "search_url", "customer_no", "notes"):
         if not getattr(target, k) and getattr(source, k):
             setattr(target, k, getattr(source, k))
+    target.areas = supsvc.clean(supsvc.areas_of(source) | supsvc.areas_of(target))
     db.flush()
     db.delete(source)
     db.flush()

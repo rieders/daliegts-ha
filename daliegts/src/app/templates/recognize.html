@@ -5,6 +5,7 @@
 {% macro unsure(field) %}{% if sug and field in sug.unsure %} unsure{% endif %}{% endmacro %}
 {% macro unsure_note(field) %}{% if sug and field in sug.unsure %}<div class="small" style="color:var(--warn)">unsicher – bitte prüfen</div>{% endif %}{% endmacro %}
 {% block content %}
+{% from "partials/photo.html" import photo_button, photo_hint %}
 <div class="breadcrumb"><a href="/suche">Artikel</a></div>
 <h1>📷 Bauteil erkennen</h1>
 {% if error %}<div class="flash err">{{ error }}</div>
@@ -42,8 +43,8 @@
     <form method="post" action="/artikel/erkennen" enctype="multipart/form-data" data-draft="bauteil-erkennen" class="js-recognize">
       <input type="hidden" name="ort" value="{{ ort }}"><input type="hidden" name="code" value="{{ code }}">
       <div class="row"><button type="button" class="btn not-ha" data-camera="input[name=photos]" data-camera-title="Bauteil fotografieren" data-camera-hint="Aufdruck scharf und groß, ohne Blitz-Spiegelung">📷 Fotografieren</button>
-        <input type="file" name="photos" accept="image/*" multiple required class="grow" title="Bild wählen (auch mehrere)"></div>
-      <p class="small muted ha-only">📷 Foto vorher mit der Kamera-App aufnehmen, dann hier auswählen. (Aus der Home-Assistant-App heraus startet DaLiegt’s keine Kamera, weil Android die App dabei beenden kann.)</p>
+        <input type="file" name="photos" data-photo multiple required class="grow" title="Bild wählen (auch mehrere)"></div>
+      {{ photo_hint(true) }}
       <p class="small muted mt0 not-ha">Jedes „📷 Fotografieren“ fügt ein weiteres Foto hinzu (bis zu 3).</p>
       <label>Hinweis (optional)</label><input name="hint" placeholder="z. B. „aus DDR-Gerät“, „SMD-Widerstand 0805“, „Elko 25 V“">
       <button class="btn primary big" style="width:100%;margin-top:10px">Erkennen</button>

@@ -9,8 +9,9 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..models import SHOPPING_STATUS, Item, Manufacturer, ShoppingItem, Supplier, SupplierPart
 from ..security import check, require
-from ..services import audit
+from ..services import audit, food, prices
 from ..services import purchasing as pur
+from ..services import suppliers as supsvc
 from ..services.codes import resolve
 from ..services.items import safe_url
 from ..services.locations import TreeCache
@@ -37,10 +38,13 @@ def _get(db: Session, model, obj_id: int):
 
 # ------------------------------------------------------------------ Lieferanten & Hersteller
 @router.get("/lieferanten")
-def suppliers_page(request: Request, tab: str = "lieferanten", db: Session = Depends(get_db), ctx=Depends(require("suppliers", 1))):
+def suppliers_page(request: Request, tab: str = "lieferanten", bereich: str = "", db: Session = Depends(get_db), ctx=Depends(require("suppliers", 1))):
+    rows = list(db.scalars(select(Supplier).order_by(Supplier.active.desc(), Supplier.name)))
     return render(request, "suppliers.html", {
+        "AREAS": supsvc.AREAS, "areas_of": supsvc.areas_of, "bereich": bereich if bereich in supsvc.AREAS else "", "total": len(rows),
+        "counts": {a: sum(a in supsvc.areas_of(s) for s in rows) for a in supsvc.AREAS},
         "tab": tab if tab in ("lieferanten", "hersteller") else "lieferanten",
-        "suppliers": list(db.scalars(select(Supplier).order_by(Supplier.active.desc(), Supplier.name))),
+        "suppliers": [s for s in rows if bereich not in supsvc.AREAS or bereich in supsvc.areas_of(s)],
         "manufacturers": list(db.scalars(select(Manufacturer).order_by(Manufacturer.name))),
         "sstats": pur.supplier_stats(db), "mstats": pur.manufacturer_stats(db),
         "presets": [p["name"] for p in pur.SUPPLIER_PRESETS],
@@ -76,6 +80,7 @@ def _apply_supplier(s: Supplier, f) -> None:
     s.customer_no = (f.get("customer_no") or "").strip()[:80]
     s.notes = f.get("notes") or ""
     s.active = bool(f.get("active"))
+    s.areas = supsvc.clean(f.getlist("areas")) or supsvc.clean(supsvc.by_name(s.name)) or "sonstiges"
 
 
 @router.post("/lieferanten/speichern")
@@ -112,7 +117,7 @@ def supplier_detail(sid: int, request: Request, db: Session = Depends(get_db), c
     items = {i.id: i for i in db.scalars(select(Item).where(Item.id.in_([p.item_id for p in parts])))} if parts else {}
     parts.sort(key=lambda sp: items[sp.item_id].name.lower() if sp.item_id in items else "")
     return render(request, "supplier_detail.html", {
-        "s": s, "parts": parts, "items": items, "shop_link": pur.shop_link, "format_tiers": pur.format_tiers,
+        "s": s, "AREAS": supsvc.AREAS, "areas_of": supsvc.areas_of, "parts": parts, "items": items, "shop_link": pur.shop_link, "format_tiers": pur.format_tiers,
         "others": [o for o in db.scalars(select(Supplier).order_by(Supplier.name)) if o.id != s.id],
     })
 
@@ -201,6 +206,29 @@ def manufacturer_delete(mid: int, request: Request, db: Session = Depends(get_db
 
 
 # ------------------------------------------------------------------ Bezugsquellen am Artikel
+def _save_shop(request: Request, db: Session, ctx, item: Item, f, name: str, sp: SupplierPart | None):
+    """Lebensmittel (v0.38.35): Laden, Filiale, letzter Preis, Packungsgröße. Fehler (ValueError) meldet der Aufrufer."""
+    if not name:
+        raise ValueError("Bitte einen Laden angeben.")
+    if supsvc.find_shop(db, name) is None:
+        check(ctx, "suppliers", 3)
+    url = (f.get("url") or "").strip()
+    if url and not safe_url(url):
+        raise ValueError("Der Link muss mit http(s) beginnen.")
+    price = _num(f.get("price")) if ctx.can("prices", 2) else None
+    if price is not None and price <= 0:
+        raise ValueError("Der Preis muss größer als 0 sein.")
+    supplier = supsvc.ensure_shop(db, name)
+    if supplier is None:
+        raise ValueError("Bitte einen Laden angeben.")
+    prices.save_source(db, item, supplier, {"branch": f.get("branch"), "url": url[:500], "preferred": f.get("preferred"), "size_qty": _num(f.get("size_qty")), "size_unit": f.get("size_unit"),
+                                            "price_unit": f.get("price_unit")}, sp, price)
+    audit.log(db, ctx.user_id, "update", "item", item.id, f"Laden {supplier.name} für {item.name}")
+    db.commit()
+    flash(request, "Laden gespeichert.")
+    return redirect(f"/artikel/{item.id}#bezug")
+
+
 @router.post("/artikel/{item_id}/bezugsquelle")
 async def supplier_part_save(item_id: int, request: Request, db: Session = Depends(get_db), ctx=Depends(require("items", 2))):
     item = _get(db, Item, item_id)
@@ -211,17 +239,21 @@ async def supplier_part_save(item_id: int, request: Request, db: Session = Depen
         if sp is not None and sp.item_id != item.id:
             raise ValueError("Bezugsquelle gehört zu einem anderen Artikel.")
         sup_name = (f.get("supplier") or "").strip()
+        if item.kind == food.KIND:
+            return _save_shop(request, db, ctx, item, f, sup_name, sp)
         supplier = db.scalar(select(Supplier).where(func.lower(Supplier.name) == sup_name.lower())) if sup_name else None
         if supplier is None:
             if not sup_name:
                 raise ValueError("Bitte einen Lieferanten wählen.")
             check(ctx, "suppliers", 3)
-            supplier = Supplier(name=sup_name[:200])
+            supplier = Supplier(name=sup_name[:200], areas=",".join({supsvc.item_areas(item.kind)[0], *supsvc.by_name(sup_name)}))
             preset = next((p for p in pur.SUPPLIER_PRESETS if p["name"].lower() == sup_name.lower()), None)
             if preset:
                 supplier.website, supplier.search_url = preset["website"], preset["search_url"]
             db.add(supplier)
             db.flush()
+        elif not supsvc.for_kind([supplier], item.kind):  # über „Alle anzeigen“ gewählt: gehört ab jetzt auch hierher
+            supsvc.add_area(supplier, supsvc.item_areas(item.kind)[0])
         if sp is None:
             sp = SupplierPart(item_id=item.id, supplier_id=supplier.id)
             db.add(sp)

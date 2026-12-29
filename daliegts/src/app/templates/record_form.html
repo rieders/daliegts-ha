@@ -2,6 +2,7 @@
 {% block title %}{{ 'Tonträger bearbeiten' if rec else 'Neuer Tonträger' }}{% endblock %}
 {% block head %}<script src="/static/js/scan.js?v={{ APP_VERSION }}" defer></script><script src="/static/js/cover_crop.js?v={{ APP_VERSION }}" defer></script><script src="/static/js/collection.js?v={{ APP_VERSION }}" defer></script><script src="/static/js/detect.js?v={{ APP_VERSION }}" defer></script>{% endblock %}
 {% block content %}
+{% from "partials/photo.html" import photo_button, photo_hint %}
 {% from "partials/macros.html" import locpicker %}
 {% from "partials/cover_crop.html" import crop_buttons, crop_modal %}
 {% from "partials/dup_ask.html" import dup_box %}
@@ -29,13 +30,13 @@
         <template x-if="ph.{{ role }}"><img :src="ph.{{ role }}.url" alt="{{ label }}"></template>
         <span class="crop-buttons">
           <button type="button" class="btn sm not-ha" :disabled="pc.on" @click="pcStart('{{ role }}')">📷 Fotografieren</button>
-          <label class="btn sm ghost" @click="draftTouch()"><span class="not-ha">Bild wählen</span><span class="ha-only">🖼 Aus Galerie wählen</span><input type="file" accept="image/*" hidden @change="photoChosen('{{ role }}', $event)"></label>
+          {{ photo_button("photoChosen('" ~ role ~ "', $event)", click='draftTouch()') }}
         </span>
       </div>
       {% endfor %}
     </div>
     {# v0.36.2: Kamera in der Seite statt <input capture> (die Kamera-App beendete auf dem Handy die HA-App) #}
-    <p class="small muted ha-only">📷 Foto vorher mit der Kamera-App aufnehmen, dann hier auswählen. (Aus der Home-Assistant-App heraus startet DaLiegt’s keine Kamera, weil Android die App dabei beenden kann.)</p>
+    {{ photo_hint(true) }}
     <p class="small" style="color: var(--warn)" x-show="pc.err" x-cloak x-text="pc.err"></p>
     <div class="photo-cam" x-show="pc.on" x-cloak>
       <div class="scanner"><video x-ref="pcVideo" playsinline muted autoplay></video><div class="frame sleeve"></div>

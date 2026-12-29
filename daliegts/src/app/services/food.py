@@ -216,7 +216,7 @@ def _take(db: Session, lot: StockLot, qty: float, user_id: int | None, note: str
 
 
 def act(db: Session, lot: StockLot, what: str, user_id: int | None = None, qty: float | None = None, reason: str = "", expiry: date | None = None,
-        location_id: int | None = None) -> StockLot:
+        location_id: int | None = None, kind: str = "") -> StockLot:
     if lot.item.kind != KIND or lot.status in GONE:
         raise stocksvc.StockError("Dieser Bestand ist schon ausgebucht.")
     if qty is not None and not 0 < qty <= (lot.quantity or 0) + 1e-6:
@@ -228,11 +228,10 @@ def act(db: Session, lot: StockLot, what: str, user_id: int | None = None, qty: 
     elif what == "waste":
         r = reason if reason in REASONS else "sonstiges"
         _take(db, lot, qty if qty is not None else lot.quantity, user_id, f"Weggeworfen: {REASONS[r]}", f"food:waste:{r}")
-    elif what == "date":  # MHD nachtragen (v0.38.33), z. B. nach dem Einbuchen vom Kassenbon
-        if expiry is None:
+    elif what in ("date", "nodate"):  # MHD nachtragen (v0.38.33), ändern oder entfernen (v0.38.35)
+        if what == "date" and expiry is None:
             raise stocksvc.StockError("Bitte ein Datum angeben.")
-        lot.expiry = expiry
-        db.flush()
+        set_expiry(db, lot, expiry if what == "date" else None, kind, user_id)
     elif what in ("frozen", "good"):
         cfg = config(db)
         frozen = what == "frozen"
@@ -252,6 +251,23 @@ def act(db: Session, lot: StockLot, what: str, user_id: int | None = None, qty: 
     else:
         raise stocksvc.StockError("Unbekannte Aktion.")
     return lot
+
+
+def set_expiry(db: Session, lot: StockLot, expiry: date | None, kind: str = "", user_id: int | None = None) -> bool:
+    """MHD eines Bestands ändern (None = entfernen), mit Eintrag in Bestandshistorie und Audit-Log. -> hat sich etwas geändert?"""
+    from . import audit
+
+    old, before = lot.expiry, audit.snapshot(lot)
+    kind = (kind if kind in EXPIRY_KINDS else lot.expiry_kind) if expiry else "mhd"
+    if (old, lot.expiry_kind) == (expiry, kind):
+        return False
+    lot.expiry, lot.expiry_kind = expiry, kind
+    text = lambda d: f"{d:%d.%m.%Y}" if d else "ohne"  # noqa: E731
+    note = f"{EXPIRY_KINDS[kind]}: {text(old)} → {text(expiry)}"
+    stocksvc._move(db, lot.item, lot, "edited", 0, user_id, frm=lot.location_id, to=lot.location_id, ref="food:date", note=note)
+    audit.log(db, user_id, "update", "lot", lot.id, f"{lot.item.name}, {note}", audit.diff(before, audit.snapshot(lot)))
+    db.flush()
+    return True
 
 
 def add(db: Session, item: Item, location_id: int | None, qty: float, expiry: date | None, kind: str = "mhd", user_id: int | None = None) -> StockLot:

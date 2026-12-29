@@ -2,16 +2,18 @@
 {% block title %}Lieferanten & Hersteller{% endblock %}
 {% block content %}
 <div class="row spread"><h1 class="mb0">Lieferanten & Hersteller</h1>
-  <div class="pill-group"><a class="btn sm {{ 'primary' if tab == 'lieferanten' }}" href="/lieferanten">Lieferanten ({{ suppliers|length }})</a><a class="btn sm {{ 'primary' if tab == 'hersteller' }}" href="/lieferanten?tab=hersteller">Hersteller ({{ manufacturers|length }})</a></div>
+  <div class="pill-group"><a class="btn sm {{ 'primary' if tab == 'lieferanten' }}" href="/lieferanten">Lieferanten ({{ total }})</a><a class="btn sm {{ 'primary' if tab == 'hersteller' }}" href="/lieferanten?tab=hersteller">Hersteller ({{ manufacturers|length }})</a></div>
 </div>
 <p class="small muted">Lieferanten sind Shops, bei denen du bestellst (Reichelt, Conrad …). Hersteller bauen die Teile (Texas Instruments, Vishay …). Am Artikel verknüpfst du beides; die <a href="/einkauf">Einkaufsliste</a> sucht dann den günstigsten Weg.</p>
 
 {% if tab == 'lieferanten' %}
+<div class="pill-group" style="margin:10px 0;flex-wrap:wrap"><a href="/lieferanten" class="{{ 'on' if not bereich }}">Alle</a>{% for k, v in AREAS.items() %}<a href="/lieferanten?bereich={{ k }}" class="{{ 'on' if bereich == k }}">{{ v }} ({{ counts[k] }})</a>{% endfor %}</div>
 <div class="card">
   <div class="table-wrap"><table>
     <tr><th>Lieferant</th><th class="num">Bezugsquellen</th><th class="num">Versand</th><th class="num">versandfrei ab</th><th>Shop-Suche</th><th></th></tr>
     {% for s in suppliers %}
     <tr class="{{ 'muted' if not s.active }}"><td><a href="/lieferanten/{{ s.id }}"><b>{{ s.name }}</b></a>{% if not s.active %} <span class="badge">inaktiv</span>{% endif %}
+        <div class="small muted">{% for k, v in AREAS.items() if k in areas_of(s) %}{{ v }}{{ ', ' if not loop.last }}{% endfor %}</div>
         {% if s.website|safe_url %}<div class="small"><a href="{{ s.website|safe_url }}" target="_blank" rel="noopener noreferrer">{{ s.website|replace('https://','')|replace('http://','') }}</a></div>{% endif %}</td>
       <td class="num">{{ sstats.get(s.id, 0) }}</td>
       <td class="num">{{ s.shipping_cost|euro }}</td>

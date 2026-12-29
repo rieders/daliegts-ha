@@ -1,0 +1,18 @@
+{# v0.38.35: Laden an einem Lebensmittel hinzufügen/ändern (JS: foodShop in food.js). x: Zeile aus prices.shop_rows() oder None #}
+{% macro shop_form(x) -%}
+<form method="post" action="/artikel/{{ item.id }}/bezugsquelle" style="margin-top:6px" class="shop-form"
+      x-data='foodShop({{ {"price": x.price if x else "", "unit": x.unit if x else ("kg" if item.unit in ("g", "kg") else "Stk"), "size": x.size_qty if x else pack.qty, "sizeUnit": (x.size_unit if x else pack.unit) or "g"}|tojson }})'>
+  <input type="hidden" name="id" value="{{ x.id if x and x.id else '' }}">
+  <div class="fields">
+    <div><label>Laden</label><input name="supplier" :list="all ? 'suppliers-all-dl' : 'suppliers-dl'" list="suppliers-dl" value="{{ x.name if x else '' }}" placeholder="z. B. Lidl, Kaufland, REWE" required autocomplete="off">
+      <button type="button" class="linkbtn plain small" @click="all = !all" x-text="all ? 'Nur Läden' : 'Alle anzeigen'">Alle anzeigen</button></div>
+    <div><label>Filiale (optional)</label><input name="branch" value="{{ x.branch if x else '' }}" placeholder="z. B. Bahnhofstraße" maxlength="80"></div>
+    {% if me.can('prices', 2) %}<div><label>Letzter Preis in €</label><div class="row" style="flex-wrap:nowrap"><input name="price" x-model="price" inputmode="decimal" placeholder="1,19" style="min-width:70px"><select name="price_unit" x-model="unit" aria-label="Preis je" style="width:auto"><option value="Stk">je Packung</option><option value="kg">je kg</option></select></div></div>{% endif %}
+    <div x-show="unit !== 'kg'"><label>Packungsgröße</label><div class="row" style="flex-wrap:nowrap"><input name="size_qty" x-model="size" inputmode="decimal" placeholder="500" style="min-width:70px"><select name="size_unit" x-model="sizeUnit" aria-label="Einheit der Packungsgröße" style="width:auto">{% for u in ('g', 'kg', 'ml', 'l', 'Stk') %}<option>{{ u }}</option>{% endfor %}</select></div></div>
+    <div style="grid-column:1/-1"><label>Link (optional)</label><input name="url" type="url" value="{{ x.url if x else '' }}" placeholder="https://…"></div>
+  </div>
+  <p class="small" x-show="base()" x-cloak>Grundpreis: <b data-base x-text="base()"></b></p>
+  <label class="inline"><input type="checkbox" name="preferred" value="1" {{ 'checked' if x and x.preferred }}> bevorzugt</label>
+  <div><button class="btn primary sm" style="margin-top:8px">Speichern</button></div>
+</form>
+{%- endmacro %}

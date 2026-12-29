@@ -238,6 +238,13 @@ async def lifespan(app: FastAPI):
             ensure_supplier_presets_once()
         except Exception:  # noqa: BLE001
             log.exception("Lieferanten-Vorlagen konnten nicht angelegt werden")
+        try:  # v0.38.35: Bereiche der Lieferanten, Läden aus Kassenbons
+            from .services.suppliers import setup as supplier_setup
+
+            with dbmod.session_scope() as _db:
+                supplier_setup(_db)
+        except Exception:  # noqa: BLE001
+            log.exception("Lieferanten konnten nicht eingeordnet werden")
         try:
             sync_price_basis_on_start()
         except Exception:  # noqa: BLE001

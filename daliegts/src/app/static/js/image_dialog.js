@@ -123,7 +123,7 @@ function lwImageUi(opts) {
   const inner = el("div", "cam-box imgdlg-box");
   const title = el("div", "cam-title", opts.title || "Foto");
   const pick = el("div", "row imgdlg-pick");
-  const file = el("input"); file.type = "file"; file.accept = "image/*"; file.hidden = true; file.name = "imgdlg-file";
+  const file = el("input"); file.type = "file"; file.setAttribute("data-photo", ""); file.hidden = true; file.name = "imgdlg-file";
   const choose = btn("primary", lwInHaApp() ? "🖼 Aus Galerie wählen" : "🖼 Bild wählen"), cam = btn("not-ha", "📷 Fotografieren");
   pick.append(choose, cam, file);
   const stage = el("div", "imgdlg-stage");

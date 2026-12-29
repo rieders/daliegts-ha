@@ -10,7 +10,7 @@
 <form method="get" class="row" style="margin-bottom:10px"><input type="search" name="q" value="{{ q }}" class="grow" placeholder="Suchen: Name, Zutat, Ort" style="min-width:160px">
   <select name="ort" onchange="this.form.submit()" aria-label="Lagerort" style="width:auto;max-width:100%"><option value="">alle Orte</option>{% for i, p in places %}<option value="{{ i }}" {{ 'selected' if ort == i|string }}>{{ p }}</option>{% endfor %}</select><button class="btn">Suchen</button></form>
 <div class="card" x-data='foodList({{ rows_json|tojson }})'>
-  <template x-for="r in rows" :key="r.id + '-' + r.quantity + r.expiry + r.location"><div>{{ food_lot('r', '(i) => done(r, i)', REASONS) }}</div></template>
+  <template x-for="r in rows" :key="r.id + '-' + r.quantity + r.expiry + r.kind + r.location"><div>{{ food_lot('r', '(i) => done(r, i)', REASONS) }}</div></template>
   <p class="muted" x-show="!rows.length">{{ 'Nichts gefunden.' if q or ort else 'Gerade läuft nichts ab. 🎉' if view == 'ablauf' else 'Noch keine Vorräte. Über „Scannen / erfassen“ den ersten Barcode scannen.' }}</p>
 </div>
 {% if stats.used or stats.waste %}<p class="small muted">Letzte 12 Monate: {{ stats.used }} × verbraucht, {{ stats.waste }} × weggeworfen ({{ stats.share }} %){% if stats.reasons %} – {% for k, n in stats.reasons|dictsort(by='value', reverse=true) %}{{ k }}: {{ n }}{{ ', ' if not loop.last }}{% endfor %}{% endif %}</p>{% endif %}

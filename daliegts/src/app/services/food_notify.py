@@ -87,11 +87,18 @@ async def cooking_idea(c: dict) -> str:
     return "" if title.lower() in ("", "unknown", "unavailable", "none") else title[:120]
 
 
-async def notify(db: Session, rows: list[dict]) -> tuple[int, str]:
-    """An alle gewählten Empfänger. -> (erreicht, Fehler)"""
+async def clear(db: Session) -> None:
+    for t in food.config(db)["targets"]:
+        await ha.call(ha.need(db), "notify", t, {"message": "clear_notification", "data": {"tag": TAG}})
+
+
+async def notify(db: Session, rows: list[dict], quiet: bool = False) -> tuple[int, str]:
+    """An alle gewählten Empfänger. quiet: angezeigte Mitteilung ohne Ton ersetzen. -> (erreicht, Fehler)"""
     c = ha.need(db)
     ok, err = 0, ""
     msg = message(rows, await slug())
+    if quiet:
+        msg["data"]["alert_once"] = True
     if idea := await cooking_idea(c):
         msg["message"] += f"\n🍳 Kochidee: {idea}"
     for t in food.config(db)["targets"]:
@@ -162,8 +169,7 @@ async def on_action(db: Session, action: str) -> str:
         if rest:
             await notify(db, rest)
         else:
-            for t in food.config(db)["targets"]:
-                await ha.call(ha.need(db), "notify", t, {"message": "clear_notification", "data": {"tag": TAG}})
+            await clear(db)
     except ha.HaError as e:
         log.info("Folge-Mitteilung: %s", e)
     return text
@@ -207,6 +213,40 @@ async def push(db: Session, force: bool = False) -> bool:
         await ha.request(c, "POST", f"/states/{eid}", json=body)
     _PUSHED.update(sig=sig, t=time.monotonic())
     return True
+
+
+CALENDAR = "calendar.mhd_vorrate"  # „MHD Vorräte“, angelegt unter Verwaltung › Vorräte
+
+
+async def expiry_changed(lot_id: int) -> None:
+    """MHD geändert oder entfernt (v0.38.35): Sensoren sofort, die Mitteilung von heute und den Kalender nachführen.
+
+    Alles nur, soweit Home Assistant erreichbar ist; Sensoren holt sonst der Hintergrundlauf nach, der Kalender liest von selbst täglich neu.
+    """
+    from sqlalchemy import select
+
+    from ..models import ApiToken
+
+    with dbmod.session_scope() as db:
+        c = ha.conn(db)
+        if c is None:
+            return
+        try:
+            await push(db, True)
+            st = state(db)
+            if lot_id in st["message"] and st["sent"] == date.today().isoformat():
+                rest = [r for r in food.rows(db, only_due=True) if r["id"] in st["message"]]
+                st["message"] = [r["id"] for r in rest]
+                set_setting(db, STATE, st)
+                db.commit()
+                if rest:
+                    await notify(db, rest, quiet=True)
+                else:
+                    await clear(db)
+            if db.scalar(select(ApiToken.id).where(ApiToken.scope == "food_cal").limit(1)):
+                await ha.call(c, "homeassistant", "update_entity", {"entity_id": CALENDAR})
+        except ha.HaError as e:
+            log.info("MHD geändert, Home Assistant nicht nachgeführt: %s", e)
 
 
 def in_use(db: Session) -> bool:

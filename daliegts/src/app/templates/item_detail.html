@@ -2,7 +2,9 @@
 {% from "partials/macros.html" import thumb, loc_path, locpicker, stock_label, buy_badge %}
 {% from "partials/reprint.html" import reprint with context %}
 {% from "partials/labelopt.html" import labelopt with context %}
+{% from "partials/mhd.html" import mhd_edit %}
 {% block title %}{{ item.name }}{% endblock %}
+{% block head %}{% if item.kind == 'lebensmittel' %}<script src="/static/js/food.js?v={{ APP_VERSION }}" defer></script>{% endif %}{% endblock %}
 {% block content %}
 <div class="breadcrumb">{% if cat_path %}<a href="/suche?kategorie={{ item.category_id }}">{{ cat_path }}</a>{% endif %}</div>
 <div class="itemhead">
@@ -50,8 +52,8 @@
         {% if not pv.legacy and pv.value is not none %}<span data-price-value>{{ 'Zeitwert' if pv.value_estimated else 'Sammlerwert' }} <b>{{ pv.value|price }}</b>/{{ u }}{% if pv.value_estimated %} <span class="muted" title="{{ pv.value_label }}">(geschätzt)</span>{% endif %}</span>{% endif %}
         {% if pv.stock_value is not none %}<span>{{ 'Zeitwert Bestand' if pv.stock_value_kind == 'zeitwert' else 'Bestandswert' }} <b>{{ pv.stock_value|euro }}</b>{% if pv.stock_value_kind == 'shop' %} <span class="muted">(aus Shop-Preis geschätzt)</span>{% elif pv.stock_value_kind == 'zeitwert' and pv.value_estimated %} <span class="muted">(geschätzt)</span>{% endif %}</span>{% endif %}
         {% if pv.nothing %}
-          {% if online_active and me.can('items', 2) %}<a class="btn sm" href="/artikel/{{ item.id }}/online">Kein Preis – Online suchen</a>
-          {% else %}<span class="muted">Kein Preis bekannt</span>{% if me.can('items', 2) %} <a href="#bezug">Bezugsquelle eintragen</a>{% endif %}{% endif %}
+          {% if online_active and me.can('items', 2) and item.kind != 'lebensmittel' %}<a class="btn sm" href="/artikel/{{ item.id }}/online">Kein Preis – Online suchen</a>
+          {% else %}<span class="muted">Kein Preis bekannt</span>{% if me.can('items', 2) %} <a href="#bezug">{{ 'Laden' if item.kind == 'lebensmittel' else 'Bezugsquelle' }} eintragen</a>{% endif %}{% endif %}
           {% if can_price %}<button type="button" class="linkbtn" @click="edit = !edit">Preis eingeben</button>{% endif %}
         {% endif %}
         {% if price.suggestion and not pv.legacy and can_price %}
@@ -122,6 +124,12 @@
           <button class="btn sm" @click="open=!open">⋯</button>
         </div>
       </div>
+      {% if food_lots and lot.id in food_lots %}
+      <div class="food-lot flat" x-data='foodLot({{ food_lots[lot.id]|tojson }})' :class="lot.state" data-mhd="{{ lot.id }}">
+        {% if me.can('stock', 2) %}<button type="button" class="btn sm" @click="open('date')"><span x-text="lot.expiry ? (lot.kind === 'verbrauch' ? '📅 zu verbrauchen bis ' : '📅 MHD ') + foodDate(lot.expiry) + ' (' + lot.when + ') – ändern' : '📅 MHD nachtragen'"></span></button>
+        {{ mhd_edit(KINDS, vision_active and me.can('items', 3)) }}
+        {% else %}<span class="small" x-text="lot.expiry ? 'MHD ' + foodDate(lot.expiry) + ' (' + lot.when + ')' : 'ohne MHD'"></span>{% endif %}
+      </div>{% endif %}
       <div x-show="open" x-cloak style="margin-top:8px">
         {% if me.can('stock', 2) %}<form method="post" action="/lot/{{ lot.id }}/code" class="row" style="margin-bottom:6px"><input name="code" placeholder="Fremden Barcode nur für diesen Bestand (z. B. Herstellercode der Spule)" class="grow"><button class="btn sm">＋ Code</button></form>{% endif %}
         <div class="row">
@@ -216,7 +224,10 @@
   </div>
 
   {% if me.can('suppliers') or me.can('purchasing') or sparts %}
-  <div class="card" id="bezug"><h2>Bezugsquellen & Nachbestellen</h2>
+  {% set is_food = item.kind == 'lebensmittel' %}
+  <div class="card" id="bezug"><h2>{{ 'Läden & Preise' if is_food else 'Bezugsquellen & Nachbestellen' }}</h2>
+    <datalist id="suppliers-dl">{% for s in suppliers %}<option value="{{ s.name }}">{% endfor %}</datalist><datalist id="suppliers-all-dl">{% for s in suppliers_all %}<option value="{{ s.name }}">{% endfor %}</datalist>
+    {% if is_food %}{% include "partials/food_shops.html" %}{% else %}
     {% if open_questions %}<div class="note" style="margin-bottom:8px">❓ {{ open_questions }} Rückfrage(n) zu Online-Treffern – <a href="/entscheidungen">jetzt entscheiden</a></div>{% endif %}
     {% if online_active and me.can('items', 2) %}
     <div class="row" style="margin-bottom:8px">
@@ -249,6 +260,7 @@
     </div>
     {% endfor %}
     {% else %}<p class="small muted">Noch keine Bezugsquelle. Trage Lieferant und Bestellnummer ein, dann kannst du mit einem Klick nachbestellen und Preise vergleichen.</p>{% endif %}
+    {% endif %}
     {% if prices %}<div class="small muted" style="margin-top:6px">Alte Preise ohne Lieferant: {% for p in prices %}ab {{ p.min_qty|qty }}: {{ p.unit_price|price }}{% if not loop.last %}; {% endif %}{% endfor %}</div>{% endif %}
 
     {% if me.can('purchasing', 3) %}
@@ -259,9 +271,11 @@
     </form>{% endif %}
 
     {% if me.can('items', 2) %}
-    <details class="more" {{ 'open' if not sparts }}><summary>＋ Bezugsquelle hinzufügen</summary>
+    {% if is_food %}{% from "partials/food_shop_form.html" import shop_form with context %}
+    <details class="more" {{ 'open' if not shops }}><summary>＋ Laden hinzufügen</summary>{{ shop_form(None) }}</details>
+    {% else %}<details class="more" {{ 'open' if not sparts }}><summary>＋ Bezugsquelle hinzufügen</summary>
       {% set spx = None %}{% include "partials/supplier_part_form.html" %}
-    </details>
+    </details>{% endif %}
     <details class="more"><summary>Mindestbestand & Nachbestellmenge</summary>
       <form method="post" action="/artikel/{{ item.id }}/mindestbestand" class="fields">
         <div><label>Mindestbestand</label><input name="min_stock" value="{{ item.min_stock|qty }}" inputmode="decimal"></div>

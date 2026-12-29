@@ -10,9 +10,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..models import FoodItem, Item, PricePoint, Receipt, ReceiptLine
+from ..models import FoodItem, Item, PricePoint, Receipt, ReceiptLine, Supplier
 from ..security import require, set_setting
-from ..services import audit, food, prices, receipt_parse
+from ..services import audit, food, prices, receipt_parse, suppliers
 from ..web import flash, redirect, render
 from .items import resolve_location
 
@@ -64,6 +64,12 @@ def overview(request: Request, db: Session = Depends(get_db), ctx=Depends(requir
         "open_count": {r.id: sum(1 for x in r.lines if x.status == "open") for r in rows}})
 
 
+def shop_names(db: Session, more: tuple = ()) -> list[str]:
+    """Läden zur Auswahl: Lieferanten im Bereich Lebensmittel, je Laden einmal."""
+    names = {suppliers.shop_key(s.name): suppliers.shop_name(s.name) for s in db.scalars(select(Supplier).where(Supplier.active.is_(True))) if suppliers.FOOD in suppliers.areas_of(s)}
+    return sorted({**{suppliers.shop_key(n): n for n in more}, **names}.values(), key=str.lower)
+
+
 @router.get("/preise/artikel/{item_id}")
 def history(item_id: int, request: Request, db: Session = Depends(get_db), ctx=Depends(require("prices", 1))):
     item = _get(db, Item, item_id)
@@ -71,7 +77,7 @@ def history(item_id: int, request: Request, db: Session = Depends(get_db), ctx=D
     unit = ps[-1].base_unit if ps else ""
     main = [p for p in ps if p.base_unit == unit]
     txt = lambda p: f"{p.date:%d.%m.%Y}, {p.shop}: {_money(p.base_price, p.base_unit)}" + (" (Aktion)" if p.promo else "")  # noqa: E731
-    known = sorted({s for s in db.scalars(select(PricePoint.shop).distinct()) if s}, key=str.lower)
+    known = shop_names(db)
     return render(request, "price_history.html", {"item": item, "points": list(reversed(ps)), "chart": _chart([(p.date.isoformat(), p.base_price, p.promo, txt(p)) for p in main]),
                                                   "unit": unit, "other": len(ps) - len(main), "yoy": prices.yoy(ps), "shops": prices.shops(db, item.id), "SOURCES": prices.SOURCES,
                                                   "known": known, "today": date.today().isoformat(), "food": food.of_item(db, item.id), "money": _money})
@@ -97,6 +103,8 @@ def delete_point(pid: int, request: Request, db: Session = Depends(get_db), ctx=
     p = _get(db, PricePoint, pid)
     iid = p.item_id
     db.delete(p)
+    db.flush()
+    prices.sync_sources(db, _get(db, Item, iid))
     db.commit()
     return redirect(f"/preise/artikel/{iid}")
 
@@ -106,7 +114,7 @@ def delete_point(pid: int, request: Request, db: Session = Depends(get_db), ctx=
 def new_page(request: Request, db: Session = Depends(get_db), ctx=Depends(require("prices", 2))):
     from ..services import vision
 
-    return render(request, "receipt_new.html", {"vision_active": vision.active(db), "today": date.today().isoformat(), "shops": [n for _, n in receipt_parse.SHOPS]})
+    return render(request, "receipt_new.html", {"vision_active": vision.active(db), "today": date.today().isoformat(), "shops": shop_names(db, tuple(n for _, n in receipt_parse.SHOPS))})
 
 
 @router.post(API + "/read", tags=["Preise"])
