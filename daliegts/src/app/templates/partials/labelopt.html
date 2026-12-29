@@ -11,6 +11,6 @@
 {%- endmacro %}
 
 {# 🖨-Knopf: druckt über den Server bzw. legt in die Warteschlange, ohne die Seite zu verlassen #}
-{% macro printbtn(art, ids, text='🖨', cls='btn sm', title='Etikett drucken', ask='') -%}
-{% if me and me.can('labels') and ids %}<button type="button" class="{{ cls }}" title="{{ title }}" aria-label="{{ title }}"{% if ask %} data-confirm="{{ ask }}"{% endif %} data-print-label='{{ {"art": art, "ids": ids}|tojson }}'>{{ text }}</button>{% endif %}
+{% macro printbtn(art, ids, text='🖨', cls='btn sm', title='Etikett drucken', ask='', vorlage='') -%}
+{% if me and me.can('labels') and ids %}<button type="button" class="{{ cls }}" title="{{ title }}" aria-label="{{ title }}"{% if ask %} data-confirm="{{ ask }}"{% endif %} data-print-label='{{ {"art": art, "ids": ids, "vorlage": vorlage}|tojson }}'>{{ text }}</button>{% endif %}
 {%- endmacro %}

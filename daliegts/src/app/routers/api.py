@@ -111,7 +111,7 @@ def api_location_code(code: str, db: Session = Depends(get_db), ctx=Depends(requ
     if loc is None:
         what = {"item": "ein Artikel-Code", "lot": "ein Bestands-Code", "project": "ein Projekt-Code", "order": "ein Auftrags-Code"}.get(r.kind)
         raise HTTPException(404, f"„{code[:60]}“ ist {what}, kein Lagerort." if what else f"Unbekannter Code „{code[:60]}“ – kein Lagerort gefunden.")
-    return {"ok": True, "id": loc.id, "code": loc.code, "name": loc.name, "path": TreeCache(db).path(loc.id)}
+    return {"ok": True, "id": loc.id, "code": loc.code, "name": loc.name, "path": TreeCache(db).path(loc.id), "children": len(loc.children)}
 
 
 @router.get("/search")
@@ -140,6 +140,21 @@ def api_location(loc_id: int, db: Session = Depends(get_db), ctx=Depends(require
     if not loc:
         raise HTTPException(404, "Lagerort nicht gefunden")
     return _loc_json(db, loc, TreeCache(db))
+
+
+@router.get("/locations/{loc_id}/unterorte")
+def api_sublocations(loc_id: int, artikel: int | None = None, quelle: int | None = None, zweck: str = "in", db: Session = Depends(get_db),
+                     ctx=Depends(require("locations", 1))):
+    """v0.38.25: eine Ebene der Unterort-Auswahl. artikel: Vorschlag, wo er schon liegt; quelle: Platz, von dem umgelagert wird;
+    zweck: in (einlagern, schlägt auch leere Plätze vor) | look (nachsehen)."""
+    from ..services import locpick
+
+    loc = db.get(Location, loc_id)
+    if not loc:
+        raise HTTPException(404, "Lagerort nicht gefunden")
+    r = locpick.level(db, loc, artikel, quelle, locpick.LOOK if zweck == locpick.LOOK else locpick.STORE, ctx.can("items", 1))
+    r["led"] = r["led"] and ctx.can("wled_show", 1)
+    return r
 
 
 @router.get("/locations/{loc_id}/cells")

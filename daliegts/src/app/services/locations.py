@@ -92,6 +92,35 @@ def create_location(db: Session, name: str, parent_id: int | None = None, type_:
     return loc
 
 
+OWN_NAMING = ("furniture", "furniture_number")  # Fachnamen beginnen mit dem Möbelnamen („Setzkasten 1.A1“, „Setzkasten 1.7“)
+
+
+def rename_location(loc: Location, name: str) -> None:
+    """Umbenennen; Fächer, die nach dem Möbel heißen („Setzkasten 1.A1“), ziehen mit."""
+    old, loc.name = loc.name, name
+    if name and name != old and (loc.layout or {}).get("naming") in OWN_NAMING:
+        _rename_prefix(loc.children, old, name)
+
+
+def _rename_prefix(locs: list[Location], old: str, new: str) -> None:
+    for c in locs:
+        if c.name.startswith(old + "."):
+            c.name = new + c.name[len(old):]
+            _rename_prefix(c.children, old, new)
+
+
+def next_name(db: Session, name: str, first: bool = False) -> str:
+    """Nächster freier fortlaufender Name: „Setzkasten 1“ -> „Setzkasten 2“, „Magazin“ -> „Magazin 2“, „Kasten09“ -> „Kasten10“.
+    first=True: für ein neues Möbel, beginnt bei 1. Frei heißt: kein Ort im ganzen Lager heißt so (dann bleibt „2/B3“ eindeutig)."""
+    m = re.match(r"^(.*?)(\d+)$", name.strip())
+    base, num, width = (m.group(1), int(m.group(2)), len(m.group(2))) if m else (name.strip() + " ", 1, 1)
+    n = 1 if first else num + 1
+    taken = {x.lower() for x in db.scalars(select(Location.name))}
+    while f"{base}{n:0{width}d}".lower() in taken:
+        n += 1
+    return f"{base}{n:0{width}d}"
+
+
 def move_location(db: Session, loc: Location, new_parent_id: int | None, index: int | None = None) -> None:
     if new_parent_id is not None:
         tc = TreeCache(db)
@@ -173,7 +202,7 @@ def guess_type(name: str) -> str:
     n = name.lower()
     if re.search(r"(oben|unten|fach|schublade|register)\s*\d+$", n):
         return "fach"
-    for key, t in (("magazin", "magazin"), ("sortierbox", "sortierbox"), ("schublade", "fach"), ("fach", "fach"), ("register", "fach"),
+    for key, t in (("magazin", "magazin"), ("sortierbox", "sortierbox"), ("setzkasten", "sortierbox"), ("schublade", "fach"), ("fach", "fach"), ("register", "fach"),
                    ("abteil", "abteil"), ("regal", "regal"), ("schrank", "schrank"), ("kiste", "kiste"), ("box", "kiste"),
                    ("lochwand", "lochwand"), ("keller", "raum"), ("garage", "raum"), ("raum", "raum"), ("schuppen", "raum"),
                    ("zimmer", "raum"), ("werkstatt", "raum"), ("garten", "bereich"), ("wand", "lagerwand")):
@@ -216,7 +245,7 @@ class FurnitureSpec:
     row_counts: list[int] | None = None  # unterschiedliche Fachzahl je Reihe
     merges: list[tuple[int, int, int, int]] = field(default_factory=list)  # (row, col, rowspan, colspan), 1-basiert
     gaps: list[tuple[int, int]] = field(default_factory=list)  # leere Plätze (row, col); row 0 = in allen Reihen
-    naming: str = "letter_number"  # letter_number (A1), number (1..n), row_col (R1-F1), prefix
+    naming: str = "letter_number"  # letter_number (A1), number (1..n), row_col (R1-F1), prefix, furniture (Möbel.A1), furniture_number (Möbel.1)
     prefix: str = "Fach "
     count_direction: str = "rows"  # rows | cols | bands (blockweise: je Reihenblock links -> rechts, oben -> unten)
     bottom_up: bool = False
@@ -300,6 +329,16 @@ def _cells(spec: FurnitureSpec) -> list[dict]:
     return cells
 
 
+def clip_merges(merges: list[tuple[int, int, int, int]], rows: int, cols: int) -> list[tuple[int, int, int, int]]:
+    return [(r, c, min(rs, rows - r + 1), min(cs, cols - c + 1)) for r, c, rs, cs in merges if 1 <= r <= rows and 1 <= c <= cols and rs and cs]
+
+
+def free_units(spec: FurnitureSpec, cells: list[dict]) -> list[tuple[int, int]]:
+    """Rasterplätze ohne Fach (Lücken) – im Assistenten sichtbar, damit man sie wieder belegen kann."""
+    used = {(r, c) for x in cells for r in range(x["row"], x["row"] + x["rowspan"]) for c in range(x["col"], x["col"] + x["colspan"])}
+    return [(r, c) for r in range(1, spec.rows + 1) for c in range(1, grid_width(spec, cells) + 1) if (r, c) not in used]
+
+
 def row_widths(spec: FurnitureSpec, cells: list[dict] | None = None) -> list[int]:
     """Belegte Rasterbreite (Spalten) je Reihe – für LED-Verlauf und Darstellung."""
     cells = cells if cells is not None else _cells(spec)
@@ -377,13 +416,15 @@ def _cell_name(spec: FurnitureSpec, cell: dict, seq: int) -> str:
         return f"R{r}-F{c}"
     if spec.naming == "prefix":
         return f"{spec.prefix}{seq:02d}"
+    if spec.naming == "furniture_number":
+        return f"{spec.name}.{seq}"
     # letter_number: Buchstabe = Reihe, Zahl = Spalte (A1, A2, …)
     letters = ""
     n = r
     while n:
         n, rem = divmod(n - 1, 26)
         letters = chr(65 + rem) + letters
-    return f"{letters}{c}"
+    return f"{spec.name}.{letters}{c}" if spec.naming == "furniture" else f"{letters}{c}"
 
 
 def led_mapping(spec: FurnitureSpec, cells: list[dict]) -> dict[tuple[int, int], tuple[int, int]]:
@@ -581,6 +622,11 @@ def duplicate_furniture(db: Session, furniture: Location, new_name: str) -> Loca
                            grid_rows=furniture.grid_rows, grid_cols=furniture.grid_cols, light_mode=furniture.light_mode,
                            layout=dict(furniture.layout) if furniture.layout else None, led_spec=dict(furniture.led_spec) if furniture.led_spec else None,
                            wall_w=furniture.wall_w, wall_h=furniture.wall_h)
+    own = (furniture.layout or {}).get("naming") in OWN_NAMING
+
+    def named(n: str) -> str:  # „Setzkasten 1.A1“ -> „Setzkasten 2.A1“
+        return new_name.strip() + n[len(furniture.name):] if own and n.startswith(furniture.name + ".") else n
+
     all_lights = [lt for c in furniture.children for lt in c.lights]
     offset = 0
     if all_lights:
@@ -588,12 +634,12 @@ def duplicate_furniture(db: Session, furniture: Location, new_name: str) -> Loca
         hi = max(lt.led_start + lt.led_count for lt in all_lights)
         offset = hi - lo
     for c in furniture.children:
-        nc = create_location(db, c.name, copy.id, c.type, sort_order=c.sort_order, grid_row=c.grid_row, grid_col=c.grid_col,
+        nc = create_location(db, named(c.name), copy.id, c.type, sort_order=c.sort_order, grid_row=c.grid_row, grid_col=c.grid_col,
                              grid_rowspan=c.grid_rowspan, grid_colspan=c.grid_colspan)
         for lt in c.lights:
             db.add(LocationLight(location_id=nc.id, controller_id=lt.controller_id, led_start=lt.led_start + offset, led_count=lt.led_count, color=lt.color))
         for k in c.children:
-            create_location(db, k.name, nc.id, k.type, sort_order=k.sort_order, compartment_index=k.compartment_index,
+            create_location(db, named(k.name), nc.id, k.type, sort_order=k.sort_order, compartment_index=k.compartment_index,
                             compartment_count=k.compartment_count, compartment_layout=k.compartment_layout)
     db.flush()
     return copy

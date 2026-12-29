@@ -14,5 +14,6 @@
     {% for r in l.rows %}<div class="s-{{ r.size }} f-{{ r.f }}{{ ' b-on' if r.bold }}{{ ' w-%d'|format(r.wrap) if r.wrap and r.wrap > 1 }}">{{ r.v }}</div>{% endfor %}
     {% if l.bar %}<div class="b">{{ l.bar|safe }}</div>{% endif %}
   </div>
+  {% if l.raster %}<div class="ra">{{ l.raster.svg|safe }}</div>{% endif %}
 </div>
 {%- endmacro %}

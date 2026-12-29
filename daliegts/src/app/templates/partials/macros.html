@@ -30,8 +30,8 @@
 {%- else %}<span class="muted">ohne Ort</span>{% endif -%}
 {%- endmacro %}
 
-{% macro locpicker(name="location", value="", placeholder="Lagerort: Code scannen oder Name tippen", required=False) -%}
-<input type="text" name="{{ name }}" value="{{ value }}" data-locpicker placeholder="{{ placeholder }}" {{ 'required' if required }}>
+{% macro locpicker(name="location", value="", placeholder="Lagerort: Code scannen oder Name tippen", required=False, pick="") -%}
+<input type="text" name="{{ name }}" value="{{ value }}" data-locpicker {% if pick %}data-pick="{{ pick }}" {% endif %}placeholder="{{ placeholder }}" {{ 'required' if required }}>
 {%- endmacro %}
 
 {# Bestellstatus eines Artikels: 📦 bestellt / 🛒 zu bestellen (aus der Einkaufsliste) #}

@@ -945,8 +945,8 @@ function recordScan(cfg) {
         const r = await api("/api/v1/collection/records/scan", { ...this.set, ...body, scanned: barcode });
         const notes = r.notes || [];
         if (r.status === "location") {
-          this.set.location = r.location;
-          toast("📍 Lagerort für die Serie: " + r.path);
+          const l = await lwPick.resolve({ id: r.id, code: r.location, path: r.path, children: r.children }, {});  // v0.38.25
+          if (l) { this.set.location = l.code; toast("📍 Lagerort für die Serie: " + l.path); }
         } else if (r.status === "saved") {
           this.done.unshift({ ...r.record, status: body.duplicate === "new" ? "copy" : "neu" });
           beep();

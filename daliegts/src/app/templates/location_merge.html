@@ -13,7 +13,7 @@
   </div>
   <div class="fields">
     <div style="grid-column:span 2"><label>{{ 'Ziel-Möbel (z. B. Kleinteilemagazin 2)' if modus == 'faecher' else 'Ziel-Lagerort' }}</label>
-      <input name="ziel" value="{{ ziel }}" data-locpicker placeholder="Name, Pfad oder Code" required></div>
+      <input name="ziel" value="{{ ziel }}" data-locpicker data-pick="look" placeholder="Name, Pfad oder Code" required></div>
     {% if modus == 'faecher' %}
     <div><label>Quelle</label>
       <select name="praefix">

@@ -901,3 +901,44 @@ fieldset > .plan-row + .btn { margin-top: 10px; }
 .lq-row form { margin: 0; flex: none; }
 .lq-txt { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 @media screen { .lq-sheets { overflow-x: auto; } }
+
+/* v0.38.25: Unterort-Auswahl nach dem Scan */
+dialog.lpk { border: 1px solid var(--border); border-radius: 14px; background: var(--surface); color: var(--text); padding: 12px; width: min(720px, calc(100vw - 16px)); max-width: none;
+  max-height: calc(100dvh - 16px); box-shadow: 0 10px 40px rgba(0,0,0,.35); }
+dialog.lpk[open] { display: flex; flex-direction: column; gap: 8px; }
+dialog.lpk::backdrop { background: rgba(0,0,0,.5); }
+.lpk [hidden] { display: none !important; }
+.lpk-head { display: flex; align-items: center; gap: 8px; }
+.lpk-title { flex: 1; min-width: 0; font-size: 1.1rem; overflow-wrap: anywhere; }
+.lpk-path { margin-top: -6px; overflow-wrap: anywhere; }
+.lpk-here { width: 100%; text-align: left; white-space: normal; }
+.lpk-body { flex: 1 1 auto; min-height: 90px; overflow: auto; overscroll-behavior: contain; }
+.lpk-grid { display: grid; gap: 4px; padding: 6px; background: #202428; border-radius: 10px; grid-auto-rows: minmax(48px, auto); min-width: min-content; }
+.lpk-list { display: flex; flex-direction: column; gap: 5px; padding: 3px; }
+.lpk-grid + .lpk-list { margin-top: 8px; }
+.lpk-c { position: relative; display: flex; flex-direction: column; gap: 1px; min-width: 0; padding: 4px 5px; border: 2px solid transparent; border-radius: 5px; background: #e9ecef; color: #1b1f24;
+  font: inherit; font-size: .74rem; line-height: 1.15; text-align: left; cursor: pointer; overflow: hidden; touch-action: manipulation; }
+.lpk-n { font-weight: 700; font-size: .8rem; overflow-wrap: anywhere; }
+.lpk-i { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; color: #3d4550; }
+.lpk-c.empty { background: #c9ced4; border: 2px dashed #8b949e; }
+.lpk-c.empty .lpk-i { font-style: italic; }
+.lpk-c.has { background: #cfeedd; }
+.lpk-c.tip { border: 2px solid var(--accent); }
+.lpk-c.on, .lpk-here.on { outline: 3px solid #0080ff; outline-offset: -1px; }
+.lpk-c:disabled { opacity: .5; cursor: default; }
+.lpk-more { position: absolute; right: 5px; top: 1px; font-size: 1.1rem; font-weight: 700; }
+.lpk-list .lpk-c { min-height: 46px; padding: 6px 28px 6px 10px; font-size: .85rem; justify-content: center; flex: none; }
+.lpk-list .lpk-n { font-size: .95rem; }
+.lpk-list .lpk-more { top: 50%; right: 10px; transform: translateY(-50%); }
+.lpk-foot { display: flex; align-items: center; gap: 10px; }
+.lpk-info { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.lpk-ok { white-space: normal; max-width: 60%; }
+@media (max-width: 600px) { .lpk-foot { flex-direction: column; align-items: stretch; gap: 6px; } .lpk-ok { max-width: none; } }
+
+/* v0.38.25: Raster im Lagermöbel-Assistenten per Ziehen/Antippen */
+.furniture.edit { touch-action: none; user-select: none; -webkit-user-select: none; }
+.furniture.edit .cell.gap { background: transparent; border: 2px dashed #7a848f; }
+.furniture.edit .cell.gap:not(.pick) .ci { color: #aab3bd; }
+.furniture.edit .cell.pick { outline: 3px solid #0080ff; outline-offset: -2px; background: #cfe5ff; color: #1b1f24; }
+.grid-tools { min-height: 44px; margin: 8px 0 2px; }
+.lbl .ra { flex: none; }

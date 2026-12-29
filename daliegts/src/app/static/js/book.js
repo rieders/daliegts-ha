@@ -75,7 +75,11 @@ function bookApp(cfg) {
       this.busy = false;
       if (!r) return toast("Code nicht lesbar: " + code);
       if (r.hint) { toast(r.hint, 8000); return this.focusScan(); }  // v0.38.24: Testdruck-Code
-      if (r.kind === "location") return this.onLocation(r.location);
+      if (r.kind === "location") {  // v0.38.25: Ort mit Unterorten – erst den Platz wählen
+        const store = this.mode === "ein" || (this.mode === "um" && this.item);
+        const l = await this.pickSub(r.location, store ? { item: this.item && this.item.id, from: this.lot && this.lot.location_id } : { want: "look" });
+        return l ? this.onLocation(l) : this.focusScan();
+      }
       if (r.kind === "item") return this.onItem(r.item, null);
       if (r.kind === "lot") return this.onItem(r.item, r.lot);
       if (typed && !/^[\x21-\x7e]{1,3}$/.test(code)) {

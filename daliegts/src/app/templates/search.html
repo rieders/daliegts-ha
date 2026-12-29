@@ -14,7 +14,7 @@
       <div><label>Kategorie</label><select name="kategorie"><option value="">alle</option>{% for id, p in cats %}<option value="{{ id }}" {{ 'selected' if sq.category_id == id }}>{{ p }}</option>{% endfor %}</select></div>
       <div><label>Art</label><select name="art"><option value="">alle</option>{% for k, v in ITEM_KINDS.items() %}<option value="{{ k }}" {{ 'selected' if sq.kind == k }}>{{ v }}</option>{% endfor %}</select></div>
       <div><label>Herkunft</label><select name="herkunft"><option value="">alle</option>{% for o in ['DDR','UdSSR','CSSR','West'] %}<option {{ 'selected' if sq.origin == o }}>{{ o }}</option>{% endfor %}</select></div>
-      <div><label>Lagerort (inkl. Unterorte)</label><input name="ort" value="{{ ort }}" data-locpicker placeholder="Name, Pfad oder Code"></div>
+      <div><label>Lagerort (inkl. Unterorte)</label><input name="ort" value="{{ ort }}" data-locpicker data-pick="look" placeholder="Name, Pfad oder Code"></div>
       <div><label>Nur</label><select name="nur"><option value="">alle Artikel</option>
         <option value="platzhalter" {{ 'selected' if nur == 'platzhalter' }}>Platzhalter aus dem Import („Unbenannt …“)</option>
         <option value="ohne_ort" {{ 'selected' if nur == 'ohne_ort' }}>Bestand ohne Lagerort</option>

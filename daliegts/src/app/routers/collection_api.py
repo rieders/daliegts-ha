@@ -239,7 +239,7 @@ async def records_scan(body: RecordScanIn, db: Session = Depends(get_db), ctx=De
             r = resolve(db, raw)
             if r.kind == "location":  # Lagerort-Etikett gescannt -> Lagerort der Serie
                 loc = db.get(Location, r.id)
-                return {"status": "location", "location": loc.code, "path": tc.path(loc.id), "hits": [], "notes": []}
+                return {"status": "location", "location": loc.code, "id": loc.id, "children": len(loc.children), "path": tc.path(loc.id), "hits": [], "notes": []}
         if not (barcode or catno or body.artist.strip() or body.album.strip()):
             raise HTTPException(400, "Barcode, Katalognummer oder Interpret/Album angeben.")
         if (barcode or scanned) and body.duplicate != "new" and not body.other:

@@ -285,7 +285,7 @@ def reshape(db: Session, furniture: Location, rows: int, cols: int, row_counts: 
         name = locsvc._cell_name(spec, c, seq)
         while name in used:
             seq += 1
-            name = locsvc._cell_name(spec, c, seq) if spec.naming in ("number", "prefix") else f"{name}'"
+            name = locsvc._cell_name(spec, c, seq) if spec.naming in ("number", "prefix", "furniture_number") else f"{name}'"
         used.add(name)
         c["name"] = name
         added.append(name)

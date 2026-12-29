@@ -189,7 +189,7 @@ body.tpl-dragging .tree summary.node,body.tpl-dragging .tree div.node{outline:1p
       <!-- Verschieben -->
       <form x-show="mode === 'move'" @submit.prevent="doMove()">
         <label>Neuer übergeordneter Ort (Name, Pfad oder Code)</label>
-        <input x-model="moveTarget" data-locpicker x-ref="moveInput" placeholder="z. B. Hobbyraum / Regalwand">
+        <input x-model="moveTarget" data-locpicker data-pick="look" x-ref="moveInput" placeholder="z. B. Hobbyraum / Regalwand">
         <p class="small muted">Alles darunter (Fächer, Inhalt, Etiketten) wandert mit.</p>
         <div class="row"><button class="btn primary">Verschieben</button><button type="button" class="btn" @click="moveTarget = '/'; doMove()">Auf oberste Ebene</button></div>
       </form>
@@ -199,7 +199,7 @@ body.tpl-dragging .tree summary.node,body.tpl-dragging .tree div.node{outline:1p
         <p>„<b x-text="node.name"></b>“ <span x-show="node.kids > 0" x-text="'und ' + node.kids + ' Unterorte'"></span> endgültig löschen?</p>
         <template x-if="node.lots > 0">
           <div><label x-text="'Inhalt (' + node.lots + ' Bestände) verschieben nach'"></label>
-            <input name="target" data-locpicker required placeholder="Ziel-Lagerort (Name, Pfad oder Code)">
+            <input name="target" data-locpicker data-pick="look" required placeholder="Ziel-Lagerort (Name, Pfad oder Code)">
             <p class="small muted">Ohne Ziel lässt sich ein Ort mit Inhalt nicht löschen – so geht nichts verloren.</p></div>
         </template>
         <button class="btn warn">🗑 Löschen</button>
@@ -263,7 +263,7 @@ body.tpl-dragging .tree summary.node,body.tpl-dragging .tree div.node{outline:1p
           </div></template>
           <template x-if="!parent"><div>
             <label>Ort, in dem das Möbel stehen soll</label>
-            <input name="ziel" data-locpicker placeholder="Name, Pfad oder Code, z. B. Keller / Regalwand">
+            <input name="ziel" data-locpicker data-pick="look" placeholder="Name, Pfad oder Code, z. B. Keller / Regalwand">
             <p class="small muted">Leer lassen = oberste Ebene.</p>
           </div></template>
           <p class="note err" x-show="err" x-text="err" style="margin-top:8px"></p>

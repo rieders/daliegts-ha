@@ -172,8 +172,13 @@ function wallEditor(cfg) {
       // Handscanner in der Lageransicht: Fach dieser Fläche direkt auswählen, sonst normal springen
       const r = await scanResolve(code);
       if (r && r.kind === "location") {
-        const f = this.findCell(r.location.id);
-        if (f) { this.presetLabel = r.location.name; this.applyHits({ cells: [r.location.id], locations: [r.location.id] }, true); this.sel = f.m; this.cell = f.c; return; }
+        const l = await lwPick.resolve(r.location, { want: "look" });  // v0.38.25
+        if (!l) return;
+        const f = this.findCell(l.id);
+        if (f) { this.presetLabel = l.name; this.applyHits({ cells: [l.id], locations: [l.id] }, true); this.sel = f.m; this.cell = f.c; return; }
+        if (l.id !== r.location.id) { lwGo(`/orte/${l.id}`); return; }
+        lwGo(r.location.wall ? `/orte/${r.location.wall}/wand?orte=${l.id}` : r.location.url);
+        return;
       } else if (r && (r.kind === "item" || r.kind === "lot")) {
         lwGo(`/orte/${this.id}/wand?artikel=${r.item.id}`);
         return;

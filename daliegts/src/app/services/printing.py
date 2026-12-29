@@ -20,7 +20,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from . import labeldrivers as drv
 from .labeldesign import Spec
-from .labels import QUIET, make_qr, qr_layout, qr_url
+from .labels import QUIET, RASTER_LINE_MM, make_qr, qr_layout, qr_url, raster_rects
 
 log = logging.getLogger("lagerwerk.print")
 
@@ -198,6 +198,16 @@ def render_label(rec: dict, spec: Spec, dpi: int = DPI) -> Image.Image:
         else:
             _draw_qr(img, qr_url(rec["code"]), x0, qy, q, dpi)
             x0 += q + gap
+    if rec.get("raster"):  # v0.38.25: kleines Rasterbild auf der dem Code gegenüberliegenden Seite
+        rw, rh = _mm(rec["raster"]["w"]), _mm(rec["raster"]["h"])
+        line = max(1, _mm(RASTER_LINE_MM))
+        rx, ry = (x0 if spec.code_pos == "right" else x1 - rw), (H - rh) // 2
+        for x, y, w, h in raster_rects(rec["raster"]["grid"], rw - line, rh - line, line):
+            d.rectangle([rx + round(x), ry + round(y), rx + round(x + w) + line - 1, ry + round(y + h) + line - 1], outline=0, width=line)
+        if spec.code_pos == "right":
+            x0 += rw + gap
+        else:
+            x1 -= rw + gap
     base = spec.base_font * pxmm
     rows = []
     for r in rec.get("rows", []):

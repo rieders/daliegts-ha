@@ -99,8 +99,10 @@ def suggest(q: str = "", db: Session = Depends(get_db), ctx=Depends(require("loc
     """Autovervollständigung: liefert Pfad + Code (für datalist). v0.38.10: Suche über den vollen Pfad (services/locsearch)."""
     from ..services import locsearch
 
-    hits = locsearch.search(locsvc.TreeCache(db), q, 30)
-    return [{"id": h.id, "code": h.code, "path": h.path, "exact": h.exact} for h in hits]
+    tc = locsvc.TreeCache(db)
+    hits = locsearch.search(tc, q, 30)
+    return [{"id": h.id, "code": h.code, "name": tc.nodes[h.id].name, "path": h.path, "exact": h.exact, "children": len(tc.children.get(h.id, []))}
+            for h in hits]
 
 
 @router.get("/orte/{loc_id}")
@@ -131,7 +133,7 @@ def detail(loc_id: int, request: Request, ansicht: str = "", db: Session = Depen
         "targets": targets, "controllers": controllers, "counts": (counts := _counts(db)), "unplaced": _unplaced(db, ctx),
         "subcounts": {c.id: sum(counts.get(i, 0) for i in [c.id, *tc.descendants(c.id)]) for c in loc.children},
         "templates": list(db.scalars(select(StorageTemplate).order_by(StorageTemplate.name))),
-        "names": _name_plans(db, loc) if grid else None,
+        "names": _name_plans(db, loc) if grid else None, "next_name": locsvc.next_name(db, loc.name) if grid else "",
     })
 
 
@@ -208,7 +210,7 @@ async def edit(loc_id: int, request: Request, db: Session = Depends(get_db), ctx
     loc = _loc(db, loc_id)
     f = await request.form()
     before = audit.snapshot(loc)
-    loc.name = (f.get("name") or loc.name).strip()
+    locsvc.rename_location(loc, (f.get("name") or loc.name).strip())
     loc.type = f.get("type", loc.type)
     loc.description = f.get("description", "")
     loc.structural = bool(f.get("structural"))
@@ -230,7 +232,7 @@ async def edit(loc_id: int, request: Request, db: Session = Depends(get_db), ctx
 def rename(loc_id: int, request: Request, name: str = Form(...), db: Session = Depends(get_db), ctx=Depends(require("locations", 2))):
     loc = _loc(db, loc_id)
     before = audit.snapshot(loc)
-    loc.name = name.strip()
+    locsvc.rename_location(loc, name.strip())
     audit.log(db, ctx.user_id, "update", "location", loc.id, f"Umbenannt: {before['name']} → {loc.name}", audit.diff(before, audit.snapshot(loc)))
     db.commit()
     if request.headers.get("hx-request"):
@@ -351,14 +353,17 @@ def _spec_from_form(f) -> locsvc.FurnitureSpec:
         nums = [int(x) for x in part.replace(",", " ").split() if x.strip().isdigit()]
         if len(nums) == 4:
             merges.append(tuple(nums))
+    rows, cols = max(1, min(_i("rows", 4), locsvc.MAX_GRID)), max(1, min(_i("cols", 8), locsvc.MAX_GRID))
     row_counts = [int(x) for x in (f.get("row_counts") or "").replace(";", ",").split(",") if x.strip().isdigit()] or None
     gaps = []
     for part in (f.get("gaps") or "").replace(";", "\n").splitlines():
         toks = part.replace(",", " ").split()
         if len(toks) == 2 and (toks[0] == "*" or toks[0].isdigit()) and toks[1].isdigit():
             gaps.append((0 if toks[0] == "*" else int(toks[0]), int(toks[1])))
+    if not row_counts:  # Raster nachträglich verkleinert: Zusammenfassungen am Rand kappen
+        merges = locsvc.clip_merges(merges, rows, cols)
     return locsvc.FurnitureSpec(
-        name=(f.get("name") or "Neues Möbel").strip(), type=f.get("type", "magazin"), rows=max(1, _i("rows", 4)), cols=max(1, _i("cols", 8)),
+        name=(f.get("name") or "Neues Möbel").strip(), type=f.get("type", "magazin"), rows=rows, cols=cols,
         row_counts=row_counts, merges=merges, gaps=gaps, naming=f.get("naming", "letter_number"), prefix=f.get("prefix", "Fach "),
         count_direction=f.get("count_direction", "rows"), bottom_up=bool(f.get("bottom_up")), subdivision=_i("subdivision", 0),
         subdivision_layout=f.get("subdivision_layout", "row"), subdivision_naming=f.get("subdivision_naming", "dot"),
@@ -380,11 +385,15 @@ def _size_from_form(f) -> tuple[float, float] | None:
 
 
 @router.get("/orte/{parent_id}/moebel-neu")
-def wizard(parent_id: int, request: Request, vorlage: int | None = None, db: Session = Depends(get_db), ctx=Depends(require("locations", 3))):
+def wizard(parent_id: int, request: Request, vorlage: int | None = None, art: str = "", db: Session = Depends(get_db), ctx=Depends(require("locations", 3))):
     parent = _loc(db, parent_id) if parent_id else None
     tpl = db.get(StorageTemplate, vorlage) if vorlage else None
     spec = locsvc.spec_from_template(tpl, tpl.name.split(" (")[0]) if tpl else locsvc.FurnitureSpec(name="Kleinteilemagazin", rows=8, cols=4)
-    return render(request, "wizard.html", {"parent": parent, "spec": spec, "tpl": tpl,
+    if tpl is None and art == "setzkasten":
+        spec = locsvc.FurnitureSpec(name="Setzkasten", type="sortierbox", rows=4, cols=6, naming="furniture")
+    if spec.naming in locsvc.OWN_NAMING:  # Kästchen heißen nach dem Möbel: gleich den nächsten freien Namen vorschlagen
+        spec.name = locsvc.next_name(db, spec.name, first=True)
+    return render(request, "wizard.html", {"parent": parent, "spec": spec, "tpl": tpl, "rules": locsvc.LABEL_RULES,
                                            "templates": list(db.scalars(select(StorageTemplate).order_by(StorageTemplate.name))),
                                            "controllers": list(db.scalars(select(WledController)))})
 
@@ -399,7 +408,7 @@ async def wizard_preview(request: Request, db: Session = Depends(get_db), ctx=De
     for seq, c in enumerate(cells, 1):
         c["name"] = locsvc._cell_name(spec, c, seq)
         c["led"] = leds.get((c["row"], c["col"]))
-    return render(request, "partials/wizard_preview.html", {"spec": spec, "cells": cells, "cols": locsvc.grid_width(spec)})
+    return render(request, "partials/wizard_preview.html", {"spec": spec, "cells": cells, "cols": locsvc.grid_width(spec), "gaps": locsvc.free_units(spec, cells)})
 
 
 @router.post("/orte/{parent_id}/moebel-neu")
@@ -449,12 +458,25 @@ def save_template(loc_id: int, request: Request, name: str = Form(...), db: Sess
 
 
 @router.post("/orte/{loc_id}/duplizieren")
-def duplicate(loc_id: int, request: Request, name: str = Form(...), db: Session = Depends(get_db), ctx=Depends(require("locations", 3))):
+def duplicate(loc_id: int, request: Request, name: str = Form(...), anzahl: int = Form(1), db: Session = Depends(get_db),
+              ctx=Depends(require("locations", 3))):
     loc = _loc(db, loc_id)
-    copy = locsvc.duplicate_furniture(db, loc, name)
-    audit.log(db, ctx.user_id, "create", "location", copy.id, f"Möbel dupliziert: {loc.name} → {copy.name}")
+    name = name.strip()
+    if not name:
+        flash(request, "Bitte einen Namen angeben.", "err")
+        return redirect(f"/orte/{loc_id}")
+    copies = []
+    for _ in range(max(1, min(anzahl, 20))):  # „Setzkasten 2“, „Setzkasten 3“ …; LEDs jeweils hinter der letzten Kopie
+        copy = locsvc.duplicate_furniture(db, copies[-1] if copies else loc, name)
+        db.refresh(copy)
+        copies.append(copy)
+        audit.log(db, ctx.user_id, "create", "location", copy.id, f"Möbel dupliziert: {loc.name} → {copy.name}")
+        name = locsvc.next_name(db, copy.name)
     db.commit()
-    return redirect(f"/orte/{copy.id}")
+    if len(copies) > 1:
+        flash(request, "Angelegt: " + ", ".join(c.name for c in copies))
+        return redirect(f"/orte/{loc.parent_id}?ansicht=liste" if loc.parent_id else "/orte")
+    return redirect(f"/orte/{copies[0].id}")
 
 
 @router.get("/vorlagen/{tpl_id}.json")

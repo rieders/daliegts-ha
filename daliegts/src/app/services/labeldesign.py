@@ -12,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..models import Item, LabelTemplate, Location, StockLot, SupplierPart
-from .labels import PRESETS, code128_svg, qr_svg, qr_url
+from .labels import PRESETS, code128_svg, qr_svg, qr_url, raster_svg
 from .locations import LOCATION_TYPES, TreeCache
 
 KINDS = {"location": "Lagerort / Fach", "item": "Artikel", "lot": "Bestand (Charge, Tüte)"}
@@ -47,6 +47,7 @@ FIELDS: dict[str, dict[str, str]] = {
         "room": "Raum / Bereich",
         "type": "Art (Fach, Magazin …)",
         "content": "Inhalt (Artikel im Fach)",
+        "raster": "Rasterbild (Möbel mit Fächern, z. B. Setzkasten)",
         "code": "Lagerort-Code",
     },
     "item": _ITEM_FIELDS,
@@ -93,6 +94,17 @@ class Spec:
     def code_mm(self) -> float:
         """Seitenlänge des QR-Felds samt Ruhezone – gleich für Direktdruck und HTML-Etikett."""
         return round(min(self.height_mm - max(self.height_mm * 0.1, 1.2), self.width_mm * 0.45), 2)
+
+
+RASTER_WIDTH = 0.22  # Rasterbild: höchstens dieser Anteil der Etikettenbreite
+
+
+def raster_box(spec: Spec, grid: dict) -> tuple[float, float]:
+    """Größe des Rasterbilds in mm (Breite, Höhe) – gleich für Direktdruck und HTML-Etikett."""
+    max_w, max_h = spec.width_mm * RASTER_WIDTH, spec.height_mm - 2 * max(spec.height_mm * 0.1, 1.2)
+    ratio = max(0.4, min(grid["ratio"], 2.5))
+    w = min(max_w, max_h * ratio)
+    return round(w, 2), round(w / ratio, 2)
 
 
 def spec_of(t: LabelTemplate) -> Spec:
@@ -182,6 +194,32 @@ def spool_templates(db: Session) -> dict[str, LabelTemplate]:
     return out
 
 
+# v0.38.25: ein Etikett für den ganzen Setzkasten – Name, Code und kleines Rasterbild, passend für Einzeletiketten 17×54 mm
+BOX_TEMPLATE = ("Setzkasten 54×17 (mit Rasterbild)", 54, 17, [("name", "s", True, 2), ("parent", "s", False, 1), ("code", "s", False, 1), ("raster", "m", False, 1)])
+BOX_SETTING = "labels.box_template"
+
+
+def box_template(db: Session) -> LabelTemplate:
+    """Vorlage fürs Setzkasten-Etikett (entsteht beim ersten Druck, im Designer änderbar)."""
+    from ..security import get_setting, set_setting
+
+    tid = get_setting(db, BOX_SETTING, None)
+    t = db.get(LabelTemplate, tid) if isinstance(tid, int) else None
+    if t is not None and t.kind == "location":
+        return t
+    ensure_default_templates(db)  # die Standardvorlage für Lagerorte bleibt Standard
+    name, w, h, lines = BOX_TEMPLATE
+    t = db.scalar(select(LabelTemplate).where(LabelTemplate.kind == "location", LabelTemplate.name == name))
+    if t is None:
+        t = LabelTemplate(name=name, kind="location", media="eigen", width_mm=w, height_mm=h, symbology="qr", code_pos="left",
+                          lines=[{"f": f, "size": sz, "bold": b, "text": "", "wrap": wr} for f, sz, b, wr in lines], is_default=False)
+        db.add(t)
+        db.flush()
+    set_setting(db, BOX_SETTING, t.id)
+    db.flush()
+    return t
+
+
 def templates_for(db: Session, kind: str) -> list[LabelTemplate]:
     return list(db.scalars(select(LabelTemplate).where(LabelTemplate.kind == kind).order_by(LabelTemplate.is_default.desc(), LabelTemplate.name)))
 
@@ -230,13 +268,25 @@ def _item_fields(db: Session, it: Item, tc: TreeCache, lot: StockLot | None = No
     }
 
 
+def grid_of(loc: Location) -> dict | None:
+    """Raster eines Möbels fürs Etikett: Zellen (Reihe, Spalte, Höhe, Breite) und Seitenverhältnis."""
+    if not loc.grid_rows:
+        return None
+    cells = [(c.grid_row, c.grid_col, c.grid_rowspan or 1, c.grid_colspan or 1) for c in loc.children if c.grid_row and c.grid_col]
+    if not cells:
+        return None
+    rows = max(loc.grid_rows, *(r + rs - 1 for r, _, rs, _ in cells))
+    cols = max(loc.grid_cols or 1, *(c + cs - 1 for _, c, _, cs in cells))
+    return {"rows": rows, "cols": cols, "cells": cells, "ratio": loc.wall_w / loc.wall_h if loc.wall_w and loc.wall_h else cols / rows}
+
+
 def location_record(loc: Location, tc: TreeCache, content: str = "") -> dict:
     path = tc.path(loc.id)
     parts = path.split(" / ")
     room = next((tc.nodes[a].name for a in tc.ancestors(loc.id) if tc.nodes[a].type in ("raum", "bereich", "lagerwand")), "")
     f = {"name": loc.name, "parent": parts[-2] if len(parts) > 1 else "", "path2": " › ".join(parts[-2:]), "path": path, "room": room,
          "type": LOCATION_TYPES.get(loc.type, loc.type), "content": content[:80], "code": loc.code}
-    return {"kind": "location", "id": loc.id, "code": loc.code, "f": f}
+    return {"kind": "location", "id": loc.id, "code": loc.code, "f": f, "grid": grid_of(loc)}
 
 
 def item_record(db: Session, it: Item, tc: TreeCache, prices: dict | None = None) -> dict:
@@ -266,8 +316,19 @@ SAMPLE["lot"] = {**SAMPLE["item"], "qty": "100 Stk", "batch": "2409-A", "qty_bat
                  "code": "S-00077"}
 
 
+SAMPLE_GRID = {"rows": 3, "cols": 4, "ratio": 4 / 3, "cells": [(1, 1, 1, 1), (1, 2, 1, 1), (1, 3, 1, 2), (2, 1, 2, 2), (2, 3, 1, 1), (2, 4, 1, 1),
+                                                             (3, 3, 1, 1), (3, 4, 1, 1)]}
+
+
 def sample_record(db: Session, kind: str) -> dict:
     """Beispieldaten für die Vorschau: ein echter Datensatz, falls vorhanden, sonst ein Muster."""
+    rec = _sample_record(db, kind)
+    if kind == "location" and not rec.get("grid"):
+        rec["grid"] = SAMPLE_GRID
+    return rec
+
+
+def _sample_record(db: Session, kind: str) -> dict:
     tc = TreeCache(db)
     if kind == "location":
         loc = db.scalar(select(Location).where(Location.type == "fach").limit(1))
@@ -294,6 +355,11 @@ def finish(rec: dict, spec: Spec) -> dict:
         rec["bar"] = code128_svg(rec["code"])
     today = date.today().strftime("%d.%m.%Y")
     rows = []
+    grid = rec.get("grid") if any(ln["f"] == "raster" for ln in spec.lines) else None
+    rec["raster"] = None
+    if grid:  # Zeichnung neben dem Text, keine Textzeile
+        w, h = raster_box(spec, grid)
+        rec["raster"] = {"w": w, "h": h, "grid": grid, "svg": raster_svg(grid, w, h)}
     for ln in spec.lines:
         v = ln.get("text", "") if ln["f"] == "text" else (today if ln["f"] == "date" else rec["f"].get(ln["f"], ""))
         if v:

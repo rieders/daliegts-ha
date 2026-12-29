@@ -7,6 +7,9 @@ Eingabe:
 - Zahlen zählen nur als ganze Zahl („3“ passt zu „Fach7.3“, nicht zu „Fach7.13“); „7/3“, „7-3“, „7 3“, „7.3“ finden „Fach7.3“.
 - Kurzbegriffe aus SYNONYMS („Regal“, „Magazin“, „KM“ → „Kleinteilemagazin“).
 
+- v0.38.25: Kästchen, die nach ihrem Möbel heißen („Setzkasten 2.B3“), zählen wie „B3“: „Setzkasten 2/B3“ und „2/B3“ sind exakt.
+  Steht das Stück davor direkt über dem Ort (Setzkasten 2 → B3), geht das vor weiter entfernten Orten (Regal 2 → … → B3).
+
 Sortierung: exakter Name/Code zuerst, dann Orte, die selbst passen (statt nur über einen übergeordneten Ort),
 dann kürzerer Pfad, dann natürlich nach Pfad.
 """
@@ -71,6 +74,7 @@ class Hit:
     code: str
     exact: bool
     self_match: bool
+    direct: bool = False  # Pfadstücke passen lückenlos auf die Orte direkt darüber
 
 
 class LocationSearch:
@@ -79,6 +83,11 @@ class LocationSearch:
         self._tok: dict[int, tuple[list[str], list[str]]] = {
             lid: (tokens(n.name), tokens(n.code or "")) for lid, n in tc.nodes.items()}
         self._chain: dict[int, list[int]] = {}
+        self._own: dict[int, list[str]] = {}  # Name ohne vorangestellten Möbelnamen: „Setzkasten 2.B3“ -> [b, 3]
+        for lid, n in tc.nodes.items():
+            p = tc.nodes.get(n.parent_id)
+            if p is not None and n.name.lower().startswith(p.name.lower() + "."):
+                self._own[lid] = tokens(n.name[len(p.name):])
 
     def chain(self, lid: int) -> list[int]:
         if lid not in self._chain:
@@ -117,7 +126,13 @@ class LocationSearch:
         name, code = self._tok[lid]
         last = segs[-1]
         whole = [t for w in last for t in w]
-        return any(cand in (name, code) for cand in (whole, last[-1]))
+        return any(cand in (name, code, self._own.get(lid)) for cand in (whole, last[-1]))
+
+    def _direct(self, segs, lid: int) -> bool:
+        above = self.chain(lid)[:-1]
+        if len(segs) < 2 or len(above) < len(segs) - 1:
+            return False
+        return all(self._at(t, loc) for seg, loc in zip(segs[:-1], above[-(len(segs) - 1):], strict=True) for t in seg)
 
     def search(self, q: str, limit: int | None = 30) -> list[Hit]:
         segs = parse(q)
@@ -130,8 +145,8 @@ class LocationSearch:
                 exact = self._exact(segs, lid)
             else:
                 self_hit, exact = True, False
-            hits.append(Hit(lid, self.tc.path(lid), node.code, exact, self_hit))
-        hits.sort(key=lambda h: (not h.exact, not h.self_match, len(self.chain(h.id)), len(h.path), natural_key(h.path)))
+            hits.append(Hit(lid, self.tc.path(lid), node.code, exact, self_hit, bool(segs) and self._direct(segs, lid)))
+        hits.sort(key=lambda h: (not h.exact, not h.self_match, not h.direct, len(self.chain(h.id)), len(h.path), natural_key(h.path)))
         return hits[:limit] if limit else hits
 
 
@@ -147,4 +162,7 @@ def best(tc: TreeCache, q: str) -> tuple[int | None, list[Hit]]:
     top = [h for h in hits if h.exact and h.self_match]
     if len(top) == 1:
         return top[0].id, hits
+    near = [h for h in top if h.direct]  # „2/B3“: Setzkasten 2 → B3 vor Regal 2 → Setzkasten 1 → B3
+    if len(near) == 1:
+        return near[0].id, hits
     return None, hits

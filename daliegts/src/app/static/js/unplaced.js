@@ -41,7 +41,7 @@ function unplacedPanel(cfg) {
       document.addEventListener("dragend", () => this.endDrag());
       // Antippen im Zielmodus: Klick auf ein Fach/einen Ort fängt die Leiste ab (vor Links und Wand-Klicks)
       document.addEventListener("click", (ev) => {
-        if (!this.picking || ev.target.closest("#unplaced")) return;
+        if (!this.picking || ev.target.closest("#unplaced, dialog.lpk")) return;
         if (ev.target.closest(".caret, .tabbar, .topbar, header")) return;  // Baum aufklappen, Navigation bleibt nutzbar
         const t = lwDropTarget(ev.target);
         ev.preventDefault(); ev.stopPropagation(); ev.stopImmediatePropagation();
@@ -105,7 +105,7 @@ function unplacedPanel(cfg) {
     async handle(code) {  // gescannter Code (Kamera oder Handscanner)
       try {
         const t = await api("/api/v1/ohne-lagerort/ziel?code=" + encodeURIComponent(code), undefined, "GET");
-        this.choose(t.id, this.selectedIds(), this.partial, t);
+        await this.choose(t.id, this.selectedIds(), this.partial, t);
       } catch (e) { toast(e.message || "Kein Lagerort-Etikett"); }
     },
 
@@ -118,8 +118,14 @@ function unplacedPanel(cfg) {
         try { t = await api("/api/v1/ohne-lagerort/ziel?location_id=" + locId, undefined, "GET"); } catch (e) { toast(e.message); return; }
       }
       const lots = this.lots.filter((l) => ids.includes(l.lot));
+      if (t.children) {  // v0.38.25: Unterort wählen (Kästchen, Abteil …); Abbrechen lässt die Auswahl der Bestände stehen
+        const same = lots.length && lots.every((l) => l.item === lots[0].item);
+        const p = await lwPick.resolve(t, { item: same ? lots[0].item : 0 });
+        if (!p) return;
+        if (p.id !== t.id) t = { ...t, ...p };
+      }
       const ask = partial && lots.some((l) => l.exact);
-      if (!t.compartments.length && !ask) { this.book(t.id, lots.map((l) => ({ lot_id: l.lot, quantity: null }))); return; }
+      if (!ask) { this.book(t.id, lots.map((l) => ({ lot_id: l.lot, quantity: null }))); return; }
       this.dlg = { target: t, dest: t.id, lots: lots.map((l) => ({ ...l, take: l.exact ? l.qty : null })), ask };
     },
     confirmDlg() {

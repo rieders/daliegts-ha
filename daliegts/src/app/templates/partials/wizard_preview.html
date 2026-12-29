@@ -1,10 +1,11 @@
-<div class="furniture" style="grid-template-columns: repeat({{ cols }}, minmax(44px, 1fr));">
+<div class="furniture edit" data-rows="{{ spec.rows }}" data-cols="{{ cols }}" style="grid-template-columns: repeat({{ cols }}, minmax(30px, 1fr));">
 {% for c in cells %}
-  <div class="cell" style="grid-row: {{ c.row }} / span {{ c.rowspan }}; grid-column: {{ c.col }} / span {{ c.colspan }}; min-height:38px">
-    <div class="cn">{{ c.name }}</div>
+  <div class="cell" data-r="{{ c.row }}" data-c="{{ c.col }}" data-rs="{{ c.rowspan }}" data-cs="{{ c.colspan }}" style="grid-row: {{ c.row }} / span {{ c.rowspan }}; grid-column: {{ c.col }} / span {{ c.colspan }}; min-height:38px">
+    <div class="cn">{{ c.name[spec.name|length + 1:] if c.name.startswith(spec.name ~ '.') else c.name }}</div>
     {% if c.led %}<div class="ci">LED {{ c.led[0] }}–{{ c.led[0] + c.led[1] - 1 }}</div>{% endif %}
     {% if spec.subdivision and spec.subdivision > 1 %}<div class="compartments">{% for i in range(spec.subdivision) %}<span></span>{% endfor %}</div>{% endif %}
   </div>
 {% endfor %}
+{% for r, c in gaps %}<div class="cell gap" data-r="{{ r }}" data-c="{{ c }}" data-rs="1" data-cs="1" style="grid-row: {{ r }}; grid-column: {{ c }}; min-height:38px"><div class="ci">leer</div></div>{% endfor %}
 </div>
-<p class="small muted">{{ cells|length }} Fächer{% if spec.subdivision and spec.subdivision > 1 %} mit je {{ spec.subdivision }} Abteilen ({{ cells|length * spec.subdivision }} Abteile){% endif %}{% set leds = cells|selectattr('led')|map(attribute='led')|map('sum')|list %}{% if leds %} · LEDs bis Nr. {{ leds|max - 1 }}{% endif %}</p>
+<p class="small muted">{{ cells|length }} Fächer{% if spec.subdivision and spec.subdivision > 1 %} mit je {{ spec.subdivision }} Abteilen ({{ cells|length * spec.subdivision }} Abteile){% endif %}{% if cells and spec.naming in ('furniture', 'furniture_number') %} · „{{ cells[0].name }}“ bis „{{ cells[-1].name }}“{% endif %}{% set leds = cells|selectattr('led')|map(attribute='led')|map('sum')|list %}{% if leds %} · LEDs bis Nr. {{ leds|max - 1 }}{% endif %}</p>

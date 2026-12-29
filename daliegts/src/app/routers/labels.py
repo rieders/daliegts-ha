@@ -537,6 +537,7 @@ class PrintBody(BaseModel):
     art: str
     ids: list[int] = Field(max_length=lq.MAX_QUEUE)
     ziel: str = ""  # print | queue, leer = gemerkte Einstellung
+    vorlage: str = ""  # "kasten" = Etikett fürs ganze Möbel mit Rasterbild, sonst Standardvorlage
 
 
 @router.post("/etiketten/drucken")
@@ -545,7 +546,11 @@ def print_direct(body: PrintBody, db: Session = Depends(get_db), ctx=Depends(req
     if body.art not in ld.KINDS or not body.ids:
         raise HTTPException(400, "Kein Etikett ausgewählt")
     mode = body.ziel if body.ziel in lq.MODES else lq.pref(db, ctx.user_id)["mode"]
-    return lq.print_or_queue(db, [(body.art, i) for i in body.ids], ctx.user_id, mode).as_dict()
+    tid = None
+    if body.vorlage == "kasten" and body.art == "location":
+        tid = ld.box_template(db).id
+        db.commit()
+    return lq.print_or_queue(db, [(body.art, i) for i in body.ids], ctx.user_id, mode, tid).as_dict()
 
 
 @router.post("/etiketten/einreihen")

@@ -1,5 +1,28 @@
 # Changelog
 
+## v0.38.25 – 2026-12-29
+
+### Unterort nach dem Scan auswählen
+- **Ein Etikett pro Setzkasten genügt.** Hat der gescannte Ort Unterorte (Setzkasten, Magazin, Fach mit Abteilen), öffnet sich eine Auswahl:
+  - Möbel mit Raster als Bild: Kästchen so groß wie im Möbel, belegte mit Artikel und Menge, leere gestrichelt. Sonst als Liste.
+  - Mehrstufig mit „Zurück“: Regal → Setzkasten → Kästchen. Oben steht immer „Hier (ganzer …)“.
+  - Vorgeschlagen wird der Platz, an dem der Artikel schon liegt, sonst der erste leere. Beim Umlagern zählt der bisherige Platz nicht.
+  - Antippen lässt das Kästchen kurz leuchten (Farbe „Suchen“), noch einmal antippen oder „✓“ bestätigt.
+  - Am PC mit Pfeiltasten, Enter, Rücktaste (zurück) und Esc. Danach ist das Scanfeld wieder bereit.
+- **Gilt überall:** Scan-Seite in allen Modi, Buchen, 📷 an Lagerort-Feldern, Handscanner im Feld und auf jeder Seite, Lageransicht, „Ohne Lagerort“, Platten-Scan. Auch wer einen solchen Ort aus der Vorschlagsliste wählt, wird gefragt. Nicht gefragt wird beim Tippen in Such-, Etiketten- und Verschiebe-Feldern.
+- **Scanner der Home-Assistant-App:** Er schließt sich vor der Auswahl und öffnet sich bei Serien erst danach wieder.
+- **Etiketten-Modus:** Das Möbel lässt sich jetzt auch durch Scannen seines Etiketts wählen.
+
+### Setzkästen anlegen
+- **Neu: „🧰 Setzkasten“** am Lagerort und im Lagermöbel-Assistenten.
+- **Raster per Finger oder Maus:** Über mehrere Kästchen ziehen oder zwei Ecken antippen fasst sie zusammen. Kästchen lassen sich wieder teilen oder als Lücke leer lassen. Die Zahlenfelder gibt es weiterhin.
+- **Neue Benennung nach dem Möbel:** „Setzkasten 1.A1“ oder „Setzkasten 1.7“. Beim Umbenennen des Möbels ziehen diese Namen mit. Im Raster steht nur der kurze Teil.
+- **Duplizieren** schlägt den nächsten freien Namen vor („Setzkasten 2“) und legt auf Wunsch bis zu 20 Kopien auf einmal an.
+- **Etikett für den ganzen Kasten** mit Name, Code und kleinem Rasterbild, passend für 17×54 mm. Daneben „Etikett je Fach“. Beides sofort oder über die Druckwarteschlange. „Rasterbild“ gibt es auch als Feld im Etiketten-Designer.
+
+### Ortssuche
+- **„Setzkasten 2/B3“ und „2/B3“** finden das Kästchen. Der direkt übergeordnete Ort geht dabei vor (Setzkasten 2 vor Regal 2). Passen mehrere gleich gut, wird nachgefragt.
+
 ## v0.38.24 – 2026-12-28
 
 ### Grüner Scan-Knopf passt sich dem Gerät an

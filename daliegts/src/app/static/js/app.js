@@ -155,7 +155,12 @@ async function scanNavigate(code) {
   if (!r) { toast("Code nicht lesbar: " + code); return; }
   if (r.hint) { toast(r.hint, 8000); return; }
   if (r.kind === "location") {
-    const l = r.location;
+    let l = r.location;
+    if (l.children) {  // v0.38.25: erst den Unterort wählen
+      const p = await lwPick.resolve(l, { want: "look" });
+      if (!p) return;
+      if (p.id !== l.id) l = await api(`/api/v1/locations/${p.id}`, undefined, "GET").catch(() => null) || { url: `/orte/${p.id}` };
+    }
     lwGo(l.wall ? `/orte/${l.wall}/wand?orte=${l.id}` : l.url);
   } else if (r.kind === "item") lwGo(r.item.url);
   else if (r.kind === "lot") lwGo(`/artikel/${r.item.id}#lot-${r.lot.id}`);
@@ -185,6 +190,23 @@ document.addEventListener("keydown", (e) => {
     if (q) { e.preventDefault(); q.focus(); q.select(); }
   }
 });
+
+// v0.38.25: gescannter Ortscode im Feld (L-00012, auch mit falscher Tastaturbelegung, Etikett-Link, InvenTree-Etikett)
+const LW_ORT_CODE = /^L[-ß]?\d{1,9}$|\/s\/L-?\d+$|stocklocation/i;
+async function lwOrtCode(code) {
+  for (const c of scanVariants(code)) {
+    const l = await api("/api/v1/ort-code?code=" + encodeURIComponent(c), undefined, "GET").catch(() => null);
+    if (l) return l;
+  }
+  return null;
+}
+// Formular so abschicken, wie es Enter im Feld getan hätte (Standardknopf). Felder der Schnell-Neuanlage springen selbst weiter.
+function lwEnterSubmit(inp) {
+  const f = inp.form;
+  if (!f || inp.hasAttribute("data-qc")) return;
+  const b = [...f.elements].find((x) => (x.tagName === "BUTTON" || x.tagName === "INPUT") && x.type === "submit");
+  if (b) { if (!b.disabled) b.click(); } else f.requestSubmit();
+}
 
 // Lagerort-Auswahl mit Vorschlägen: <input data-locpicker name="location">
 // v0.38.10: eigene Vorschlagsliste statt <datalist> (die filtert selbst nach Teiltext und blendet Treffer wie
@@ -220,12 +242,33 @@ function initLocPickers(root = document) {
       });
       if (st.rows.length && document.activeElement === inp) { place(); ul.hidden = false; } else close();
     };
-    const choose = (row) => {
-      inp.value = row.code;
-      st.q = row.code; st.rows = [row];
+    const put = (loc) => {
+      inp.value = loc.code;
+      inp.dispatchEvent(new Event("input", { bubbles: true }));  // x-model
+      st.q = loc.code; st.rows = [loc];
+      inp._lpDone = loc.code;  // gewählt: Enter danach schickt ab, statt noch einmal zu fragen
+      if (typeof lwLocScan !== "undefined") lwLocScan.showPath(inp, loc.path);
+    };
+    const choose = async (row) => {
+      put(row);
       close();
-      if (typeof lwLocScan !== "undefined") lwLocScan.showPath(inp, row.path);
+      if (row.children && inp.dataset.pick !== "look") {  // v0.38.25: Ort mit Unterorten – Abbrechen lässt den gewählten Ort stehen
+        const sub = await lwPickField(inp, row);
+        if (sub && sub.id !== row.id) put(sub);
+      }
       inp.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+    // Handscanner tippt den Ortscode und Enter ins Feld: erst den Unterort wählen, dann weiter wie mit Enter
+    const enterCode = async (q) => {
+      const loc = await lwOrtCode(q);
+      if (inp.value.trim() !== q) return;
+      if (loc && loc.children) {
+        const sub = await lwPickField(inp, loc);
+        if (!sub) return;
+        put(sub);
+        inp.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      lwEnterSubmit(inp);
     };
     const load = (q) => {
       st.pending = fetch(lwUrl("/orte/suche?q=" + encodeURIComponent(q)), { credentials: "same-origin" })
@@ -235,7 +278,8 @@ function initLocPickers(root = document) {
         .finally(() => { st.pending = null; });
       return st.pending;
     };
-    inp.addEventListener("input", () => {
+    inp.addEventListener("input", (e) => {
+      if (e.isTrusted) inp._lpDone = "";  // neu getippt oder gescannt
       clearTimeout(st.timer);
       const q = inp.value.trim();
       if (q.length < 2 || /^L-\d{5}$/i.test(q)) { st.q = ""; st.rows = []; close(); return; }
@@ -253,6 +297,9 @@ function initLocPickers(root = document) {
       } else if (e.key === "Enter") {
         const q = inp.value.trim();
         if (!ul.hidden && st.idx >= 0) { e.preventDefault(); choose(st.rows[st.idx]); return; }
+        if (LW_ORT_CODE.test(q) && inp.dataset.pick !== "look" && q !== inp._lpDone && q !== inp.defaultValue) {
+          e.preventDefault(); clearTimeout(st.timer); close(); enterCode(q); return;
+        }
         if (q.length < 2 || /^L-\d{5}$/i.test(q)) return;
         if (st.q === q && !st.pending) {  // Vorschläge zu genau dieser Eingabe liegen vor
           if (st.rows.length === 1 && st.rows[0].code !== q) { e.preventDefault(); choose(st.rows[0]); }

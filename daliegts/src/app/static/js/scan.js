@@ -64,7 +64,7 @@ function lwScanWait(took, gentle) { return Math.max((gentle ? LW_SCAN_MS_GENTLE 
 function cameraMixin() {
   return {
     camOn: false, camError: "", engine: "", stream: null, detector: null, torchAvailable: false, torch: false,
-    lastCode: "", lastTime: 0, busy: false, camResume: false, camStarting: false, camHanded: false,
+    lastCode: "", lastTime: 0, heldCode: "", heldTime: 0, busy: false, camResume: false, camStarting: false, camHanded: false,
     camOwner: "scan" + (++lwScanSeq), camRun: 0, camTimer: null,
     camNative: false, natCode: "", natTime: 0,  // v0.38.23: Scanner der HA-App
     async toggleCamera() {
@@ -234,8 +234,25 @@ function cameraMixin() {
       }
       canvas.width = canvas.height = 0;  // Bildspeicher sofort freigeben
     },
+    // v0.38.25: Ort mit Unterorten -> erst auswählen. Solange erkennt die Kamera nichts, und der Scanner der HA-App (schon zu)
+    // öffnet sich nicht wieder, weil nativeCode() auf handle() wartet. -> Ort wie von /resolve oder null (abgebrochen)
+    async pickSub(loc, o) {
+      if (!loc.children) return loc;
+      this.busy = true;
+      try {
+        const l = await lwPick.resolve(loc, o);
+        if (!l || l.id === loc.id) return l && loc;
+        return await api(`/api/v1/locations/${l.id}`, undefined, "GET");
+      } catch (e) { toast("Fehler: " + e.message, 4000); return null; } finally {
+        this.busy = false;
+        this.heldCode = this.lastCode; this.heldTime = Date.now();
+      }
+    },
     onDetected(code) {
       const now = Date.now();
+      // Etikett liegt nach der Auswahl noch vor der Kamera: erst wieder nach einer Lücke annehmen
+      if (code === this.heldCode && now - this.heldTime < 1500) { this.heldTime = now; return; }
+      this.heldCode = "";
       if (code === this.lastCode && now - this.lastTime < 2500) return;
       this.lastCode = code; this.lastTime = now;
       beep();
@@ -319,7 +336,7 @@ function scanApp(cfg) {
       if (m === "umlagern") return this.moveWhole ? "Ziel-Lagerort scannen" : !this.lot ? "Artikel scannen, Bestand wählen (oder ganzen Ort scannen)" : !this.target ? "Ziel-Lagerort scannen" : "Menge bestätigen";
       if (m === "inventur") return !this.loc ? "Lagerort/Fach scannen" : "Artikel scannen oder abhaken";
       if (m === "neu") return "Foto, Name, Ort – fertig";
-      if (m === "zuordnen") return !this.assign.furniture ? "Möbel wählen" : !this.assign.started ? "Reihenfolge prüfen, dann Start" : "Nächstes Etikett scannen";
+      if (m === "zuordnen") return !this.assign.furniture ? "Möbel wählen oder sein Etikett scannen" : !this.assign.started ? "Reihenfolge prüfen, dann Start" : "Nächstes Etikett scannen";
       return "";
     },
     needsQty() {
@@ -337,13 +354,30 @@ function scanApp(cfg) {
       if (v) await this.handle(v, true);
     },
 
+    // Welcher Vorschlag passt? Einlagern/Umlagern: wo der Artikel schon liegt, sonst leer; sonst nur nachsehen
+    async chooseLoc(loc) {
+      const m = this.mode, moving = m === "umlagern" && this.lot;
+      const o = m === "einlagern" ? { item: this.item && this.item.id } : m === "neu" ? {} : moving ? { item: this.lot.item_id, from: this.lot.location_id } : { want: "look" };
+      const l = await this.pickSub(loc, o);
+      if (loc.children && (this.hand || lwScanDevice() === "hand") && m !== "neu") this.focusField();
+      return l;
+    },
+    // Etiketten-Modus ohne gewähltes Möbel: das Etikett des Möbels (oder des Regals, in dem es steht) wählt es aus
+    async furnitureScan(code) {
+      const r = await scanResolve(code);
+      if (!r || r.kind !== "location") { toast("Erst das Möbel wählen oder sein Etikett scannen"); return; }
+      if (!r.location.children) { toast(`„${r.location.name}“ hat keine Fächer – bitte das Etikett des Möbels scannen`, 4000); return; }
+      const l = await this.pickSub(r.location, { want: "look", furniture: true });
+      if (l) await this.loadFurniture(l);
+    },
+
     // ------------------------------------------------ Verarbeitung
     async handle(code, typed = false) {
-      if (this.mode === "zuordnen") return this.assignCode(code);
+      if (this.mode === "zuordnen") return this.assign.furniture ? this.assignCode(code) : this.furnitureScan(code);
       if (this.mode === "neu") {
         const r = await api("/api/v1/resolve?code=" + encodeURIComponent(code), undefined, "GET").catch(() => null);
         if (r && r.hint) { toast(r.hint, 8000); return; }
-        if (r && r.kind === "location") { this.qc.location = r.location.code; this.qc.locationPath = r.location.path; }
+        if (r && r.kind === "location") { const l = await this.chooseLoc(r.location); if (l) { this.qc.location = l.code; this.qc.locationPath = l.path; } }
         else if (typed && !this.qc.name) { this.qc.name = code; this.catalogSearch(); }
         else this.qc.barcode = code;
         return;
@@ -363,7 +397,7 @@ function scanApp(cfg) {
       }
       this.unknownCode = null;
       this.searchResults = [];
-      if (r.kind === "location") return this.onLocation(r.location);
+      if (r.kind === "location") { const l = await this.chooseLoc(r.location); return l ? this.onLocation(l) : undefined; }
       if (r.kind === "item") return this.onItem(r.item);
       if (r.kind === "lot") { const p = this.onItem(r.item); this.pickLot(r.lot); return p; }
     },

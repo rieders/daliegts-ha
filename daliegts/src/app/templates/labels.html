@@ -29,7 +29,7 @@
     <input type="hidden" name="art" value="{{ art }}"><input type="hidden" name="f" value="1">
     <div class="fields">
       {% if art == 'location' %}
-      <div style="grid-column:span 2"><label>Lagerort (Raum, Magazin oder Fach)</label>{{ locpicker(name="ort_code", value=loc.code if loc else "", placeholder="Name, Pfad oder Code, z. B. Kleinteilemagazin1") }}</div>
+      <div style="grid-column:span 2"><label>Lagerort (Raum, Magazin oder Fach)</label>{{ locpicker(name="ort_code", value=loc.code if loc else "", placeholder="Name, Pfad oder Code, z. B. Kleinteilemagazin1", pick="look") }}</div>
       <div><label>Umfang</label><select name="nur">{% for k, v in {'alle':'alle Orte','faecher':'nur Fächer','abteile':'nur Abteile','ungedruckt':'nur noch nicht gedruckte'}.items() %}<option value="{{ k }}" {{ 'selected' if nur == k }}>{{ v }}</option>{% endfor %}</select></div>
       {% else %}
       <div style="grid-column:span 2" x-data="itemPick()">
@@ -40,7 +40,7 @@
             <button type="button" :class="{on: i === idx}" @click="if (!ids.includes(it.id)) { ids.push(it.id); names.push(it.name) } q = ''; sugg = []"><b x-text="it.name"></b> <span class="small muted" x-text="(it.description || '').slice(0, 50)"></span></button></template></span></span>
         <input type="hidden" name="artikel" :value="ids.join(',')">
       </div>
-      <div><label>… oder alle {{ 'Artikel' if art == 'item' else 'Bestände' }} in Lagerort</label>{{ locpicker(name="artikel_ort", value=artikel_ort, placeholder="z. B. Kleinteilemagazin2") }}</div>
+      <div><label>… oder alle {{ 'Artikel' if art == 'item' else 'Bestände' }} in Lagerort</label>{{ locpicker(name="artikel_ort", value=artikel_ort, placeholder="z. B. Kleinteilemagazin2", pick="look") }}</div>
       {% if bestand %}<input type="hidden" name="bestand" value="{{ bestand }}">{% endif %}
       {% endif %}
       <div><label>Vorlage</label><select name="vorlage" onchange="this.form.submit()">{% for x in tpls %}<option value="{{ x.id }}" {{ 'selected' if x.id == t.id }}>{{ x.name }}{{ ' ★' if x.is_default }}</option>{% endfor %}</select></div>

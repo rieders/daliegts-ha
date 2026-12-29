@@ -159,11 +159,14 @@ const lwLocScan = {
     }
   },
 
-  close() {
+  stopScan() {  // Kamera aus, Fenster zu – das Feld wartet noch auf den Ort
     const sc = this.scanner;
     this.scanner = null;
     if (sc) sc.stopCamera();
     if (this.ui) { this.ui.bg.classList.remove("open"); this.ui.video.srcObject = null; }
+  },
+  close() {
+    this.stopScan();
     if (this.input) window.dispatchEvent(new CustomEvent("lw:locscan", { detail: "close" }));
     document.body.classList.remove("ls-open");
     this.input = null;
@@ -183,15 +186,22 @@ const lwLocScan = {
         if (this.scanner) { this.scanner.lastCode = ""; }
         return;
       }
-      inp.value = j.code;
-      inp.dispatchEvent(new Event("input", { bubbles: true }));  // x-model; kein „change“ (würde fokussieren -> Tastatur)
-      this.showPath(inp, j.path);
       const form = inp.form;
       const book = form && form.dataset.scanBook && this.ui.bookCb.checked;
+      let loc = j;
+      if (j.children) {  // v0.38.25: Scanner zu, dann den Unterort wählen; die Kamera der Seite bleibt bis danach aus
+        this.stopScan();
+        loc = await lwPickField(inp, j);
+        if (!loc) { this.close(); inp.blur(); return; }
+      }
+      inp.value = loc.code;
+      inp._lpDone = loc.code;
+      inp.dispatchEvent(new Event("input", { bubbles: true }));  // x-model; kein „change“ (würde fokussieren -> Tastatur)
+      this.showPath(inp, loc.path);
       this.close();
       inp.blur();
-      if (book) await this.book(form, j);
-      else toast("📍 " + j.path, 2500);
+      if (book) await this.book(form, loc);
+      else toast("📍 " + loc.path, 2500);
     } catch (e) {
       this.msg("Fehler: " + e.message, "err");
     } finally { this.busy = false; }

@@ -32,9 +32,9 @@ const lwLabel = {
   // Antwortteil „label“ einer Buchung: Zähler nachführen, Text für die Meldung liefern
   text(res) { if (!res) return ""; this.count(res.count); return " · 🖨 " + res.message; },
   toast(msg, res) { toast(msg + this.text(res), res ? (res.ok ? 3500 : 6000) : 2600); },
-  async print(art, ids) {
+  async print(art, ids, vorlage) {  // vorlage "kasten": ein Etikett fürs ganze Möbel mit Rasterbild (v0.38.25)
     try {
-      const r = await api("/etiketten/drucken", { art, ids, ziel: this.target() });
+      const r = await api("/etiketten/drucken", { art, ids, ziel: this.target(), vorlage: vorlage || "" });
       this.count(r.count);
       toast("🖨 " + r.message, r.ok ? 3500 : 6000);
       return r;
@@ -63,6 +63,6 @@ document.addEventListener("click", async (ev) => {
   if (scope && lwLabel.dirty(scope)) { toast("Menge geändert – bitte erst speichern, dann das Etikett drucken.", 4500); return; }
   const d = JSON.parse(b.dataset.printLabel);
   b.disabled = true;
-  await lwLabel.print(d.art, d.ids);
+  await lwLabel.print(d.art, d.ids, d.vorlage);
   b.disabled = false;
 });

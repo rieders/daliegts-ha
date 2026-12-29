@@ -84,6 +84,25 @@ def qr_svg(data: str, box_mm: float) -> str:
     return svg.replace("<svg ", f'<svg viewBox="0 0 {side} {side}" style="width:{mm};height:{mm}" shape-rendering="crispEdges" ', 1)
 
 
+RASTER_LINE_MM = 0.2
+
+
+def raster_rects(grid: dict, w: float, h: float, line: float) -> list[tuple[float, float, float, float]]:
+    """Kästchen eines Möbels in einem Feld w×h (beliebige Einheit): (x, y, Breite, Höhe). Sehr feine Raster -> nur der Umriss."""
+    uw, uh = w / grid["cols"], h / grid["rows"]
+    if min(uw, uh) < 4 * line:
+        return [(0, 0, w, h)]
+    return [((c - 1) * uw, (r - 1) * uh, cs * uw, rs * uh) for r, c, rs, cs in grid["cells"]]
+
+
+def raster_svg(grid: dict, w_mm: float, h_mm: float) -> str:
+    ln = RASTER_LINE_MM
+    rects = "".join(f'<rect x="{x + ln / 2:.2f}" y="{y + ln / 2:.2f}" width="{w - ln:.2f}" height="{h - ln:.2f}"/>'
+                    for x, y, w, h in raster_rects(grid, w_mm, h_mm, ln))
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w_mm:g} {h_mm:g}" style="width:{w_mm:g}mm;height:{h_mm:g}mm;display:block" '
+            f'fill="none" stroke="#000" stroke-width="{ln}">{rects}</svg>')
+
+
 @lru_cache(maxsize=4096)
 def code128_svg(data: str) -> str:
     from barcode import Code128

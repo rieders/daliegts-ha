@@ -80,7 +80,7 @@
                   <div class="wcell" :data-id="c.id" :class="{empty: !c.n, low: c.low, hit: hitSet.has(c.id), sel: cell && cell.id === c.id, tiny: scale * m.w / m.cols < 34}"
                        :style="`grid-row:${c.r} / span ${c.rs};grid-column:${c.c} / span ${c.cs}`" @click.stop="selectCell(m, c)"
                        :title="c.name + (c.lots.length ? ': ' + c.lots.map((l) => l.name + ' (' + l.amount + ')').join(', ') : ' – frei')">
-                    <b x-text="c.name"></b><span x-text="c.items[0] || (scale * m.w / m.cols >= 34 ? 'frei' : '')"></span>
+                    <b x-text="c.name.startsWith(m.name + '.') ? c.name.slice(m.name.length + 1) : c.name"></b><span x-text="c.items[0] || (scale * m.w / m.cols >= 34 ? 'frei' : '')"></span>
                     <i x-show="c.comps" class="wcomps"><template x-for="k in c.comps"><s></s></template></i>
                   </div>
                 </template>

@@ -1,10 +1,12 @@
 {% extends "base.html" %}
 {% block title %}Lagermöbel-Assistent{% endblock %}
+{% block head %}<script src="/static/js/grid_edit.js?v={{ APP_VERSION }}" defer></script>{% endblock %}
 {% block content %}
 <div class="breadcrumb"><a href="/orte">Lagerorte</a>{% if parent %} / <a href="/orte/{{ parent.id }}">{{ parent.name }}</a>{% endif %}</div>
 <h1>Lagermöbel anlegen</h1>
 <div class="row" style="margin-bottom:10px">
   <span class="small muted">Vorlage:</span>
+  <a class="btn sm {{ 'primary' if not tpl and spec.type == 'sortierbox' }}" href="?art=setzkasten">🧰 Setzkasten (freies Raster)</a>
   {% for t in templates %}<a class="btn sm {{ 'primary' if tpl and tpl.id == t.id }}" href="?vorlage={{ t.id }}">{{ t.name }}</a>{% endfor %}
 </div>
 <form method="post" action="/orte/{{ parent.id if parent else 0 }}/moebel-neu" id="wiz"
@@ -21,6 +23,8 @@
       <div><label>Breite außen (cm, für die Wandansicht)</label><input name="width_cm" inputmode="decimal" value="{{ tpl.definition.get('width_cm', '') if tpl else '' }}" placeholder="z. B. 30"></div>
       <div><label>Höhe außen (cm)</label><input name="height_cm" inputmode="decimal" value="{{ tpl.definition.get('height_cm', '') if tpl else '' }}" placeholder="z. B. 40"></div>
     </div>
+    <p class="small muted">Größere oder kleinere Kästchen: in der Vorschau mehrere Kästchen <b>zusammenziehen</b> (Finger/Maus) oder die beiden Ecken antippen.</p>
+    <details class="more"{{ ' open' if spec.row_counts }}><summary>Raster als Zahlen eingeben</summary>
     <label>Abweichende Schubladenzahl je Reihe (optional, z. B. „4,4,4,3“ – eine breite Schublade zählt als eine)</label><input name="row_counts" value="{{ spec.row_counts|join(',') if spec.row_counts else '' }}">
     <label>Zusammengefasste Zellen – breite/hohe Schubladen (Reihe Spalte Höhe Breite, je Zeile)</label>
     <textarea name="merges" rows="2" placeholder="9 1 1 2&#10;9 3 1 2">{% for m in spec.merges %}{{ m|join(' ') }}
@@ -28,17 +32,20 @@
     <label>Leere Plätze – Lücken ohne Fach (Reihe Spalte, je Zeile; „* 3“ = Spalte 3 in allen Reihen)</label>
     <textarea name="gaps" rows="2" placeholder="* 3">{% for g in spec.gaps %}{{ '*' if g[0] == 0 else g[0] }} {{ g[1] }}
 {% endfor %}</textarea>
+    </details>
   </div>
   <div class="card">
     <h2 class="mt0">2. Benennung</h2>
     <div class="fields">
       <div><label>Schema</label><select name="naming">
+        <option value="furniture" {{ 'selected' if spec.naming == 'furniture' }}>Möbelname.A1 – „Setzkasten 1.A1“</option>
+        <option value="furniture_number" {{ 'selected' if spec.naming == 'furniture_number' }}>Möbelname.1 … n – „Setzkasten 1.7“</option>
         <option value="letter_number" {{ 'selected' if spec.naming == 'letter_number' }}>A1, A2 … (Reihe = Buchstabe)</option>
         <option value="number" {{ 'selected' if spec.naming == 'number' }}>Präfix + 1 … n</option>
         <option value="row_col" {{ 'selected' if spec.naming == 'row_col' }}>R1-F1 (Reihe/Fach)</option>
         <option value="prefix" {{ 'selected' if spec.naming == 'prefix' }}>Präfix + 01 … n</option></select></div>
       <div><label>Präfix</label><input name="prefix" value="{{ spec.prefix }}"></div>
-      <div><label>Zählrichtung</label><select name="count_direction"><option value="rows" {{ 'selected' if spec.count_direction == 'rows' }}>zeilenweise</option><option value="cols" {{ 'selected' if spec.count_direction == 'cols' }}>spaltenweise</option><option value="bands" {{ 'selected' if spec.count_direction == 'bands' }}>blockweise (je Block: links, Mitte oben/unten, rechts)</option></select></div>
+      <div><label>Zählregel (für 1 … n)</label><select name="count_direction">{% for k, v in rules.items() %}<option value="{{ k }}" {{ 'selected' if spec.count_direction == k }}>{{ v }}</option>{% endfor %}</select></div>
     </div>
     <label class="inline"><input type="checkbox" name="bottom_up" value="1" {{ 'checked' if spec.bottom_up }}> Reihen von unten zählen</label>
   </div>
@@ -83,6 +90,7 @@
   <div class="card" style="position:sticky;top:110px">
     <h2 class="mt0">Vorschau</h2>
     <div id="preview"></div>
+    <div class="grid-tools row small" id="grid-tools"></div>
     <label class="inline" style="margin-top:10px"><input type="checkbox" name="save_template" value="1"> zusätzlich als Vorlage speichern:</label>
     <input name="template_name" placeholder="z. B. Mein Raaco-Magazin">
     <button class="btn primary big" style="width:100%;margin-top:10px" type="submit">Anlegen</button>

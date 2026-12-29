@@ -44,7 +44,7 @@ def target_info(db: Session, loc: Location) -> dict:
 
     tc = TreeCache(db)
     comps = sorted((c for c in loc.children if c.type == "abteil"), key=lambda c: (c.compartment_index or 0, c.name))
-    return {"id": loc.id, "name": loc.name, "code": loc.code, "path": tc.path(loc.id), "lit": bool(loc.lights),
+    return {"id": loc.id, "name": loc.name, "code": loc.code, "path": tc.path(loc.id), "lit": bool(loc.lights), "children": len(loc.children),
             "compartments": [{"id": c.id, "name": c.name} for c in comps]}
 
 

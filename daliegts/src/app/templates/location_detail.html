@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% from "partials/macros.html" import loc_path, locpicker %}
 {% from "partials/reprint.html" import reprint with context %}
+{% from "partials/labelopt.html" import labelopt, printbtn with context %}
 {% block title %}{{ loc.name }}{% endblock %}
 {% block content %}
 <div class="breadcrumb"><a href="/orte">Lagerorte</a>{% for aid in path_ids %} / <a href="/orte/{{ aid }}">{{ tc.nodes[aid].name }}</a>{% endfor %}</div>
@@ -37,12 +38,17 @@
     <div class="cell {{ 'empty' if not lots }} {{ 'low' if lots|selectattr('item.below_min')|list }}" data-drop-loc="{{ c.id }}" :class="{sel: sel && sel.id=={{ c.id }}}"
          style="grid-row: {{ c.grid_row }} / span {{ c.grid_rowspan }}; grid-column: {{ c.grid_col }} / span {{ c.grid_colspan }};"
          @click='pick({{ {"id": c.id, "name": c.name, "code": c.code, "lights": c.lights|map(attribute="led_start")|list, "count": (c.lights[0].led_count if c.lights else 3), "ctrl": (c.lights[0].controller_id if c.lights else (controllers[0].id if controllers else None)), "items": lots|map(attribute="item.name")|unique|list}|tojson }})'>
-      <div class="cn">{{ c.name }}</div>
+      <div class="cn" title="{{ c.name }}">{{ c.name[loc.name|length + 1:] if c.name.startswith(loc.name ~ '.') else c.name }}</div>
       <div class="ci">{{ lots|map(attribute='item.name')|unique|join(', ') }}</div>
       {% if c.lights %}<span class="led">●</span>{% endif %}
       {% if comps %}<div class="compartments">{% for k in comps %}<span></span>{% endfor %}</div>{% endif %}
     </div>{% endfor %}
   </div>
+  {% if me.can('labels') %}<div class="row" style="margin-top:10px">
+    {{ printbtn('location', [loc.id], '🖨 Etikett für den ganzen Kasten' if loc.type == 'sortierbox' else '🖨 Etikett fürs ganze Möbel (mit Rasterbild)', title='Name, Code und Rasterbild – passt auf 17×54 mm', vorlage='kasten') }}
+    {{ printbtn('location', grid.cells|map(attribute='id')|list, '🖨 Etikett je Fach (%d)'|format(grid.cells|length), title='Ein Etikett für jedes Fach', ask='%d Etiketten drucken?'|format(grid.cells|length) if grid.cells|length > 12 else '') }}
+    {{ labelopt(mode_only=true) }}
+  </div>{% endif %}
   <div x-show="sel" x-cloak class="card" style="margin-top:10px">
     <div class="row spread"><b x-text="sel && sel.name"></b><a class="btn sm" :href="sel && '/orte/'+sel.id">Öffnen →</a></div>
     <div class="small muted" x-text="sel && (sel.items.length ? sel.items.join(', ') : 'leer')"></div>
@@ -97,6 +103,7 @@
   {% if me.can('locations', 3) %}
   <div class="card"><h2>Hier anlegen</h2>
     <a class="btn primary" href="/orte/{{ loc.id }}/moebel-neu">🗄 Lagermöbel-Assistent</a>
+    <a class="btn" href="/orte/{{ loc.id }}/moebel-neu?art=setzkasten">🧰 Setzkasten</a>
     <p class="small muted">Regal, Magazin oder Sortimentskasten mit Reihen × Fächern, optional Abteile und LED-Zuordnung.</p>
     <form method="post" action="/orte/text">
       <input type="hidden" name="parent_id" value="{{ loc.id }}">
@@ -212,7 +219,9 @@
   {% endif %}
   <details class="card more"><summary>Vorlage / Duplizieren</summary>
     <form method="post" action="/orte/{{ loc.id }}/als-vorlage" class="row"><input name="name" placeholder="Vorlagenname" class="grow" required><button class="btn sm">Als Vorlage speichern</button></form>
-    <form method="post" action="/orte/{{ loc.id }}/duplizieren" class="row" style="margin-top:8px"><input name="name" value="{{ loc.name }} (2)" class="grow" required><button class="btn sm">Duplizieren (LEDs dahinter)</button></form>
+    <form method="post" action="/orte/{{ loc.id }}/duplizieren" class="row" style="margin-top:8px"><input name="name" value="{{ next_name }}" class="grow" required aria-label="Name der Kopie">
+      <label class="inline small" style="margin:0">Anzahl <input type="number" name="anzahl" value="1" min="1" max="20" style="width:64px"></label><button class="btn sm">Duplizieren (LEDs dahinter)</button></form>
+    <p class="small muted">Mehrere Kopien werden fortlaufend benannt: {{ next_name }} und so weiter.</p>
   </details>
   {% endif %}
 
@@ -227,7 +236,7 @@
   <details class="card more"><summary>Löschen</summary>
     <form method="post" action="/orte/{{ loc.id }}/loeschen">
       <p class="small">Löscht „{{ loc.name }}“ und alle Unterorte. Enthaltene Bestände werden nach folgendem Ort verschoben:</p>
-      {{ locpicker(name="target", placeholder="Ziel für Inhalt (nur nötig, wenn nicht leer)") }}
+      {{ locpicker(name="target", placeholder="Ziel für Inhalt (nur nötig, wenn nicht leer)", pick="look") }}
       <button class="btn danger sm" style="margin-top:8px" data-confirm="Lagerort inkl. aller Unterorte löschen?">Löschen</button>
     </form>
   </details>

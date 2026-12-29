@@ -47,15 +47,6 @@
         <div>
           <h2 class="mt0">Einlagern in <span x-text="dlg.target.name"></span></h2>
           <div class="small muted" x-text="dlg.target.path"></div>
-          <template x-if="dlg.target.compartments.length">
-            <div><label>Abteil</label>
-              <div class="row wrap-btns">
-                <label class="inline"><input type="radio" name="up-dest" :value="dlg.target.id" x-model.number="dlg.dest"> <span x-text="dlg.target.name + ' (ganzes Fach)'"></span></label>
-                <template x-for="c in dlg.target.compartments" :key="c.id">
-                  <label class="inline"><input type="radio" name="up-dest" :value="c.id" x-model.number="dlg.dest"> <span x-text="c.name"></span></label>
-                </template>
-              </div></div>
-          </template>
           <div class="up-dlg-list">
             <template x-for="l in dlg.lots" :key="l.lot">
               <div class="row spread"><span x-text="l.name"></span>

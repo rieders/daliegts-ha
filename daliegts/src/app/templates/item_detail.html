@@ -138,7 +138,7 @@
         </div>
         {% if me.can('stock', 2) %}
         <form method="post" action="/lot/{{ lot.id }}/umlagern" class="row" style="margin-top:6px"
-              data-scan-book="move" data-lot="{{ lot.id }}" data-lot-qty="{{ lot.quantity or 0 }}" data-lot-loc="{{ lot.location_id or '' }}">
+              data-scan-book="move" data-lot="{{ lot.id }}" data-item="{{ item.id }}" data-lot-qty="{{ lot.quantity or 0 }}" data-lot-loc="{{ lot.location_id or '' }}">
           <div class="grow">{{ locpicker(placeholder="Umlagern nach …", required=True) }}</div>
           <input name="quantity" placeholder="Menge (leer = alles)" style="width:150px"><button class="btn sm">Umlagern</button>{{ labelopt() }}
         </form>
@@ -164,7 +164,7 @@
       <button class="btn primary">Einlagern</button>{{ labelopt() }}
     </form>
     <details class="more"><summary>mit Seriennummer / Charge</summary>
-      <form method="post" action="/artikel/{{ item.id }}/einlagern" class="fields">
+      <form method="post" action="/artikel/{{ item.id }}/einlagern" class="fields" data-item="{{ item.id }}">
         <div>{{ locpicker() }}</div><div><input name="serial" placeholder="Seriennummer"></div><div><input name="batch" placeholder="Charge"></div>
         <input type="hidden" name="quantity" value="1"><div><button class="btn">Einlagern</button></div><div>{{ labelopt() }}</div>
       </form>
