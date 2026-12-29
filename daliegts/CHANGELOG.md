@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.38.34 – 2026-12-29
+
+### Abhängigkeiten geprüft
+- `pypdf` (liest PDF-Kassenbons) steht seit v0.38.33 mit fester Version in den Requirements von Server und HA-App. Nachgeprüft mit einer frischen Installation, es fehlte nichts.
+- Neuer automatischer Test: Jedes im Programm benutzte Fremdpaket muss in `requirements.lock` stehen. Ein vergessenes Paket fällt damit vor der Veröffentlichung auf.
+
 ## v0.38.33 – 2026-12-29
 
 ### 📈 Preisverlauf für Lebensmittel
