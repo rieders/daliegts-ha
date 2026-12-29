@@ -11,9 +11,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..models import BOOK_BINDINGS, COVER_ROLES, GRADES, MEDIA_MEDIUMS, BookRecord, MediaRecord, StockLot
+from ..models import BOOK_BINDINGS, COVER_ROLES, GRADES, MEDIA_MEDIUMS, VIDEO_MEDIUMS, BookRecord, MediaRecord, VideoRecord
 from ..security import get_setting, require, set_setting
-from ..services import audit, gtin
+from ..services import audit, gtin, videos
 from ..services import collection as col
 from ..services import collection_market as market
 from ..services.locations import TreeCache
@@ -31,49 +31,45 @@ def _int(v) -> int | None:
     return int(v) if str(v or "").strip().isdigit() else None
 
 
-def _location_options(db: Session, item_ids: list[int], tc: TreeCache) -> list[tuple[int, str]]:
-    """Lagerorte, an denen Sammlungsstücke liegen (mit ihren Elternorten) – für den Filter."""
-    ids = set()
-    if item_ids:
-        for lid in db.scalars(select(StockLot.location_id).where(StockLot.item_id.in_(item_ids), StockLot.location_id.is_not(None))):
-            while lid is not None and lid not in ids:
-                ids.add(lid)
-                node = tc.nodes.get(lid)
-                lid = node.parent_id if node is not None else None
-    return sorted(((i, tc.path(i)) for i in ids), key=lambda t: t[1].lower())
-
-
 @router.get("/sammlung")
 def collection_page(request: Request, art: str = "tontraeger", ansicht: str = "gruppen", q: str = "", medium: str = "", genre: str = "",
                     jahr: str = "", digital: str = "", ort: str = "", reihe: str = "", sprache: str = "", gelesen: str = "", job: str = "",
                     db: Session = Depends(get_db), ctx=Depends(require("items", 1))):
-    art = "buecher" if art == "buecher" else "tontraeger"
+    art = art if art in ("buecher", "videos") else "tontraeger"
     ansicht = ansicht if ansicht in VIEWS else "gruppen"
     tc = TreeCache(db)
     f = col.Filters(q=q.strip(), medium=medium, genre=genre, year=_int(jahr), digitized=digital, series=reihe, language=sprache,
-                    read=gelesen, location_id=_int(ort))
+                    read=gelesen, location_id=_int(ort), unplaced=ort == "ohne")
     tot = col.totals(db)
     from ..services import vision
     c = {"art": art, "ansicht": ansicht, "views": VIEWS, "q": q, "filters": {"medium": medium, "genre": genre, "jahr": jahr, "digital": digital,
          "ort": ort, "reihe": reihe, "sprache": sprache, "gelesen": gelesen}, "totals": tot, "tc": tc, "job": job,
-         "MEDIA_MEDIUMS": MEDIA_MEDIUMS, "GRADES": GRADES, "vision_active": vision.active(db)}
+         "MEDIA_MEDIUMS": MEDIA_MEDIUMS, "VIDEO_MEDIUMS": VIDEO_MEDIUMS, "GRADES": GRADES, "vision_active": vision.active(db)}
+    placed = f.location_id or f.unplaced
     if art == "tontraeger":
         all_rows = col.query_records(db, col.Filters())
-        rows = col.query_records(db, f) if any((f.q, f.medium, f.genre, f.year, f.digitized, f.location_id)) else all_rows
+        rows = col.query_records(db, f) if any((f.q, f.medium, f.genre, f.year, f.digitized, placed)) else all_rows
         c.update(rows=rows, groups=col.group_records(rows),
                  genres=sorted({g.strip() for r in all_rows for g in (r.genre or "").split(",") if g.strip()}),
                  years=sorted({r.year for r in all_rows if r.year}, reverse=True),
-                 locations=_location_options(db, [r.item_id for r in all_rows], tc),
+                 shown_value=round(sum(r.market_value or 0 for r in rows), 2))
+    elif art == "videos":
+        all_rows = videos.query(db, col.Filters())
+        rows = videos.query(db, f) if any((f.q, f.medium, f.genre, f.year, f.digitized, f.series, placed)) else all_rows
+        c.update(rows=rows, groups=videos.group(rows), views={**VIEWS, "gruppen": "nach Titel"},
+                 genres=sorted({g.strip() for r in all_rows for g in (r.genre or "").split(",") if g.strip()}),
+                 years=sorted({r.year for r in all_rows if r.year}, reverse=True),
+                 series=sorted({r.series for r in all_rows if r.series}, key=str.lower),
                  shown_value=round(sum(r.market_value or 0 for r in rows), 2))
     else:
         all_rows = col.query_books(db, col.Filters())
-        rows = col.query_books(db, f) if any((f.q, f.genre, f.series, f.language, f.read, f.location_id)) else all_rows
+        rows = col.query_books(db, f) if any((f.q, f.genre, f.series, f.language, f.read, placed)) else all_rows
         c.update(rows=rows, groups=col.group_books(rows),
                  genres=sorted({g.strip() for b in all_rows for g in (b.genre or "").split(",") if g.strip()}),
                  series=sorted({b.series for b in all_rows if b.series}, key=str.lower),
                  languages=sorted({b.language for b in all_rows if b.language}),
-                 locations=_location_options(db, [b.item_id for b in all_rows], tc),
                  shown_value=round(sum(b.market_value or 0 for b in rows), 2))
+    c["locations"], c["unplaced_n"] = col.location_options(db, [r.item_id for r in all_rows], tc, f.location_id)
     c["covers"] = {}  # Front-Bild steht in item.image
     c["copy_counts"] = col.copy_counts(db, rows)  # Badge „×2“ (v0.35)
     return render(request, "collection.html", c)
@@ -196,11 +192,11 @@ def record_delete(record_id: int, request: Request, db: Session = Depends(get_db
 async def bulk_delete(request: Request, db: Session = Depends(get_db), ctx=Depends(require("items", 2))):
     """Mehrfachauswahl in der Sammlungsliste: ausgewählte Tonträger bzw. Bücher löschen (Bestätigung im Browser)."""
     f = await request.form()
-    art = "buecher" if f.get("art") == "buecher" else "tontraeger"
+    art = f.get("art") if f.get("art") in ("buecher", "videos") else "tontraeger"
     back_to = str(f.get("zurueck") or "")
     back_to = back_to if back_to.startswith("/sammlung") else f"/sammlung?art={art}"
     ids = list(dict.fromkeys(int(x) for x in f.getlist("ids") if str(x).isdigit()))[:2000]
-    model = BookRecord if art == "buecher" else MediaRecord
+    model = {"buecher": BookRecord, "videos": VideoRecord}.get(art, MediaRecord)
     entries = [e for e in (db.get(model, i) for i in ids) if e is not None]
     if not entries:
         flash(request, "Nichts ausgewählt.", "err")
@@ -210,7 +206,7 @@ async def bulk_delete(request: Request, db: Session = Depends(get_db), ctx=Depen
         files.update(col.delete_entry(db, e.item, ctx.user_id))
     db.commit()
     col.remove_files(sorted(files))
-    what = ("Buch" if len(entries) == 1 else "Bücher") if art == "buecher" else "Tonträger"
+    what = ("Video" if len(entries) == 1 else "Videos") if art == "videos" else ("Buch" if len(entries) == 1 else "Bücher") if art == "buecher" else "Tonträger"
     flash(request, f"{len(entries)} {what} gelöscht.")
     return redirect(back_to)
 
@@ -295,6 +291,7 @@ def settings_page(request: Request, db: Session = Depends(get_db), ctx=Depends(r
     conf = cfg.load(db)
     return render(request, "admin_collection.html", {
         "conf": conf, "has_token": bool(conf.get("discogs_token")), "has_google": bool(conf.get("google_key")),
+        "has_tmdb": bool(conf.get("tmdb_key")),
         "sources": cfg.BOOK_SOURCES, "market_providers": BOOK_MARKET_PROVIDERS, "last_run": get_setting(db, "collection.last_run"),
         "ratelimit": Discogs.remaining,
     })
@@ -314,6 +311,7 @@ async def settings_save(request: Request, db: Session = Depends(get_db), ctx=Dep
     public = {"musicbrainz": bool(f.get("musicbrainz")), "discogs": bool(f.get("discogs")), "contact": contact,
               "book_order": order or cfg.DEFAULTS["book_order"], "book_sources": {k: bool(f.get(f"src.{k}")) for k in cfg.BOOK_SOURCES},
               "nightly_market": bool(f.get("nightly_market")), "market_budget": budget,
+              "upcitemdb": bool(f.get("upcitemdb")), "nightly_videos": bool(f.get("nightly_videos")),
               "book_market": bm if bm in BOOK_MARKET_PROVIDERS else ""}
     secret = dict(get_setting(db, "secret.collection", {}) or {})
     for key in cfg.SECRET_FIELDS:
@@ -384,6 +382,7 @@ async def settings_test(request: Request, db: Session = Depends(get_db), ctx=Dep
     from ..services.providers import ProviderError
     from ..services.providers import books as bookprov
     from ..services.providers.music import MusicBrainz
+    from ..services.providers.video import Tmdb
 
     conf = cfg.load(db)
     msgs = []
@@ -407,6 +406,14 @@ async def settings_test(request: Request, db: Session = Depends(get_db), ctx=Dep
             msgs += [("warn", n) for n in notes]
         except ProviderError as e:
             msgs.append(("err", str(e)))
+        tmdb = Tmdb(conf, client)
+        if tmdb.active:
+            try:
+                msgs.append(("ok", f"TMDb: {len(await tmdb.search('Matrix'))} Treffer."))
+            except ProviderError as e:
+                msgs.append(("err", str(e)))
+        else:
+            msgs.append(("warn", "TMDb: kein Schlüssel – bei Videos gibt es nur den Titel, keine Filmdaten und kein Poster."))
     for kind, m in msgs:
         flash(request, m, kind)
     return redirect("/admin/sammlung")

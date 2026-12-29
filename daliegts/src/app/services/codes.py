@@ -239,7 +239,7 @@ def add_item_code(db: Session, item_id: int, raw: str, kind: str = "barcode", so
     return c
 
 
-MEDIA_KINDS = ("tontraeger", "buch")
+MEDIA_KINDS = ("tontraeger", "buch", "video")
 
 
 def _is_medium(db: Session, item_id: int | None) -> bool:

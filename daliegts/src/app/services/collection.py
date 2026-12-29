@@ -16,11 +16,11 @@ from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from ..models import (BOOK_BINDINGS, COVER_ROLES, GRADES, MEDIA_MEDIUMS, Attachment, BookRecord, Category, Item, ItemCode, MediaRecord,
-                      MediaTrack, StockLot)
+                      MediaTrack, StockLot, VideoRecord)
 from . import audit
 from . import stock as stocksvc
 from . import gtin
-from .codes import CodeConflict, add_item_code, normalize
+from .codes import MEDIA_KINDS, CodeConflict, add_item_code, normalize
 from .items import create_item, ensure_category_path, image_url, reindex, store_upload
 
 ARTICLES = ("the ", "die ", "der ", "das ")
@@ -350,8 +350,13 @@ def match_record_duplicate(db: Session, data: dict) -> tuple[MediaRecord | None,
 
 def detail_url(db: Session, item: Item | None) -> str | None:
     """Detailseite der Sammlung für einen Tonträger/ein Buch, sonst None (Scanner, Code-Sprung)."""
-    if item is None or item.kind not in ("tontraeger", "buch"):
+    if item is None or item.kind not in MEDIA_KINDS:
         return None
+    if item.kind == "video":
+        from . import videos
+
+        v = videos.of_item(db, item.id)
+        return f"/sammlung/videos/{v.id}" if v else None
     if item.kind == "tontraeger":
         rec = record_of_item(db, item.id)
         return f"/sammlung/tontraeger/{rec.id}" if rec else None
@@ -671,15 +676,36 @@ class Filters:
     language: str = ""
     read: str = ""  # "", "ja", "nein"
     location_id: int | None = None
+    unplaced: bool = False  # v0.38.27: nur Medien ohne Lagerort
 
 
-def _in_location(db: Session, location_id: int | None):
-    if not location_id:
+_ACTIVE_LOT = StockLot.status.notin_(("lost", "used"))
+
+
+def location_filter(db: Session, item_col, f: Filters):
+    """Bedingung für den Lagerort-Filter (Ort samt Unterorten bzw. „ohne Lagerort“) oder None."""
+    if f.unplaced:
+        return item_col.not_in(select(StockLot.item_id).where(StockLot.location_id.is_not(None), _ACTIVE_LOT))
+    if not f.location_id:
         return None
     from .locations import TreeCache
 
-    ids = [location_id, *TreeCache(db).descendants(location_id)]
-    return select(StockLot.item_id).where(StockLot.location_id.in_(ids))
+    ids = [f.location_id, *TreeCache(db).descendants(f.location_id)]
+    return item_col.in_(select(StockLot.item_id).where(StockLot.location_id.in_(ids), _ACTIVE_LOT))
+
+
+def location_options(db: Session, item_ids: list[int], tc, selected: int | None = None) -> tuple[list[tuple[int, str, int]], int]:
+    """Auswahl des Lagerort-Filters: [(ID, Pfad, Anzahl samt Unterorten)] und die Zahl der Medien ohne Lagerort (v0.38.27).
+    Der gerade gewählte Ort steht immer dabei – sonst zeigte das Feld „alle“, obwohl gefiltert wird."""
+    wanted, at = set(item_ids), {}
+    for iid, lid in db.execute(select(StockLot.item_id, StockLot.location_id).where(StockLot.location_id.is_not(None), _ACTIVE_LOT)):
+        if iid in wanted and lid in tc.nodes:
+            for a in (lid, *tc.ancestors(lid)):
+                at.setdefault(a, set()).add(iid)
+    placed = set().union(*at.values()) if at else set()
+    if selected in tc.nodes:
+        at.setdefault(selected, set())
+    return sorted(((i, tc.path(i), len(s)) for i, s in at.items()), key=lambda t: t[1].lower()), len(wanted - placed)
 
 
 def _like(col, text: str):
@@ -704,9 +730,9 @@ def query_records(db: Session, f: Filters) -> list[MediaRecord]:
         q = q.where(MediaRecord.year == f.year)
     if f.digitized in ("ja", "nein"):
         q = q.where(MediaRecord.digitized.is_(f.digitized == "ja"))
-    sub = _in_location(db, f.location_id)
-    if sub is not None:
-        q = q.where(MediaRecord.item_id.in_(sub))
+    where = location_filter(db, MediaRecord.item_id, f)
+    if where is not None:
+        q = q.where(where)
     rows = list(db.scalars(q).unique())
     rows.sort(key=lambda r: (sort_key(r.artist_sort), r.year or 9999, sort_key(r.album)))
     return rows
@@ -732,9 +758,9 @@ def query_books(db: Session, f: Filters) -> list[BookRecord]:
         q = q.where(BookRecord.language == f.language)
     if f.read in ("ja", "nein"):
         q = q.where(BookRecord.read.is_(f.read == "ja"))
-    sub = _in_location(db, f.location_id)
-    if sub is not None:
-        q = q.where(BookRecord.item_id.in_(sub))
+    where = location_filter(db, BookRecord.item_id, f)
+    if where is not None:
+        q = q.where(where)
     rows = list(db.scalars(q).unique())
     rows.sort(key=book_order)
     return rows
@@ -765,12 +791,15 @@ def group_books(rows: list[BookRecord]) -> list[tuple[str, list[tuple[str, list[
 def totals(db: Session) -> dict:
     recs = list(db.scalars(select(MediaRecord)).unique())
     books = list(db.scalars(select(BookRecord)).unique())
+    vids = list(db.scalars(select(VideoRecord)).unique())
     rcur = {r.value_currency for r in recs if r.market_value is not None} or {"EUR"}
     return {
         "records": {"count": len(recs), "value": round(sum(r.market_value or 0 for r in recs), 2),
                     "currency": rcur.pop() if len(rcur) == 1 else "gemischt", "with_value": sum(1 for r in recs if r.market_value is not None)},
         "books": {"count": len(books), "value": round(sum(b.market_value or 0 for b in books), 2),
                   "with_value": sum(1 for b in books if b.market_value is not None)},
+        "videos": {"count": len(vids), "value": round(sum(v.market_value or 0 for v in vids), 2),
+                   "with_value": sum(1 for v in vids if v.market_value is not None)},
     }
 
 
@@ -792,6 +821,12 @@ def search_text(db: Session, item: Item) -> list[str]:
         b = book_of_item(db, item.id)
         if b:
             return [b.title, b.subtitle, b.authors, b.publisher, b.series, b.genre, b.isbn13 or "", b.isbn10 or "", str(b.year or "")]
+    if item.kind == "video":
+        from . import videos
+
+        v = videos.of_item(db, item.id)
+        if v:
+            return videos.search_text(v)
     return []
 
 
@@ -809,6 +844,10 @@ def _twin_key(rec: MediaRecord) -> tuple | None:
 
 def copies_of(db: Session, entry: MediaRecord | BookRecord) -> list:
     """Weitere Exemplare desselben Mediums (ohne entry selbst), älteste zuerst."""
+    if isinstance(entry, VideoRecord):
+        from . import videos
+
+        return [v for v in videos.copies_of(db, entry) if v.medium == entry.medium]
     if isinstance(entry, BookRecord):
         if not entry.isbn13:
             return []
@@ -836,6 +875,10 @@ def copy_counts(db: Session, rows: list) -> dict[int, int]:
     Rechnet im Speicher mit derselben Regel wie copies_of (eine Abfrage statt einer je Zeile)."""
     if not rows:
         return {}
+    if isinstance(rows[0], VideoRecord):
+        from . import videos
+
+        return videos.copy_counts(db, rows)
     if isinstance(rows[0], BookRecord):
         by_isbn: dict[str, int] = {}
         for isbn in db.scalars(select(BookRecord.isbn13).where(BookRecord.isbn13.is_not(None))):
@@ -876,6 +919,8 @@ def _hand_over_codes(db: Session, item: Item, entry) -> None:
     if entry is None or not item.codes:
         return
     others = copies_of(db, entry)
+    if isinstance(entry, VideoRecord):  # der Barcode gehört zur Ausgabe: Steelbook und Standard-DVD sind verschieden
+        others = [v for v in others if _fold(v.edition) == _fold(entry.edition)]
     if not others:
         return
     target = others[0].item
@@ -908,16 +953,20 @@ def delete_entry(db: Session, item: Item, user_id: int | None) -> list[str]:
     from .search import remove_from_index
 
     rec, book = record_of_item(db, item.id), book_of_item(db, item.id)
+    video = db.scalar(select(VideoRecord).where(VideoRecord.item_id == item.id))
+    entry = rec or book or video
     if item.kind == "tontraeger" and rec is not None:
         entity, oid, label = "media_record", rec.id, f"Tonträger {record_name(rec)}"
+    elif video is not None:
+        entity, oid, label = "video_record", video.id, f"Video {item.name}"
     else:
         entity, oid, label = "book_record", book.id if book else None, f"Buch {item.name}"
     atts = list(db.scalars(select(Attachment).where(Attachment.owner_type == "item", Attachment.owner_id == item.id)))
     files = {p for p in [item.image, *(a.filename for a in atts)] if _local_media(p)}
     audit.log(db, user_id, "delete", entity, oid, f"{label} gelöscht",
-              {"snapshot": [audit.snapshot(rec or book) if (rec or book) else None, None]})
-    _hand_over_codes(db, item, rec or book)
-    forget_not_duplicates(db, "record" if rec is not None else "book", oid)
+              {"snapshot": [audit.snapshot(entry) if entry else None, None]})
+    _hand_over_codes(db, item, entry)
+    forget_not_duplicates(db, "record" if rec is not None else "video" if video is not None else "book", oid)
     remove_from_index(db, item.id)
     for v in item.variants:
         v.variant_of_id = None
@@ -927,6 +976,8 @@ def delete_entry(db: Session, item: Item, user_id: int | None) -> list[str]:
         db.delete(rec)  # Titel über cascade
     if book is not None:
         db.delete(book)
+    if video is not None:
+        db.delete(video)
     db.delete(item)  # Bestände, Codes (Barcode/ISBN) und Parameter über cascade
     db.flush()
     return sorted(p for p in files if not _file_in_use(db, p))
@@ -974,7 +1025,7 @@ def invalid_media_codes(db: Session) -> list[dict]:
     """Codes an Tonträgern/Büchern, die keine gültigen Barcodes sind (EAN-8/UPC-A/EAN-13 mit Prüfziffer) – z. B.
     Label-Codes oder Matrix-Nummern, die frühere Versionen aus der Discogs-Suche übernommen haben. Nur lesen."""
     rows = db.execute(select(ItemCode.id, ItemCode.code, ItemCode.kind, ItemCode.source, Item.id, Item.kind, Item.name)
-                      .join(Item, Item.id == ItemCode.item_id).where(Item.kind.in_(("tontraeger", "buch")))
+                      .join(Item, Item.id == ItemCode.item_id).where(Item.kind.in_(MEDIA_KINDS))
                       .order_by(Item.name, ItemCode.code)).all()
     bad = [r for r in rows if not media_code_valid(r[1], r[5])]
     if not bad:
@@ -982,10 +1033,12 @@ def invalid_media_codes(db: Session) -> list[dict]:
     item_ids = {r[4] for r in bad}
     recs = {r.item_id: r.id for r in db.scalars(select(MediaRecord).where(MediaRecord.item_id.in_(item_ids)))}
     books = {b.item_id: b.id for b in db.scalars(select(BookRecord).where(BookRecord.item_id.in_(item_ids)))}
+    vids = {v.item_id: v.id for v in db.scalars(select(VideoRecord).where(VideoRecord.item_id.in_(item_ids)))}
     out = []
     for cid, code, kind, source, item_id, item_kind, name in bad:
         url = (f"/sammlung/tontraeger/{recs[item_id]}" if item_id in recs else
-               f"/sammlung/buecher/{books[item_id]}" if item_id in books else f"/artikel/{item_id}")
+               f"/sammlung/buecher/{books[item_id]}" if item_id in books else
+               f"/sammlung/videos/{vids[item_id]}" if item_id in vids else f"/artikel/{item_id}")
         out.append({"id": cid, "code": code, "kind": kind, "source": source, "item_id": item_id, "medium": item_kind,
                     "name": name, "url": url})
     return out

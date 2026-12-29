@@ -271,12 +271,13 @@ function initLocPickers(root = document) {
       lwEnterSubmit(inp);
     };
     const load = (q) => {
-      st.pending = fetch(lwUrl("/orte/suche?q=" + encodeURIComponent(q)), { credentials: "same-origin" })
+      const p = st.pending = fetch(lwUrl("/orte/suche?q=" + encodeURIComponent(q)), { credentials: "same-origin" })
         .then((r) => (r.ok ? r.json() : []))
         .then((rows) => { if (inp.value.trim() === q) { st.q = q; st.rows = rows; st.idx = -1; render(); } return rows; })
         .catch(() => [])
-        .finally(() => { st.pending = null; });
-      return st.pending;
+        .finally(() => { if (st.pending === p) st.pending = null; });
+      st.pendingQ = q;
+      return p;
     };
     inp.addEventListener("input", (e) => {
       if (e.isTrusted) inp._lpDone = "";  // neu getippt oder gescannt
@@ -307,11 +308,12 @@ function initLocPickers(root = document) {
         }
         e.preventDefault();  // noch nicht gesucht: jetzt suchen, bei genau einem Treffer übernehmen
         clearTimeout(st.timer);
-        const rows = await (st.pending || load(q));
+        const rows = await (st.pending && st.pendingQ === q ? st.pending : load(q));  // nicht auf die Suche nach einer älteren Eingabe warten
         if (inp.value.trim() === q && rows.length === 1) choose(rows[0]);
       }
     });
-    inp.addEventListener("blur", () => setTimeout(close, 120));
+    // v0.38.27: nur schließen, wenn der Cursor wirklich weg ist (nach der Unterort-Auswahl ist er gleich wieder im Feld)
+    inp.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== inp) close(); }, 120));
     window.addEventListener("scroll", () => { if (!ul.hidden) place(); }, true);
     window.addEventListener("resize", () => { if (!ul.hidden) place(); });
   });

@@ -266,6 +266,11 @@ async def shop_estimate(db: Session, item: Item, client: httpx.AsyncClient | Non
 
 
 def ai_prompt(item: Item) -> str:
+    if item.kind == "video":  # v0.38.27: Name und Beschreibung enthalten Titel, Medium, Jahr und Ausgabe
+        return ("Schätze den heutigen Gebrauchtwert in Euro für dieses Video aus einer Privatsammlung (Privatverkauf in Deutschland, "
+                "z. B. eBay oder Kleinanzeigen, nicht Neupreis; Massenware ist oft nur 1 bis 3 Euro wert):\n"
+                f"- Titel: {item.name}\n- Ausgabe: {item.description}\n- Zustand: {item.condition or 'nicht angegeben'}\n"
+                "Antworte nur mit JSON: {\"von\": Zahl, \"bis\": Zahl, \"vorschlag\": Zahl, \"begruendung\": \"ein bis zwei kurze Sätze\"}")
     params = ", ".join(f"{p.name}: {p.value_text}{(' ' + p.unit) if p.unit else ''}" for p in item.parameters) or "–"
     facts = {
         "Name": item.name, "Beschreibung": item.description, "Typ/MPN": item.mpn, "Kategorie": item.category.name if item.category else "",
@@ -325,10 +330,12 @@ async def ai_estimate(db: Session, item: Item) -> Estimate | None:
 async def estimate(db: Session, item: Item, client: httpx.AsyncClient | None = None, providers=None) -> tuple[Estimate | None, str]:
     """(Schätzung oder None, Hinweis)."""
     rare = is_rare(item)
-    est = None if rare else await shop_estimate(db, item, client, providers)
+    est = None if rare or item.kind == "video" else await shop_estimate(db, item, client, providers)
     if est is None:
         est = await ai_estimate(db, item)
     if est is None:
+        if item.kind == "video":
+            return None, "Keine Schätzung möglich: keine KI eingerichtet oder keine Antwort (Verwaltung › Info-Provider › Bilderkennung)."
         if rare:
             return None, "Seltenes Alt-Teil: kein Wert aus Neuteilen – und keine KI-Schätzung verfügbar. Bitte selbst eintragen."
         return None, "Keine Schätzung möglich: kein gleichwertiges Teil bei den aktiven Shops gefunden und keine KI eingerichtet."

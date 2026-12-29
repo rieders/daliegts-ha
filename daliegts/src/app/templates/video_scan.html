@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block title %}Videos scannen{% endblock %}
+{% block head %}{% for js in ('scan', 'collection', 'video') %}<script src="/static/js/{{ js }}.js?v={{ APP_VERSION }}" defer></script>{% endfor %}{% endblock %}
+{% block content %}
+{% from "partials/ask.html" import act, cancel %}
+{% from "partials/video_hits.html" import hits, tmdb_note %}
+<div class="breadcrumb"><a href="/sammlung?art=videos">Sammlung</a></div>
+<h1>Videos scannen</h1>
+<div x-data='videoScan({{ {"location": preset_location, "camAutostart": cam_autostart}|tojson }})' x-init="init()">
+  <div class="card">
+    <h2 class="mt0">Für diese Serie</h2>
+    <div class="fields">
+      <div><label>Lagerort</label><input type="text" data-locpicker x-model="set.location" @keydown.enter.prevent="$refs.scan.focus()" placeholder="Lagerort: Code scannen oder Name tippen" autocomplete="off"></div>
+      <div><label>Medium</label><select x-model="set.medium"><option value="">automatisch (sonst DVD)</option>{% for k, x in VIDEO_MEDIUMS.items() %}<option value="{{ k }}">{{ x }}</option>{% endfor %}</select></div>
+      <div><label>Zustand</label><select x-model="set.condition"><option value="">–</option>{% for x in CONDITIONS %}<option>{{ x }}</option>{% endfor %}</select></div>
+    </div>
+    <label class="inline small" style="margin-top:6px"><input type="checkbox" x-model="set.auto_save"> automatisch speichern, wenn der Titel eindeutig ist</label>
+  </div>
+  <div class="card">
+    <p class="small muted mt0">Barcode auf der Hülle scannen, mit der Kamera oder einem Handscanner. Ohne Barcode den Titel eintippen.</p>
+    {% if not has_tmdb %}<p class="small" style="color: var(--warn)">Filmdaten und Poster brauchen einen kostenlosen TMDb-Schlüssel: <a href="/admin/sammlung#videos">Verwaltung › Sammlung</a>.</p>{% endif %}
+    <div class="row">
+      <button type="button" class="btn primary" @click="toggleCamera()" x-text="camOn ? 'Kamera aus' : '📷 Kamera starten'"></button>
+      <button type="button" class="btn ghost" x-show="camOn && torchAvailable" @click="toggleTorch()">🔦</button>
+      <form class="row grow" @submit.prevent="submitInput()"><input x-ref="scan" class="grow book-input" x-model="input" placeholder="Barcode scannen oder Titel tippen" autocomplete="off" autofocus style="min-width: 160px"><button class="btn">Suchen</button></form>
+    </div>
+    <div class="scanner" x-show="camOn" x-cloak style="margin-top:8px"><video x-ref="video" playsinline muted></video><div class="frame"></div></div>
+    <p class="small" x-show="camError" x-text="camError" style="color: var(--err)"></p>
+    <p class="small muted" x-show="working" x-cloak x-text="'Suche läuft …' + (queue.length ? ' (' + queue.length + ' warten)' : '')"></p>
+  </div>
+
+  <template x-for="p in pending" :key="p.key">
+    <div class="card ask" :id="'ask-' + p.key" style="border-color: var(--warn)">
+      <div class="row" style="justify-content: space-between"><b x-text="p.label"></b><button type="button" class="btn sm ghost" @click="drop(p)">Verwerfen</button></div>
+      <template x-for="n in p.notes"><p class="small" style="color: var(--warn); margin: 4px 0" x-text="n"></p></template>
+      <p class="small muted" x-show="p.product" x-text="'Händlertitel: ' + p.product"></p>
+      <template x-if="p.kind === 'choose'"><div class="hits">{{ hits('p.hits', 'pick(p, h)') }}</div></template>
+      <p class="small" x-show="p.message" x-text="p.message"></p>
+      <template x-if="p.kind === 'none' || p.kind === 'choose'">
+        <form class="coll-filters" @submit.prevent="retry(p)">
+          <div><label x-text="p.kind === 'choose' ? 'Keiner passt? Titel' : 'Titel'"></label><input x-model="p.title" autocomplete="off"></div>
+          <div><label>Jahr</label><input x-model="p.year" inputmode="numeric" maxlength="4" autocomplete="off"></div>
+          <div class="row"><button class="btn">Suchen</button>
+            <a class="btn ghost" :href="lwUrl('/sammlung/videos/neu?' + new URLSearchParams({barcode: p.body.scanned || '', titel: p.title || '', ort: set.location || ''}))">Von Hand</a></div>
+        </form>
+      </template>
+      <template x-if="p.kind === 'dup'"><div>
+        <p class="small" style="margin: 4px 0"><b x-text="p.by === 'medium' ? 'Gleicher Film, anderes Medium? ' : 'Schon in der Sammlung: '"></b><a :href="p.video.url" x-text="p.video.name + ' (' + [p.video.year, p.video.medium].filter(Boolean).join(', ') + ')'"></a> <span class="muted" x-text="'(' + p.reason + ')'"></span></p>
+        <div class="ask-actions" x-show="p.by === 'medium'">{{ act('Ja, zusätzlich anlegen', 'Eigener Eintrag für dieses Medium', click='addAgain(p)', primary=true) }}{{ cancel('drop(p)') }}</div>
+        <div class="ask-actions" x-show="p.by !== 'medium'">{{ act('Nochmal hinzufügen', 'Zweites Exemplar anlegen', click='addAgain(p)', primary=true) }}
+          {{ act('Das ist ein anderes Video', 'Neu suchen; der Barcode wandert auf Wunsch mit', click='otherVideo(p)', show="p.by === 'barcode'") }}{{ cancel('drop(p)') }}</div>
+      </div></template>
+      <template x-if="p.kind === 'move'"><div class="ask-actions">{{ act('Ja, umhängen', 'Barcode kommt zum neuen Video', click='moveAnswer(p, true)', primary=true) }}
+        {{ act('Nein, nur hier ohne Barcode', 'Das andere Video behält ihn', click='moveAnswer(p, false)') }}{{ cancel('drop(p)') }}</div></template>
+      <template x-if="p.kind === 'error'"><button type="button" class="btn sm" @click="answer(p, {})">Nochmal</button></template>
+    </div>
+  </template>
+
+  <div class="card" x-show="done.length" x-cloak>
+    <div class="row" style="justify-content: space-between"><h2 class="mt0">In dieser Serie erfasst (<span x-text="done.length"></span>)</h2><button type="button" class="btn sm ghost" @click="done = []">Liste leeren</button></div>
+    <template x-for="(v, i) in done" :key="i"><a class="coll-row" :href="v.url"><div class="thumb"><template x-if="v.thumb"><img :src="v.thumb" alt="" loading="lazy"></template><span x-show="!v.thumb">🎬</span></div>
+      <span class="yr" x-text="v.year || ''"></span><span class="grow" style="min-width:0"><b x-text="v.name"></b><br><span class="small muted" x-text="[v.medium, v.edition, v.location || 'ohne Lagerort'].filter(Boolean).join(' · ')"></span></span></a></template>
+    <a class="btn sm" href="/sammlung?art=videos" style="margin-top:8px">Zur Sammlung</a>
+  </div>
+  {{ tmdb_note() }}
+</div>
+{% endblock %}

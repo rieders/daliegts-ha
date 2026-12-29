@@ -1,5 +1,24 @@
 # Changelog
 
+## v0.38.27 – 2026-12-29
+
+### Sammlung: neue Abteilung „🎬 Videos“
+- **DVD, Blu-ray, 4K UHD, VHS, Video-CD, LaserDisc, Video8/Hi8, Super-8/Film:** mit Titel, Regie, Darstellern, FSK, Laufzeit, Ausgabe (z. B. Steelbook), Serie/Staffel/Folge, Sprachen, Discs, Zustand, Cover, Notizen und „digitalisiert“. Gleiche Bedienung, Filter und Ansichten wie bei Tonträgern und Büchern.
+- **Videos scannen:** Barcodes nacheinander mit dem Scanner der HA-App, der Kamera oder einem Handscanner. Lagerort (mit Unterort-Auswahl), Medium und Zustand gelten für die ganze Serie. Ohne Barcode den Titel eintippen.
+- **Woher die Daten kommen:** Der Titel zum Barcode kommt von UPCitemdb (frei, 100 Anfragen am Tag). Filmdaten und Poster kommen von TMDb, dafür ist ein kostenloser Schlüssel nötig: Verwaltung › Sammlung. Ohne Schlüssel wird nur der Titel übernommen.
+- **Per Foto erkennen:** Die eingestellte KI liest die Hülle, der Barcode wird direkt aus dem Foto gelesen. Unsichere Felder sind gelb.
+- **Dubletten:** gleicher Barcode, gleiche TMDb-ID oder gleicher Titel mit gleichem Jahr, jeweils auf demselben Medium. Gibt es den Film schon auf einem anderen Medium, fragt DaLiegt’s nach. Staffeln einer Serie zählen einzeln.
+- **Wert:** „Wert schätzen“ per KI als Vorschlag zum Übernehmen, dazu ein Link zu verkauften Artikeln bei eBay. Auf Wunsch schätzt der Nachtlauf bis zu 10 Videos ohne Wert, ebenfalls nur als Vorschlag.
+- Etiketten, Artikelsuche, Statistik, Export und Home-Assistant-Übersicht (`videos` in `/api/v1/summary`) kennen Videos. Ein unbekannter Barcode im normalen Scanner lässt sich „Als Video erfassen“.
+
+### Sammlung: Filter „Lagerort“
+- **Behoben: Das Feld zeigte „alle“, obwohl gefiltert wurde**, wenn am gewählten Ort nichts (mehr) lag. Der gewählte Ort steht jetzt immer in der Liste.
+- **Neu: Anzahl je Ort und „ohne Lagerort“.** Liegt laut Bestand nichts an einem Ort, bot das Feld bisher nur „alle“ an, ohne Erklärung.
+- Verlorene und verbrauchte Exemplare zählen nicht mehr mit.
+
+### Lagerort-Felder
+- **Behoben:** Kam man schnell ins Feld zurück (z. B. nach der Unterort-Auswahl), konnten die Vorschläge gleich wieder verschwinden.
+
 ## v0.38.26 – 2026-12-29
 
 ### Barcode im Scanner einem Artikel zuordnen

@@ -258,6 +258,7 @@ ITEM_KINDS = {
     "filament": "Filament",
     "tontraeger": "Tonträger",
     "buch": "Buch",
+    "video": "Video",
     "sonstiges": "Sonstiges",
 }
 STOCK_MODES = {"exact": "exakt", "coarse": "grob (Ampel)", "unknown": "unbekannt"}
@@ -800,6 +801,8 @@ MEDIA_MEDIUMS = {"LP": "LP", "Single": "Single", "Maxi": "Maxi", "CD": "CD", "Ka
 # Discogs-Zustandsstufen (Goldmine) – Schlüssel = Kürzel
 GRADES = {"M": "Mint", "NM": "Near Mint", "VG+": "Very Good Plus", "VG": "Very Good", "G+": "Good Plus", "G": "Good", "F": "Fair", "P": "Poor"}
 BOOK_BINDINGS = {"Hardcover": "Hardcover", "Taschenbuch": "Taschenbuch", "Heft": "Heft", "Sonstiges": "Sonstiges"}
+VIDEO_MEDIUMS = {"DVD": "DVD", "Blu-ray": "Blu-ray", "4K UHD": "4K UHD Blu-ray", "VHS": "VHS", "Video-CD": "Video-CD", "LaserDisc": "LaserDisc",
+                 "Video8/Hi8": "Video8/Hi8", "Super-8/Film": "Super-8/Film", "Sonstiges": "Sonstiges"}
 COVER_ROLES = {"front": "Vorderseite", "back": "Rückseite", "inlay": "Innenhülle/Inlay", "label": "Label", "foto": "Eigenes Foto"}
 
 
@@ -909,3 +912,40 @@ class BookRecord(Base, TimestampMixin):
     market_currency: Mapped[str] = mapped_column(String(3), default="EUR", server_default="EUR")
     market_checked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     item: Mapped[Item] = relationship(lazy="joined")
+
+
+class VideoRecord(Base, TimestampMixin):
+    """Video (DVD, Blu-ray, VHS …, v0.38.27) – 1:1 zu einem Artikel; Barcode, Notizen und Wert stehen am Artikel."""
+    __tablename__ = "video_records"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    item_id: Mapped[int] = mapped_column(ForeignKey("items.id", ondelete="CASCADE"), unique=True)
+    title: Mapped[str] = mapped_column(String(300), default="", server_default="")
+    title_sort: Mapped[str] = mapped_column(String(300), default="", server_default="", index=True)
+    original_title: Mapped[str] = mapped_column(String(300), default="", server_default="")
+    year: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    director: Mapped[str] = mapped_column(String(300), default="", server_default="")
+    actors: Mapped[str] = mapped_column(String(500), default="", server_default="")
+    genre: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    runtime: Mapped[int | None] = mapped_column(Integer, nullable=True)  # Minuten
+    fsk: Mapped[str] = mapped_column(String(10), default="", server_default="")
+    studio: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    region: Mapped[str] = mapped_column(String(40), default="", server_default="")
+    languages: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    subtitles: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    aspect_ratio: Mapped[str] = mapped_column(String(60), default="", server_default="")
+    discs: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    edition: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    series: Mapped[str] = mapped_column(String(200), default="", server_default="")  # Serie oder Filmreihe
+    season: Mapped[str] = mapped_column(String(20), default="", server_default="")
+    episode: Mapped[str] = mapped_column(String(60), default="", server_default="")
+    medium: Mapped[str] = mapped_column(String(20), default="DVD", server_default="DVD")
+    condition: Mapped[str] = mapped_column(String(40), default="", server_default="")
+    tmdb_id: Mapped[str | None] = mapped_column(String(20), nullable=True, index=True)
+    tmdb_type: Mapped[str] = mapped_column(String(5), default="", server_default="")  # movie | tv
+    digitized: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    digitized_path: Mapped[str] = mapped_column(String(500), default="", server_default="")
+    item: Mapped[Item] = relationship(lazy="joined")
+
+    @property
+    def market_value(self) -> float | None:
+        return self.item.collector_value

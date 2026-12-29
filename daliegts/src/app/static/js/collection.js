@@ -41,7 +41,7 @@ function dupLabel(x, records) {
 
 // ------------------------------------------------------------------ Sammlungsliste: Mehrfachauswahl (v0.34.4)
 // „☑ Auswählen“ blendet je Zeile/Kachel ein Häkchen ein; im Auswahlmodus wählt ein Tipp auf die Zeile aus, statt sie zu öffnen.
-function collSelect(records) {
+function collSelect(records, videos) {
   return {
     on: false, ids: [],
     boxes() { return [...this.$root.querySelectorAll("input.pick")]; },
@@ -58,7 +58,7 @@ function collSelect(records) {
     },
     question() {
       const n = this.ids.length;
-      const what = records ? "Tonträger" : (n === 1 ? "Buch" : "Bücher");
+      const what = videos ? (n === 1 ? "Video" : "Videos") : records ? "Tonträger" : (n === 1 ? "Buch" : "Bücher");
       return n + " " + what + " wirklich löschen? Das lässt sich nicht rückgängig machen.";
     },
   };
@@ -479,7 +479,7 @@ function recordVisionMixin(cfg) {
       const f = this.ph.front;
       if (!f || typeof cropFresh !== "function") return;
       const pts = corners && corners.length === 4 ? corners.map(([x, y]) => ({ x: x * f.w, y: y * f.h })) : cropInset(f.w, f.h, 0);
-      this.cr = { ...cropFresh(true), open: true, role: "front", label: "Vorderseite (aus dem Foto)", upload: f.blob,
+      this.cr = { ...cropFresh(this.sleeveSquare !== false), open: true, role: "front", label: "Vorderseite (aus dem Foto)", upload: f.blob,
                   src: URL.createObjectURL(f.blob), w: f.w, h: f.h, pts, busy: true };
       await this.cropApply();  // -> Vorschau; „Zuschnitt ändern“ zum Nachjustieren
       if (this.cr.blob) {  // gleich ins Formular übernehmen – der Dialog bleibt zum Prüfen offen

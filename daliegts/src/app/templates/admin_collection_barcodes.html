@@ -14,7 +14,7 @@
     {% for c in bad %}<tr>
       <td><input type="checkbox" name="code_id" value="{{ c.id }}" checked></td>
       <td><code>{{ c.code }}</code></td>
-      <td>{{ '💿' if c.medium == 'tontraeger' else '📖' }} <a href="{{ c.url }}">{{ c.name }}</a></td>
+      <td>{{ {'tontraeger': '💿', 'video': '🎬'}.get(c.medium, '📖') }} <a href="{{ c.url }}">{{ c.name }}</a></td>
       <td class="small">{{ c.kind }}</td><td class="small">{{ c.source }}</td>
     </tr>{% endfor %}
   </table></div>

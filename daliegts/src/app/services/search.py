@@ -17,7 +17,7 @@ def _extra_text(db: Session, item: Item) -> str:
              item.manufacturer.name if item.manufacturer else "", item.origin, item.historic_manufacturer, item.notes or "", item.code]
     parts += [f"{p.name} {p.value_text}{p.unit}" for p in item.parameters]
     parts += [c.code for c in item.codes]
-    if item.kind in ("tontraeger", "buch"):  # Sammlung (v0.33): Interpret, Titel, Autoren, Reihe …
+    if item.kind in ("tontraeger", "buch", "video"):  # Sammlung (v0.33): Interpret, Titel, Autoren, Reihe …
         from .collection import search_text
 
         parts += search_text(db, item)

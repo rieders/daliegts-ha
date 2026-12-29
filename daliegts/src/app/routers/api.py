@@ -769,6 +769,7 @@ def api_summary(db: Session = Depends(get_db), ctx=Depends(require("items", 1)))
         # Sammlung (v0.33): Anzahl und Summe Marktwert – für Home-Assistant-Sensoren
         "collection": {"count": coll["records"]["count"], "value": coll["records"]["value"], "currency": coll["records"]["currency"]},
         "books": {"count": coll["books"]["count"], "value": coll["books"]["value"]},
+        "videos": {"count": coll["videos"]["count"], "value": coll["videos"]["value"]},
     }
 
 

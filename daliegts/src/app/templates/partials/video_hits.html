@@ -1,0 +1,14 @@
+{# Trefferliste für Videos (TMDb bzw. Händlertitel) – list: Alpine-Ausdruck, pick: Aufruf mit h #}
+{% macro hits(list, pick) -%}
+<template x-for="(h, i) in {{ list }}" :key="i">
+  <button type="button" class="hit" @click="{{ pick }}">
+    <template x-if="h.thumb"><img :src="h.thumb" alt="" loading="lazy" referrerpolicy="no-referrer" @error="$el.remove()"></template>
+    <template x-if="!h.thumb"><span class="noimg">🎬</span></template>
+    <span class="grow"><b x-text="h.title"></b><br><span class="small muted" x-text="videoLine(h)"></span></span>
+    <span class="badge" x-text="h.source === 'tmdb' ? 'TMDb' : 'nur Titel'"></span>
+  </button>
+</template>
+{%- endmacro %}
+{% macro tmdb_note() -%}
+<p class="small muted">Filmdaten und Poster: <a href="https://www.themoviedb.org" target="_blank" rel="noopener noreferrer">TMDb</a>. This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
+{%- endmacro %}

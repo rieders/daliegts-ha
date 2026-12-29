@@ -1,0 +1,134 @@
+{% extends "base.html" %}
+{% set heading = 'Video bearbeiten' if video else 'Neues Video' %}
+{% block title %}{{ heading }}{% endblock %}
+{% block head %}{% for js in ('scan', 'cover_crop', 'collection', 'video') %}<script src="/static/js/{{ js }}.js?v={{ APP_VERSION }}" defer></script>{% endfor %}{% endblock %}
+{% block content %}
+{% from "partials/macros.html" import locpicker %}
+{% from "partials/cover_crop.html" import crop_buttons, crop_modal %}
+{% from "partials/ask.html" import act, cancel %}
+{% from "partials/draft_banner.html" import draft_banner %}
+{% from "partials/video_hits.html" import hits, tmdb_note %}
+{% macro field(name, label, attrs='') -%}<div><label>{{ label }}</label><input name="{{ name }}" x-model="d.{{ name }}" :class="aiCls('{{ name }}')" :title="aiTip('{{ name }}')" {{ attrs|safe }}></div>{%- endmacro %}
+<div class="breadcrumb"><a href="/sammlung?art=videos">Sammlung</a>{% if video %} › <a href="/sammlung/videos/{{ video.id }}">{{ video.title }}</a>{% endif %}</div>
+<h1>{{ heading }}</h1>
+
+<div x-data='videoForm({{ {"data": data, "id": video.id if video else none, "covers": covers, "foto": foto and vision_active}|tojson }})' x-init="init()">
+  {{ draft_banner() }}
+  {% if not video %}
+  <div class="row" style="margin-bottom: var(--gap)" x-show="!photoOpen">
+    <button type="button" class="btn" @click="photoOpen = true" {% if not vision_active %}disabled title="In Verwaltung → KI-Erkennung einrichten"{% endif %}>📷 Per Foto erkennen</button>
+    {% if not vision_active %}<span class="small muted">In Verwaltung → KI-Erkennung einrichten (<a href="/admin/info-provider#vision">Info-Provider › Bilderkennung</a>)</span>{% endif %}
+  </div>
+  {% if vision_active %}
+  <div class="card" id="foto" x-show="photoOpen" x-cloak>
+    <div class="row" style="justify-content: space-between"><h2 class="mt0">Per Foto erkennen</h2><button type="button" class="btn ghost sm" @click="photoClose()" aria-label="Schließen">✕</button></div>
+    <p class="small muted mt0">Vorderseite (Pflicht) und Rückseite (empfohlen – dort stehen Barcode, FSK und Sprachen) gerade von oben fotografieren. Gespeichert wird erst mit „Speichern“.</p>
+    <div class="cover-pick">
+      {% for role, label in (('front', 'Vorderseite *'), ('back', 'Rückseite')) %}
+      <div class="slot"><div class="small"><b>{{ label }}</b></div>
+        <template x-if="ph.{{ role }}"><img :src="ph.{{ role }}.url" alt="{{ label }}"></template>
+        <span class="crop-buttons"><button type="button" class="btn sm" :disabled="pc.on" @click="pcStart('{{ role }}')">📷 Fotografieren</button>
+          <label class="btn sm ghost" @click="draftTouch()">Bild wählen<input type="file" accept="image/*" hidden @change="photoChosen('{{ role }}', $event)"></label></span></div>
+      {% endfor %}
+    </div>
+    <p class="small" style="color: var(--warn)" x-show="pc.err" x-cloak x-text="pc.err"></p>
+    <div class="photo-cam" x-show="pc.on" x-cloak>
+      <div class="scanner"><video x-ref="pcVideo" playsinline muted autoplay></video><div class="frame"></div>
+        <div class="hint" x-text="(pc.role === 'back' ? 'Rückseite' : 'Vorderseite') + ' – gerade von oben, ohne Blitz'"></div></div>
+      <div class="row" style="justify-content: center; margin-top: 8px"><button type="button" class="btn ghost" @click="pcStop()">Abbrechen</button>
+        <button type="button" class="btn primary shutter" :disabled="pc.busy" @click="pcShoot()" aria-label="Auslösen">●</button></div>
+    </div>
+    <p class="small muted">🔒 Die Fotos gehen zur Erkennung an die {{ 'Google-Gemini-API (in der kostenlosen Stufe darf Google sie zur Verbesserung seiner Modelle verwenden)' if vision_provider == 'gemini' else 'Anthropic-API' }}. Auf dem Server bleiben sie nur, wenn du speicherst.</p>
+    <div class="row"><button type="button" class="btn primary" :disabled="!ph.front || !!phase" @click="recognize()">Erkennen</button>
+      <span class="small" x-show="phase" x-cloak x-text="{barcode: 'Suche Barcode im Foto …', read: 'Lese Hülle …', match: 'Suche online …'}[phase]"></span></div>
+    <p class="small" x-show="aiBarcode" x-cloak>✓ Barcode aus dem Foto gelesen: <b x-text="aiBarcode"></b></p>
+    <template x-for="n in aiNotes"><p class="small" style="color: var(--warn)" x-text="n"></p></template>
+    <template x-if="(ai || aiHits.length) && !phase">
+      <div style="margin-top: 8px">
+        <p class="small mt0" x-show="ai"><b>Gelesen:</b> <span x-text="ai ? [ai.fields.title, ai.fields.year, ai.fields.medium, ai.fields.fsk && 'FSK ' + ai.fields.fsk, ai.fields.edition].filter(Boolean).join(' · ') || '–' : ''"></span></p>
+        <div class="hits">{{ hits('aiHits', 'aiPick(h)') }}
+          <button type="button" class="hit" x-show="ai" @click="fromPhoto()"><span class="noimg">📷</span><span class="grow"><b x-text="aiHits.length ? 'Keiner passt – aus dem Foto anlegen' : 'Aus dem Foto anlegen'"></b><br>
+            <span class="small muted">Gelesene Angaben übernehmen, Cover = Foto der Vorderseite</span></span></button></div>
+      </div>
+    </template>
+  </div>
+  {% endif %}
+  {% endif %}
+
+  <div class="card">
+    <h2 class="mt0">Online suchen</h2>
+    {% if not has_tmdb %}<p class="small" style="color: var(--warn)">Filmdaten und Poster brauchen einen kostenlosen TMDb-Schlüssel: <a href="/admin/sammlung#videos">Verwaltung › Sammlung</a>.</p>{% endif %}
+    <form class="coll-filters" @submit.prevent="search()">
+      <div><label>Titel</label><input x-model="s.title" autocomplete="off"></div>
+      <div><label>Jahr</label><input x-model="s.year" inputmode="numeric" maxlength="4" autocomplete="off"></div>
+      <div><label>oder Barcode</label><input x-model="s.barcode" inputmode="numeric" autocomplete="off"></div>
+      <div class="row"><button class="btn primary" :disabled="busy">Suchen</button>
+        <button type="button" class="btn" @click="toggleCamera()" x-text="camOn ? 'Kamera aus' : '📷 Barcode scannen'"></button></div>
+    </form>
+    <div class="scanner" x-show="camOn" x-cloak style="margin-top:8px"><video x-ref="video" playsinline muted></video><div class="frame"></div></div>
+    <p class="small" x-show="camError" x-text="camError" style="color: var(--err)"></p>
+    <p class="small muted" x-show="busy" x-cloak>Suche läuft …</p>
+    <div class="hits" x-show="hits.length" x-cloak style="margin-top:8px">{{ hits('hits', 'pick(h)') }}</div>
+    <p class="small" x-show="searched && !busy && message" x-cloak x-text="message"></p>
+    <template x-for="n in notes"><p class="small" style="color: var(--warn)" x-text="n"></p></template>
+    {{ tmdb_note() }}
+  </div>
+
+  <div class="card dup-ask ask" x-ref="dup" x-show="dup" x-cloak role="alertdialog" style="border-color: var(--warn)">
+    <template x-if="dup && dup.status === 'code_owner'"><div><b x-text="dup.detail"></b>
+      <div class="ask-actions">{{ act('Ja, umhängen', 'Barcode kommt hierher, beim anderen Video wird er entfernt', click="save('other', 'yes')", primary=true, disabled='saving') }}
+        {{ act('Nein, nur hier ohne Barcode', 'Das andere Video behält ihn', click="save('other', 'no')", disabled='saving') }}{{ cancel('dup = null') }}</div></div></template>
+    <template x-if="dup && dup.status === 'duplicate'"><div>
+      <b x-text="dup.by === 'medium' ? 'Gleicher Film, anderes Medium?' : 'Schon in der Sammlung:'"></b>
+      <a :href="dup.existing.url" x-text="dup.existing.title + ' (' + [dup.existing.year, dup.existing.medium, dup.existing.edition].filter(Boolean).join(', ') + ')'"></a>
+      <span class="small muted" x-show="dup.existing.location" x-text="'· ' + dup.existing.location"></span>
+      <div class="small dup-reason" x-text="'Grund: ' + dup.reason"></div>
+      <div class="ask-actions" x-show="dup.by === 'medium'">{{ act('Ja, zusätzlich anlegen', 'Eigener Eintrag für dieses Medium', click="save('new')", primary=true, disabled='saving') }}
+        {{ act('Vorhandenes öffnen', '', href='dup.existing.url') }}{{ cancel('dup = null') }}</div>
+      <div class="ask-actions" x-show="dup.by !== 'medium'">{{ act('Vorhandenes öffnen', 'Zum Video in der Sammlung', href='dup.existing.url', primary=true) }}
+        {{ act('Nochmal hinzufügen', 'Zweites Exemplar anlegen', click="save('new')", disabled='saving') }}
+        {{ act('Das ist ein anderes Video', 'Neu anlegen, der Barcode wandert auf Wunsch mit', click="save('other')", show="dup.by === 'barcode'", disabled='saving') }}{{ cancel('dup = null') }}</div>
+    </div></template>
+  </div>
+
+  <form x-ref="form" @submit.prevent="save()" @input="aiSeen($event.target.name)" @change="aiSeen($event.target.name)" enctype="multipart/form-data">
+    <input type="hidden" name="tmdb_id" :value="d.tmdb_id"><input type="hidden" name="tmdb_type" :value="d.tmdb_type">
+    <div class="card">
+      <h2 class="mt0">Angaben</h2>
+      <div class="fields">
+        {{ field('title', 'Titel *', 'required') }}
+        <div><label>Medium</label><select name="medium" x-model="d.medium" :class="aiCls('medium')">{% for k, x in VIDEO_MEDIUMS.items() %}<option value="{{ k }}">{{ x }}</option>{% endfor %}</select></div>
+        {{ field('year', 'Jahr', 'inputmode="numeric" maxlength="4"') }}
+        <div><label>FSK</label><select name="fsk" x-model="d.fsk" :class="aiCls('fsk')"><option value="">–</option>{% for x in ('0', '6', '12', '16', '18') %}<option value="{{ x }}">ab {{ x }}</option>{% endfor %}</select></div>
+        {{ field('edition', 'Ausgabe', 'placeholder="z. B. Steelbook"') }}
+        {{ field('barcode', 'Barcode', 'inputmode="numeric"') }}
+        <div><label>Zustand</label><input name="condition" x-model="d.condition" list="vid-cond"><datalist id="vid-cond">{% for x in CONDITIONS %}<option>{{ x }}</option>{% endfor %}</datalist></div>
+        <div><label>Lagerort</label>{{ locpicker(value=preset_location) }}</div>
+        {{ field('director', 'Regie') }}{{ field('actors', 'Darsteller (Hauptrollen)') }}{{ field('genre', 'Genre') }}
+        {{ field('runtime', 'Laufzeit (min)', 'inputmode="numeric"') }}{{ field('studio', 'Studio/Label') }}{{ field('discs', 'Anzahl Discs', 'inputmode="numeric"') }}
+        {{ field('series', 'Serie/Filmreihe') }}{{ field('season', 'Staffel') }}{{ field('episode', 'Folge') }}
+        {{ field('original_title', 'Originaltitel') }}{{ field('languages', 'Sprachen') }}{{ field('subtitles', 'Untertitel') }}
+        {{ field('aspect_ratio', 'Bildformat', 'placeholder="z. B. 16:9"') }}{{ field('region', 'Region/Ländercode', 'placeholder="z. B. 2 oder B"') }}
+        {{ field('market_value', 'Wert (€)', 'inputmode="decimal"') }}
+      </div>
+      <label>Notizen</label><textarea name="notes" x-model="d.notes" rows="2"></textarea>
+      <label class="inline" style="margin-top:8px"><input type="checkbox" x-model="d.digitized"> digitalisiert</label>
+      <div x-show="d.digitized" x-cloak><label>Ablage der Digitalisierung (Pfad/Ordner)</label><input name="digitized_path" x-model="d.digitized_path"></div>
+    </div>
+    <div class="card" id="cover">
+      <h2 class="mt0">Cover</h2>
+      <div class="cover-pick">
+        {% for role, label in (('front', 'Vorderseite'), ('back', 'Rückseite'), ('foto', 'Eigenes Foto')) %}
+        <div class="slot"><div class="small"><b>{{ label }}</b></div>
+          <template x-if="preview.{{ role }}"><img :src="preview.{{ role }}" alt="{{ label }}" referrerpolicy="no-referrer"></template>
+          {{ crop_buttons(role, label) }}
+          <template x-if="urls.{{ role }} && !files.{{ role }}"><div class="small muted">aus Online-Suche</div></template></div>
+        {% endfor %}
+      </div>
+    </div>
+    <div class="row" style="margin-bottom: 30px"><button class="btn primary" :disabled="saving" x-text="saving ? 'Speichert …' : 'Speichern'"></button>
+      <a class="btn ghost" href="{{ '/sammlung/videos/%d'|format(video.id) if video else '/sammlung?art=videos' }}">Abbrechen</a></div>
+  </form>
+{{ crop_modal() }}
+</div>
+{% endblock %}

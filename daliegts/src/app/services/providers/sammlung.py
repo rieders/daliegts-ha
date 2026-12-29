@@ -2,7 +2,7 @@
 
 Öffentliche Einstellungen unter `collection`, Zugangsdaten getrennt unter `secret.collection` (werden wie alle
 `secret.*`-Einstellungen nicht exportiert). Umgebungsvariablen haben Vorrang:
-LAGERWERK_DISCOGS_TOKEN, LAGERWERK_GOOGLE_BOOKS_KEY.
+LAGERWERK_DISCOGS_TOKEN, LAGERWERK_GOOGLE_BOOKS_KEY, LAGERWERK_TMDB_KEY.
 """
 from __future__ import annotations
 
@@ -21,9 +21,11 @@ DEFAULTS = {
     "book_sources": {"dnb": True, "openlibrary": True, "google": True},
     "nightly_market": False,  # Marktwerte nachts aktualisieren (ältester Stand zuerst)
     "market_budget": 25,  # Tonträger pro Nacht
+    "upcitemdb": True,  # Videos (v0.38.27): Barcode -> Produkttitel
+    "nightly_videos": False,  # Videos ohne Wert nachts per KI schätzen (nur Vorschläge)
     "book_market": "",  # optionaler Marktwert-Provider für Bücher (Schlüssel aus books.BOOK_MARKET_PROVIDERS)
 }
-SECRET_FIELDS = ("discogs_token", "google_key")
+SECRET_FIELDS = ("discogs_token", "google_key", "tmdb_key")
 
 
 OLD_CONTACTS = {"https://daliegts.de", "http://daliegts.de", "daliegts.de"}  # frühere Vorgabe, oft unverändert gespeichert
@@ -53,4 +55,6 @@ def load(db) -> dict:
         conf["discogs_token"] = os.environ["LAGERWERK_DISCOGS_TOKEN"]
     if os.environ.get("LAGERWERK_GOOGLE_BOOKS_KEY"):
         conf["google_key"] = os.environ["LAGERWERK_GOOGLE_BOOKS_KEY"]
+    if os.environ.get("LAGERWERK_TMDB_KEY"):
+        conf["tmdb_key"] = os.environ["LAGERWERK_TMDB_KEY"]
     return conf

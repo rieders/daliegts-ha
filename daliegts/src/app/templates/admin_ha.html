@@ -79,7 +79,9 @@ intent_script:
         device_class: monetary
         value_template: "{{ '{{' }} value_json.collection.value | round(2) {{ '}}' }}"
       - name: "Sammlung Bücher"
-        value_template: "{{ '{{' }} value_json.books.count {{ '}}' }}"</pre>
+        value_template: "{{ '{{' }} value_json.books.count {{ '}}' }}"
+      - name: "Sammlung Videos"
+        value_template: "{{ '{{' }} value_json.videos.count {{ '}}' }}"</pre>
 </div>
 
 <div class="card">

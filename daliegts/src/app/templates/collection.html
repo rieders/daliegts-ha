@@ -3,7 +3,7 @@
 {% block head %}<script src="/static/js/collection.js?v={{ APP_VERSION }}" defer></script>{% endblock %}
 {% block content %}
 {% from "partials/icons.html" import icon %}
-{% set rec_mode = art == 'tontraeger' %}
+{% set rec_mode = art == 'tontraeger' %}{% set vid_mode = art == 'videos' %}{% set tot = totals.records if rec_mode else totals.videos if vid_mode else totals.books %}
 {% macro qs() -%}
 {%- set p = {'art': art, 'ansicht': ansicht, 'q': q, 'medium': filters.medium, 'genre': filters.genre, 'jahr': filters.jahr,
              'digital': filters.digital, 'ort': filters.ort, 'reihe': filters.reihe, 'sprache': filters.sprache, 'gelesen': filters.gelesen} -%}
@@ -11,7 +11,7 @@
 /sammlung?{% for k, v in p.items() if v %}{{ k }}={{ v|urlencode }}{{ '&' if not loop.last }}{% endfor %}
 {%- endmacro %}
 {% macro cover(item, book=False) -%}
-{%- if item.image %}<img src="{{ item.image|img }}" alt="" loading="lazy">{% else %}<span>{{ '📖' if book else '💿' }}</span>{% endif -%}
+{%- if item.image %}<img src="{{ item.image|img }}" alt="" loading="lazy">{% else %}<span>{{ '🎬' if vid_mode else '📖' if book else '💿' }}</span>{% endif -%}
 {%- endmacro %}
 {% macro xn(id) -%}{% if copy_counts.get(id) %} <span class="badge copies" title="{{ copy_counts[id] }} Exemplare dieses Mediums in der Sammlung">×{{ copy_counts[id] }}</span>{% endif %}{%- endmacro %}
 {% macro pick(id) -%}
@@ -24,19 +24,20 @@
     <div class="small muted">
       {% if rec_mode %}{{ totals.records.count }} Tonträger · Marktwert {{ totals.records.value|euro if totals.records.currency in ('EUR', 'gemischt') else totals.records.value ~ ' ' ~ totals.records.currency }}{% if totals.records.currency == 'gemischt' %} (gemischte Währungen){% endif %}
         {% if totals.records.with_value < totals.records.count %}<span title="Nur Tonträger mit ermitteltem Marktwert zählen mit"> · {{ totals.records.with_value }} mit Wert</span>{% endif %}
-      {% else %}{{ totals.books.count }} Bücher · Marktwert {{ totals.books.value|euro }}{% if totals.books.with_value < totals.books.count %} · {{ totals.books.with_value }} mit Wert{% endif %}{% endif %}
-      {% if rows|length != (totals.records.count if rec_mode else totals.books.count) %} · gefiltert: {{ rows|length }} ({{ shown_value|euro }}){% endif %}
+      {% else %}{{ tot.count }} {{ ('Video' if tot.count == 1 else 'Videos') if vid_mode else 'Bücher' }} · {{ 'Wert' if vid_mode else 'Marktwert' }} {{ tot.value|euro }}{% if tot.with_value < tot.count %} · {{ tot.with_value }} mit Wert{% endif %}{% endif %}
+      {% if rows|length != tot.count %} · gefiltert: {{ rows|length }} ({{ shown_value|euro }}){% endif %}
     </div>
   </div>
   <div class="row">
     <div class="pill-group" role="tablist" aria-label="Art der Sammlung">
       <a href="/sammlung?art=tontraeger&ansicht={{ ansicht }}" class="{{ 'on' if rec_mode }}" role="tab" aria-selected="{{ 'true' if rec_mode else 'false' }}">💿 Tonträger</a>
-      <a href="/sammlung?art=buecher&ansicht={{ ansicht }}" class="{{ 'on' if not rec_mode }}" role="tab" aria-selected="{{ 'false' if rec_mode else 'true' }}">📖 Bücher</a>
+      <a href="/sammlung?art=buecher&ansicht={{ ansicht }}" class="{{ 'on' if art == 'buecher' }}" role="tab" aria-selected="{{ 'true' if art == 'buecher' else 'false' }}">📖 Bücher</a>
+      <a href="/sammlung?art=videos&ansicht={{ ansicht }}" class="{{ 'on' if vid_mode }}" role="tab" aria-selected="{{ 'true' if vid_mode else 'false' }}">🎬 Videos</a>
     </div>
     {% if me.can('items', 3) %}
-      {% if rec_mode %}<a class="btn primary" href="/sammlung/tontraeger/neu">{{ icon('plus') }} Tonträger</a>
-        <a class="btn" href="/sammlung/tontraeger/scannen">{{ icon('scan') }} Platten scannen</a>
-        {% if vision_active %}<a class="btn" href="/sammlung/tontraeger/neu?foto=1" title="Hülle fotografieren – die KI liest die Angaben, DaLiegt’s sucht online">📷 Per Foto erkennen</a>
+      {% if rec_mode or vid_mode %}<a class="btn primary" href="/sammlung/{{ art }}/neu">{{ icon('plus') }} {{ 'Video' if vid_mode else 'Tonträger' }}</a>
+        <a class="btn" href="/sammlung/{{ art }}/scannen">{{ icon('scan') }} {{ 'Videos' if vid_mode else 'Platten' }} scannen</a>
+        {% if vision_active %}<a class="btn" href="/sammlung/{{ art }}/neu?foto=1" title="Hülle fotografieren – die KI liest die Angaben, DaLiegt’s sucht online">📷 Per Foto erkennen</a>
         {% else %}<span class="btn" aria-disabled="true" style="opacity:.5; cursor:not-allowed" title="In Verwaltung → KI-Erkennung einrichten">📷 Per Foto erkennen</span>
           <a class="small muted" href="/admin/info-provider#vision">In Verwaltung → KI-Erkennung einrichten</a>{% endif %}
       {% else %}<a class="btn primary" href="/sammlung/buecher/neu">{{ icon('scan') }} Bücher scannen</a>{% endif %}
@@ -55,24 +56,25 @@
 <form class="card" method="get" action="/sammlung">
   <input type="hidden" name="art" value="{{ art }}"><input type="hidden" name="ansicht" value="{{ ansicht }}">
   <div class="coll-filters">
-    <div style="grid-column: span 2"><label>Suche</label><input type="search" name="q" value="{{ q }}" placeholder="{{ 'Interpret, Album, Titel, Label, Barcode' if rec_mode else 'Titel, Autor, Reihe, Verlag, ISBN' }}"></div>
-    {% if rec_mode %}
-    <div><label>Medium</label><select name="medium"><option value="">alle</option>{% for k, v in MEDIA_MEDIUMS.items() %}<option value="{{ k }}" {{ 'selected' if filters.medium == k }}>{{ v }}</option>{% endfor %}</select></div>
+    <div style="grid-column: span 2"><label>Suche</label><input type="search" name="q" value="{{ q }}" placeholder="{{ 'Interpret, Album, Titel, Label, Barcode' if rec_mode else 'Titel, Regie, Darsteller, Reihe, Barcode' if vid_mode else 'Titel, Autor, Reihe, Verlag, ISBN' }}"></div>
+    {% if rec_mode or vid_mode %}
+    <div><label>Medium</label><select name="medium"><option value="">alle</option>{% for k, v in (VIDEO_MEDIUMS if vid_mode else MEDIA_MEDIUMS).items() %}<option value="{{ k }}" {{ 'selected' if filters.medium == k }}>{{ v }}</option>{% endfor %}</select></div>
     <div><label>Genre</label><select name="genre"><option value="">alle</option>{% for g in genres %}<option {{ 'selected' if filters.genre == g }}>{{ g }}</option>{% endfor %}</select></div>
     <div><label>Jahr</label><select name="jahr"><option value="">alle</option>{% for y in years %}<option {{ 'selected' if filters.jahr == y|string }}>{{ y }}</option>{% endfor %}</select></div>
     <div><label>Digitalisiert</label><select name="digital"><option value="">egal</option><option value="ja" {{ 'selected' if filters.digital == 'ja' }}>ja</option><option value="nein" {{ 'selected' if filters.digital == 'nein' }}>nein</option></select></div>
+    {% if vid_mode %}<div><label>Serie/Reihe</label><select name="reihe"><option value="">alle</option>{% for s in series %}<option {{ 'selected' if filters.reihe == s }}>{{ s }}</option>{% endfor %}</select></div>{% endif %}
     {% else %}
     <div><label>Genre</label><select name="genre"><option value="">alle</option>{% for g in genres %}<option {{ 'selected' if filters.genre == g }}>{{ g }}</option>{% endfor %}</select></div>
     <div><label>Reihe</label><select name="reihe"><option value="">alle</option>{% for s in series %}<option {{ 'selected' if filters.reihe == s }}>{{ s }}</option>{% endfor %}</select></div>
     <div><label>Sprache</label><select name="sprache"><option value="">alle</option>{% for l in languages %}<option {{ 'selected' if filters.sprache == l }}>{{ l }}</option>{% endfor %}</select></div>
     <div><label>Gelesen</label><select name="gelesen"><option value="">egal</option><option value="ja" {{ 'selected' if filters.gelesen == 'ja' }}>ja</option><option value="nein" {{ 'selected' if filters.gelesen == 'nein' }}>nein</option></select></div>
     {% endif %}
-    <div><label>Lagerort</label><select name="ort"><option value="">alle</option>{% for lid, path in locations %}<option value="{{ lid }}" {{ 'selected' if filters.ort == lid|string }}>{{ path }}</option>{% endfor %}</select></div>
+    <div><label>Lagerort</label><select name="ort"><option value="">alle</option>{% if unplaced_n or filters.ort == 'ohne' %}<option value="ohne" {{ 'selected' if filters.ort == 'ohne' }}>ohne Lagerort ({{ unplaced_n }})</option>{% endif %}{% for lid, path, n in locations %}<option value="{{ lid }}" {{ 'selected' if filters.ort == lid|string }}>{{ path }} ({{ n }})</option>{% endfor %}</select></div>
     <div class="row"><button class="btn primary">Filtern</button>{% if q or filters.values()|select|list %}<a class="btn ghost" href="/sammlung?art={{ art }}&ansicht={{ ansicht }}">Zurücksetzen</a>{% endif %}</div>
   </div>
 </form>
 
-<div x-data="collSelect({{ 'true' if rec_mode else 'false' }})" @click.capture="rowClick($event)">
+<div x-data="collSelect({{ 'true' if rec_mode else 'false' }}, {{ 'true' if vid_mode else 'false' }})" @click.capture="rowClick($event)">
 <div class="row" style="justify-content: space-between; margin-bottom: 6px">
   <div class="pill-group" aria-label="Ansicht">
     {% for k, v in views.items() %}<a href="{{ qs(ansicht=k) }}" class="{{ 'on' if ansicht == k }}">{{ v }}</a>{% endfor %}
@@ -93,7 +95,7 @@
 {% endif %}
 
 {% if not rows %}
-  <div class="card muted">{% if q or filters.values()|select|list %}Nichts gefunden.{% elif rec_mode %}Noch keine Tonträger. Über „＋ Tonträger“ nach Interpret und Album oder Barcode suchen und übernehmen.{% else %}Noch keine Bücher. Über „Bücher scannen“ einfach die ISBN-Barcodes nacheinander scannen.{% endif %}</div>
+  <div class="card muted">{% if q or filters.values()|select|list %}Nichts gefunden.{% elif rec_mode %}Noch keine Tonträger. Über „＋ Tonträger“ nach Interpret und Album oder Barcode suchen und übernehmen.{% elif vid_mode %}Noch keine Videos. Über „Videos scannen“ die Barcodes der Hüllen nacheinander scannen oder „＋ Video“ nutzen.{% else %}Noch keine Bücher. Über „Bücher scannen“ einfach die ISBN-Barcodes nacheinander scannen.{% endif %}</div>
 
 {% elif ansicht == 'gruppen' %}
   {% set have = groups|map(attribute=0)|list %}
@@ -104,13 +106,21 @@
   <h2 class="az-letter" id="az-{{ 'x' if letter == '#' else letter }}">{{ letter }}</h2>
   {% for who, entries in people %}
   <div class="coll-group">
-    <h3>{{ who }} <span class="small muted">({{ entries|length }})</span></h3>
+    {% if who %}<h3>{{ who }} <span class="small muted">({{ entries|length }})</span></h3>{% endif %}
     {% if rec_mode %}
       {% for r in entries %}
       <a class="coll-row" href="/sammlung/tontraeger/{{ r.id }}">{{ pick(r.id) }}
         <div class="thumb">{{ cover(r.item) }}</div><span class="yr">{{ r.year or '' }}</span>
         <span class="grow"><b>{{ r.album or '–' }}</b>{{ xn(r.id) }}<br><span class="small muted">{{ r.medium }}{% if r.label %} · {{ r.label }}{% endif %}{% if r.digitized %} · 💾 digitalisiert{% endif %}</span></span>
         <span class="val small">{% if r.market_value is not none %}{{ r.market_value|euro if r.value_currency == 'EUR' else r.market_value ~ ' ' ~ r.value_currency }}{% endif %}</span>
+      </a>
+      {% endfor %}
+    {% elif vid_mode %}
+      {% for v in entries %}
+      <a class="coll-row" href="/sammlung/videos/{{ v.id }}">{{ pick(v.id) }}
+        <div class="thumb">{{ cover(v.item) }}</div><span class="yr">{{ v.year or '' }}</span>
+        <span class="grow"><b>{{ v.item.name }}</b>{{ xn(v.id) }}<br><span class="small muted">{{ [VIDEO_MEDIUMS.get(v.medium, v.medium), v.edition, v.director, 'FSK ' ~ v.fsk if v.fsk else '']|select|join(' · ') }}{% if v.digitized %} · 💾 digitalisiert{% endif %}</span></span>
+        <span class="val small">{% if v.market_value is not none %}{{ v.market_value|euro }}{% endif %}</span>
       </a>
       {% endfor %}
     {% else %}
@@ -138,6 +148,10 @@
     <a class="cover-tile" href="/sammlung/tontraeger/{{ r.id }}" title="{{ r.artist }} – {{ r.album }}">{{ pick(r.id) }}
       <div class="cv">{{ cover(r.item) }}</div><b class="small">{{ r.album }}{{ xn(r.id) }}</b><span class="small muted">{{ r.artist }}{% if r.year %} · {{ r.year }}{% endif %}</span>
     </a>
+    {% elif vid_mode %}
+    <a class="cover-tile book" href="/sammlung/videos/{{ r.id }}" title="{{ r.item.name }}">{{ pick(r.id) }}
+      <div class="cv">{{ cover(r.item) }}</div><b class="small">{{ r.item.name }}{{ xn(r.id) }}</b><span class="small muted">{{ [r.year, VIDEO_MEDIUMS.get(r.medium, r.medium)]|select|join(' · ') }}</span>
+    </a>
     {% else %}
     <a class="cover-tile book" href="/sammlung/buecher/{{ r.id }}" title="{{ r.title }}">{{ pick(r.id) }}
       <div class="cv">{{ cover(r.item, True) }}</div><b class="small">{{ r.title }}{{ xn(r.id) }}</b><span class="small muted">{{ r.authors.split(';')[0] }}{% if r.series_number %} · Bd. {{ r.series_number }}{% endif %}</span>
@@ -157,6 +171,14 @@
       <td class="small">{{ r.media_condition or '–' }} / {{ r.sleeve_condition or '–' }}</td>
       <td class="small">{{ tc.path(loc.id) if loc else '' }}</td>
       <td style="text-align:right; white-space:nowrap">{% if r.market_value is not none %}{{ r.market_value|euro if r.value_currency == 'EUR' else r.market_value ~ ' ' ~ r.value_currency }}{% endif %}</td></tr>
+    {% endfor %}
+  {% elif vid_mode %}
+    <tr><th></th><th>Titel</th><th>Jahr</th><th>Medium</th><th>Regie</th><th>FSK</th><th>Zustand</th><th>Lagerort</th><th style="text-align:right">Wert</th></tr>
+    {% for v in rows %}{% set loc = v.item.lots[0].location if v.item.lots else none %}
+    <tr class="sel-row"><td>{{ pick(v.id) }}<div class="thumb" style="width:30px;height:42px">{{ cover(v.item) }}</div></td>
+      <td><a href="/sammlung/videos/{{ v.id }}">{{ v.item.name }}</a>{{ xn(v.id) }}{% if v.digitized %} 💾{% endif %}{% if v.edition %}<br><span class="small muted">{{ v.edition }}</span>{% endif %}</td><td>{{ v.year or '' }}</td><td>{{ VIDEO_MEDIUMS.get(v.medium, v.medium) }}</td>
+      <td class="small">{{ v.director }}</td><td>{{ v.fsk }}</td><td class="small">{{ v.condition }}</td><td class="small">{{ tc.path(loc.id) if loc else '' }}</td>
+      <td style="text-align:right; white-space:nowrap">{% if v.market_value is not none %}{{ v.market_value|euro }}{% endif %}</td></tr>
     {% endfor %}
   {% else %}
     <tr><th></th><th>Autor</th><th>Titel</th><th>Reihe</th><th>Jahr</th><th>Verlag</th><th>ISBN</th><th>Lagerort</th><th>gelesen</th><th style="text-align:right">Wert</th></tr>

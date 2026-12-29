@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% from "partials/reprint.html" import reprint with context %}
+{% block title %}{{ name }}{% endblock %}
+{% block head %}<script src="/static/js/video.js?v={{ APP_VERSION }}" defer></script>{% endblock %}
+{% block content %}
+<div class="breadcrumb"><a href="/sammlung?art=videos">Sammlung</a>{% if v.series %} › <a href="/sammlung?art=videos&reihe={{ v.series|urlencode }}">{{ v.series }}</a>{% endif %}</div>
+<div class="coll-head">
+  <div>
+    <h1>{{ name }}</h1>
+    {% if v.original_title and v.original_title != v.title %}<div>{{ v.original_title }}</div>{% endif %}
+    <div class="muted">{{ [VIDEO_MEDIUMS.get(v.medium, v.medium), v.year, v.edition]|select|join(' · ') }}</div>
+  </div>
+  <div class="row">
+    {% if me.can('items', 2) %}<a class="btn" href="/sammlung/videos/{{ v.id }}/bearbeiten">Bearbeiten</a>{% endif %}
+    {% if me.can('labels') %}{{ reprint('lot', lot.id, '🖨 Etikett', cls='btn') if lot and loc else reprint('item', item.id, '🖨 Etikett', cls='btn') }}{% endif %}
+    <a class="btn ghost" href="/artikel/{{ item.id }}">Artikel {{ item.code }}</a>
+  </div>
+</div>
+
+<div class="row top" style="align-items: stretch">
+  <div class="card" style="min-width: 220px; flex: 0 1 320px">
+    {% set roles = {'front': 'Cover', 'back': 'Rückseite', 'foto': 'Eigenes Foto'} %}
+    {% if covers %}<div class="gallery">{% for role, label in roles.items() if covers[role] %}<figure><a href="{{ covers[role] }}" target="_blank" rel="noopener"><img src="{{ covers[role] }}" alt="{{ label }}"></a><figcaption>{{ label }}</figcaption></figure>{% endfor %}</div>
+    {% else %}<p class="muted">Kein Cover. {% if me.can('items', 2) %}<a href="/sammlung/videos/{{ v.id }}/bearbeiten">Fotografieren</a>{% endif %}</p>{% endif %}
+  </div>
+  <div class="grow" style="min-width: 280px">
+    <div class="card">
+      <h2 class="mt0">Angaben</h2>
+      <table>
+        {% for label, value in (('Regie', v.director), ('Darsteller', v.actors), ('Genre', v.genre), ('Laufzeit', '%d min'|format(v.runtime) if v.runtime else ''),
+            ('FSK', ('ab ' ~ v.fsk) if v.fsk else ''), ('Studio/Label', v.studio), ('Reihe', v.series), ('Staffel', v.season), ('Folge', v.episode), ('Discs', v.discs),
+            ('Sprachen', v.languages), ('Untertitel', v.subtitles), ('Bildformat', v.aspect_ratio), ('Ländercode', v.region), ('Zustand', v.condition)) if value %}
+        <tr><th>{{ label }}</th><td>{{ value }}</td></tr>{% endfor %}
+        {% if item.codes %}<tr><th>Barcode</th><td>{% for c in item.codes %}<code>{{ c.code }}</code> {% endfor %}</td></tr>{% endif %}
+        <tr><th>Digitalisiert</th><td>{{ 'ja' if v.digitized else 'nein' }}{% if v.digitized_path %} · <code>{{ v.digitized_path }}</code>{% endif %}</td></tr>
+        {% if item.notes %}<tr><th>Notizen</th><td>{{ item.notes|nl2br }}</td></tr>{% endif %}
+      </table>
+      {% if v.tmdb_id %}<div class="row" style="margin-top:8px"><a class="btn sm" href="https://www.themoviedb.org/{{ v.tmdb_type or 'movie' }}/{{ v.tmdb_id }}" target="_blank" rel="noopener noreferrer">TMDb ↗</a></div>{% endif %}
+    </div>
+    <div class="card" id="markt" x-data="videoValue({{ item.id }})">
+      <h2 class="mt0">Wert</h2>
+      {% set meta = item.value_meta or {} %}{% set sug = item.value_suggestion %}
+      <p>{% if v.market_value is not none %}<b>{{ v.market_value|euro }}</b>{% if meta.estimated %} <span class="small muted">geschätzt{% if meta.source == 'ki' %} von der KI{% endif %}{% if meta.date %}, {{ meta.date[8:10] }}.{{ meta.date[5:7] }}.{{ meta.date[:4] }}{% endif %}</span>{% endif %}{% else %}<span class="muted">nicht erfasst</span>{% endif %}</p>
+      {% if sug %}<div class="note">Vorschlag: <b>{{ sug.suggested|euro }}</b> (Spanne {{ sug.low|euro }} bis {{ sug.high|euro }}){% if sug.reason %}<div class="small muted">{{ sug.reason }}</div>{% endif %}
+        {% if me.can('items', 2) %}<div class="row" style="margin-top:6px"><button type="button" class="btn sm primary" :disabled="busy" @click="answer('wert-uebernehmen')">Übernehmen</button>
+          <button type="button" class="btn sm ghost" :disabled="busy" @click="answer('wert-verwerfen')">Verwerfen</button></div>{% endif %}</div>{% endif %}
+      <div class="row" style="margin-top:8px">
+        {% if me.can('items', 2) %}<button type="button" class="btn sm" :disabled="busy" @click="estimate()" {% if not vision_active %}disabled title="In Verwaltung › Info-Provider die KI einrichten"{% endif %}>Wert schätzen</button>{% endif %}
+        <a class="btn sm" href="{{ ebay }}" target="_blank" rel="noopener noreferrer">Verkauft bei eBay ↗</a>
+      </div>
+      <p class="small muted" x-show="note" x-cloak x-text="note"></p>
+    </div>
+    {% if others %}
+    <div class="card" id="exemplare">
+      <h2 class="mt0">Auch in der Sammlung</h2>
+      {% for o in others %}<a class="coll-row" href="{{ o.url }}"><span class="grow">{{ 'Weiteres Exemplar' if o.same else o.medium }}{% if o.edition %} · {{ o.edition }}{% endif %} <code>{{ o.code }}</code></span><span class="small muted">{{ o.location or 'ohne Lagerort' }}</span></a>{% endfor %}
+    </div>{% endif %}
+    <div class="card">
+      <h2 class="mt0">Lagerort</h2>
+      {% if loc %}<p><a href="/orte/{{ loc.id }}">{{ loc_path }}</a> <span class="badge code">{{ loc.code }}</span></p>
+        {% if has_lights and me.can('wled_show') %}<button class="btn primary" onclick='locate({"item_id": {{ item.id }}})'>💡 Fach leuchten lassen</button>{% endif %}
+      {% else %}<p class="muted">Kein Lagerort.</p>{% endif %}
+    </div>
+  </div>
+</div>
+{% if me.can('items', 2) %}
+<form method="post" action="/sammlung/videos/{{ v.id }}/loeschen" class="delete-zone">
+  <button class="btn danger" data-confirm="„{{ name }}“ wirklich löschen? Das lässt sich nicht rückgängig machen.">🗑 Löschen</button>
+</form>
+{% endif %}
+{% endblock %}
