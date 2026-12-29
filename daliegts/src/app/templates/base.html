@@ -25,6 +25,11 @@
 (function () {
   try {
     var P = window.LW_PREFIX || "", path = location.pathname.slice(P.length) || "/";
+    /* v0.38.32: Link aus einer Mitteilung (/<app>/vorraete/ablauf) – Home Assistant öffnet immer die Startseite, der Rest steht im Elternfenster */
+    if (P && path === "/" && !location.search && (document.referrer || "").indexOf(location.origin + P + "/") !== 0) {
+      var deep = /\/vorraete\/(?:ablauf|erfassen)$/.exec(window.parent.location.pathname);
+      if (deep) { document.documentElement.style.visibility = "hidden"; location.replace(P + deep[0]); return; }
+    }
     var app = P || (window.matchMedia && matchMedia("(display-mode: standalone)").matches);  // HA-App oder installierte App
     if (!app || path !== "/" || location.search) return;
     var ref = document.referrer || "";
@@ -67,6 +72,7 @@
     {% if me.can('stock', 2) %}{{ navlink('/buchen', 'swap', 'Buchen', path.startswith('/buchen')) }}{% endif %}
     {% if me.can('inventory') %}{{ navlink('/inventur', 'check', 'Inventur', path.startswith('/inventur')) }}{% endif %}
     {{ navlink('/ablauf', 'hourglass', 'Haltbarkeit', path.startswith('/ablauf')) }}
+    {% if me.can('items') %}{% set fdue = food_due_count() %}{{ navlink('/vorraete', 'food', 'Vorräte', path.startswith('/vorraete'), fdue or '', 'warn') }}{% endif %}
     {% if me.can('items') %}{{ navlink('/sammlung', 'disc', 'Sammlung', path.startswith('/sammlung')) }}{% endif %}
 
     {% if me.can('orders') or me.can('loans') %}<div class="grp">Projekte</div>{% endif %}

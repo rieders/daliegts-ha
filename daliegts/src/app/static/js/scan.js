@@ -478,6 +478,7 @@ function scanApp(cfg) {
         }
         return;
       }
+      if (m === "info" && item.food_url) { lwGo(item.food_url); return; }  // Lebensmittel: Karte mit „Verbraucht“ … (v0.38.32)
       if (m === "info" && item.collection_url && !this.placeId) { lwGo(item.collection_url); return; }  // Platte/Buch -> Sammlung
       this.item = item;
       if (m === "info" && item.lots.length && this.caps.canLed) this.led({ item_id: item.id });

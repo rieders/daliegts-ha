@@ -220,6 +220,30 @@ def box_template(db: Session) -> LabelTemplate:
     return t
 
 
+# v0.38.32: Eingefrorenes und Eingekochtes – Inhalt und Datum, passend für Einzeletiketten 17×54 mm (DK-11204)
+FOOD_TEMPLATE = ("Lebensmittel 54×17 (Inhalt + Datum)", 54, 17, [("name", "m", True, 2), ("expiry", "m", True, 1), ("qty", "s", False, 1), ("created", "s", False, 1)])
+FOOD_SETTING = "labels.food_template"
+
+
+def food_template(db: Session) -> LabelTemplate:
+    """Vorlage fürs Lebensmittel-Etikett (entsteht beim ersten Druck, im Designer änderbar)."""
+    from ..security import get_setting, set_setting
+
+    tid = get_setting(db, FOOD_SETTING, None)
+    t = db.get(LabelTemplate, tid) if isinstance(tid, int) else None
+    if t is not None and t.kind == "lot":
+        return t
+    ensure_default_templates(db)
+    name, w, h, lines = FOOD_TEMPLATE
+    t = LabelTemplate(name=name, kind="lot", media="eigen", width_mm=w, height_mm=h, symbology="qr", code_pos="left",
+                      lines=[{"f": f, "size": sz, "bold": b, "text": "", "wrap": wr} for f, sz, b, wr in lines], is_default=False)
+    db.add(t)
+    db.flush()
+    set_setting(db, FOOD_SETTING, t.id)
+    db.flush()
+    return t
+
+
 def templates_for(db: Session, kind: str) -> list[LabelTemplate]:
     return list(db.scalars(select(LabelTemplate).where(LabelTemplate.kind == kind).order_by(LabelTemplate.is_default.desc(), LabelTemplate.name)))
 

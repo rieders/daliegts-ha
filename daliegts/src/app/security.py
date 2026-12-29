@@ -103,7 +103,7 @@ def load_ctx(request: Request, db: Session) -> Ctx:
     if auth.lower().startswith("bearer ") or request.headers.get("x-api-token"):
         tok = auth[7:].strip() if auth.lower().startswith("bearer ") else request.headers.get("x-api-token", "")
         t = db.scalar(select(ApiToken).where(ApiToken.token_hash == token_hash(tok)))
-        if t and t.user.active:
+        if t and t.user.active and not t.scope:  # Tokens mit begrenztem Zweck (v0.38.32) gelten nur an ihrer eigenen Schnittstelle
             user, via_token = t.user, True
             t.last_used = __import__("datetime").datetime.now().replace(microsecond=0)
             db.commit()

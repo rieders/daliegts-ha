@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Vorräte – Einstellungen{% endblock %}
+{% block content %}
+{% from "partials/macros.html" import locpicker %}
+{% set can_edit = me.can('system', 2) %}{% set dis = '' if can_edit else 'disabled' %}
+<div class="breadcrumb"><a href="/admin">Verwaltung</a></div>
+<h1>🥫 Vorräte</h1>
+{% if not can_edit %}<p class="note">Zum Ändern den Admin-Modus einschalten.</p>{% endif %}
+<form method="post" action="/admin/vorraete">
+  <div class="card"><h2 class="mt0">Ablauf-Mitteilung</h2>
+    <p class="small muted">Eine Sammelmeldung am Tag über Home Assistant, nur wenn etwas neu fällig ist. Die Knöpfe „Verbraucht“ und „Eingefroren“ gelten dem dringendsten Lebensmittel, danach rückt das nächste nach.</p>
+    {% if not ha_ok %}<p class="note">Keine Verbindung zu Home Assistant: nur als HA-App verfügbar, sonst Adresse und Token unter WLED › Steckdose eintragen.</p>{% elif ha_error %}<p class="note">{{ ha_error }}</p>{% endif %}
+    <label>Empfänger</label>
+    {% for s in services %}<label class="inline"><input type="checkbox" name="targets" value="{{ s }}" {{ 'checked' if s in cfg.targets }} {{ dis }}> {{ s }}</label> {% endfor %}
+    {% for s in missing %}<label class="inline"><input type="checkbox" name="targets" value="{{ s }}" checked {{ dis }}> {{ s }} <span class="small muted">(gerade nicht gefunden)</span></label> {% endfor %}
+    {% if ha_ok and not services and not ha_error %}<p class="small muted">Home Assistant kennt keine Mitteilungs-Dienste. Die Home-Assistant-App auf dem Handy legt einen an.</p>{% endif %}
+    <div class="fields">
+      <div><label>Uhrzeit</label><input type="time" name="time" value="{{ cfg.time }}" {{ dis }}></div>
+      <div><label>Vorlauf in Tagen</label><input name="lead" value="{{ cfg.lead|join(', ') }}" {{ dis }}><span class="small muted">Jede Stufe meldet sich einmal, dazu am Tag selbst und nach Ablauf.</span></div>
+      <div><label>„Eingefroren“: neues Datum in Tagen</label><input type="number" name="freeze_days" min="1" max="1000" value="{{ cfg.freeze_days }}" {{ dis }}></div>
+      <div><label>„Eingefroren“: Lagerort (leer = bleibt)</label>{{ locpicker(name="freeze_location", value=freeze_name, placeholder="z. B. Gefriertruhe") }}</div>
+    </div>
+    <p class="small muted">Nächste Prüfung: {{ next_run }}{% if not cfg.targets %} (aus, solange kein Empfänger gewählt ist){% endif %}{% if state.error %} · <span style="color:var(--err)">Letzter Fehler: {{ state.error }}</span>{% endif %}</p>
+  </div>
+  <div class="card"><h2 class="mt0">Vorlauf je Lagerort</h2>
+    <p class="small muted">Gilt auch für alle Unterorte. Leer = Vorgabe des übergeordneten Orts. Beispiel: Kühlschrank 2, Vorratsregal 14, Gefriertruhe 30.</p>
+    {% for i, p, v in leads %}<div class="row spread" style="margin-bottom:4px"><span class="grow">{{ p }}</span><input name="lead.{{ i }}" value="{{ v }}" placeholder="Vorgabe" style="width:110px" {{ dis }}></div>{% endfor %}
+    <div class="row"><div class="grow">{{ locpicker(name="new_lead_location", placeholder="Weiterer Ort") }}</div><input name="new_lead" placeholder="Tage" style="width:110px" {{ dis }}></div>
+  </div>
+  <button class="btn primary" {{ dis }}>Speichern</button> <button class="btn" formaction="/admin/vorraete/test" {{ dis }}>Probe-Mitteilung senden</button>
+</form>
+
+<div class="card" id="ha" style="margin-top:14px"><h2 class="mt0">Home Assistant</h2>
+  <p>DaLiegt’s hält zwei Sensoren aktuell: <code>sensor.daliegts_mhd_bald_faellig</code> und <code>sensor.daliegts_mhd_abgelaufen</code> (Anzahl, die Liste steht im Attribut <code>liste</code>).</p>
+  <form method="post" action="/admin/vorraete/kalender"><button class="btn" {{ 'disabled' if not (internal and can_edit) }}>📅 Kalender „MHD Vorräte“ in Home Assistant anlegen</button></form>
+  <p class="small muted">Nutzt die HA-Integration „Remote-Kalender“, sie fragt den Stand etwa einmal am Tag neu ab.</p>
+</div>
+
+<div class="card" id="tokens"><h2 class="mt0">Zugang fürs Rezeptbuch</h2>
+  <p>Adresse: <code>{{ internal or 'http://<Slug mit - statt _>:8000' }}</code>{% if not internal %} <span class="small muted">(in der HA-App steht hier die genaue Adresse)</span>{% endif %}</p>
+  {% if new_token %}<div class="note">Neues Token „{{ SCOPES[new_token.scope] }}“ – wird nur jetzt angezeigt: <code style="word-break:break-all;user-select:all">{{ new_token.token }}</code></div>{% endif %}
+  {% for t in tokens %}<div class="row spread" style="margin:4px 0"><span>{{ t.name }} <span class="small muted">seit {{ t.created_at|dt }}{% if t.last_used %}, zuletzt benutzt {{ t.last_used|dt }}{% endif %}</span></span>
+    {% if can_edit %}<form method="post" action="/admin/vorraete/token/{{ t.id }}/loeschen"><button class="btn sm danger" data-confirm="Token löschen? Der Zugang damit endet sofort.">Löschen</button></form>{% endif %}</div>{% endfor %}
+  {% if me.can('api_tokens', 3) %}<div class="row" style="margin-top:8px">{% for k in ('food_read', 'food_write') %}<form method="post" action="/admin/vorraete/token"><input type="hidden" name="scope" value="{{ k }}"><button class="btn">＋ {{ 'Lese-Token' if k == 'food_read' else 'Schreib-Token' }}</button></form>{% endfor %}</div>{% endif %}
+  <p class="small muted">Das Lese-Token sieht nur die Vorräte, das Schreib-Token darf nur ausbuchen. Beide gelten sonst nirgends. <code>GET /api/vorraete</code> · <code>POST /api/vorraete/verbrauchen</code></p>
+</div>
+{% endblock %}

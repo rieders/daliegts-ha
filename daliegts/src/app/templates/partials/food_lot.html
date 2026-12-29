@@ -1,0 +1,24 @@
+{# v0.38.32: ein Bestand mit Aktionen. l: JS-Ausdruck des Bestands, after: JS-Ausdruck (item) => … #}
+{% macro food_lot(l, after, REASONS, head=true) -%}
+<div class="food-lot" x-data="foodLot({{ l }}, {{ after }})" :data-lot="lot.id" :class="lot.state">
+  <div class="row spread top">
+    <div class="grow" style="min-width:0">{% if head %}<a class="food-name" :href="lwUrl('/vorraete/erfassen?artikel=' + lot.item_id)"><b x-text="lot.name"></b></a>{% endif %}
+      <div class="small muted" x-text="[lot.amount, lot.unit === 'Stk' && lot.quantity !== 1 ? lot.count : '', lwPlace.short(lot.location) || 'ohne Ort'].filter(Boolean).join(' · ')"></div></div>
+    <div class="food-date"><b x-text="lot.when"></b><br><span class="small" x-text="lot.expiry ? (lot.kind === 'verbrauch' ? 'zu verbrauchen bis ' : 'MHD ') + foodDate(lot.expiry) : ''"></span></div>
+  </div>
+  {% if me.can('stock', 2) %}
+  <div class="row food-acts">
+    <button type="button" class="btn sm primary" :disabled="busy" @click="act('used')" x-text="lot.quantity > lot.one ? '✅ 1 verbraucht' : '✅ Verbraucht'"></button>
+    <button type="button" class="btn sm" :disabled="busy" x-show="lot.quantity > lot.one" @click="act('used', {quantity: lot.quantity})">Alles</button>
+    <button type="button" class="btn sm" :disabled="busy" @click="act('half')">½ übrig</button>
+    <button type="button" class="btn sm" :class="{active: ask === 'waste'}" @click="open('waste')" x-text="lot.state === 'expired' ? '🗑 Wegwerfen' : '🗑 Weggeworfen'"></button>
+    <button type="button" class="btn sm" x-show="lot.state !== 'expired'" @click="open('frozen')">❄️ Eingefroren</button>
+    <button type="button" class="btn sm" x-show="lot.state === 'expired'" @click="open('good')">👍 Noch gut</button>
+  </div>
+  <form class="row food-ask" x-show="ask === 'waste'" x-cloak @submit.prevent="act('waste', {reason})"><select x-model="reason" aria-label="Grund">{% for k, v in REASONS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select><button class="btn sm danger" :disabled="busy">Wegwerfen</button></form>
+  <form class="row food-ask" x-show="ask === 'frozen' || ask === 'good'" x-cloak @submit.prevent="act(ask, {expiry: date, location: ask === 'frozen' ? $el.querySelector('[data-locpicker]').value : ''})">
+    <label class="inline">Neues Datum <input type="date" x-model="date" required></label>
+    <span x-show="ask === 'frozen'"><input type="text" data-locpicker placeholder="neuer Ort, leer = wie bisher" aria-label="Neuer Lagerort"></span><button class="btn sm primary" :disabled="busy">Speichern</button></form>
+  {% endif %}
+</div>
+{%- endmacro %}

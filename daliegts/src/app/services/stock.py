@@ -14,6 +14,13 @@ class StockError(ValueError):
     pass
 
 
+ANY = object()  # Datum egal (alles außer Lebensmitteln)
+
+
+def _food(item: Item) -> bool:
+    return item.kind == "lebensmittel"
+
+
 def _checked(lot: StockLot) -> None:
     """Gezählt/bestätigt = Fach geprüft (für die Rotation der Stichproben-Inventur)."""
     loc = lot.location
@@ -32,10 +39,12 @@ def _move(db: Session, item: Item, lot: StockLot | None, kind: str, delta: float
     return mv
 
 
-def find_lot(db: Session, item_id: int, location_id: int | None, batch: str = "", serial: str = "") -> StockLot | None:
+def find_lot(db: Session, item_id: int, location_id: int | None, batch: str = "", serial: str = "", expiry=ANY) -> StockLot | None:
     q = select(StockLot).where(StockLot.item_id == item_id, StockLot.batch == batch, StockLot.serial == serial,
                                StockLot.status.notin_(["lost", "used"]))
     q = q.where(StockLot.location_id.is_(None)) if location_id is None else q.where(StockLot.location_id == location_id)
+    if expiry is not ANY:  # v0.38.32: Lebensmittel nur bei gleichem Datum zusammenführen
+        q = q.where(StockLot.expiry.is_(None) if expiry is None else StockLot.expiry == expiry)
     return db.scalars(q.order_by(StockLot.id)).first()
 
 
@@ -47,7 +56,7 @@ def new_lot(db: Session, item: Item, location_id: int | None, quantity: float = 
 
 
 def add_stock(db: Session, item: Item, location_id: int | None, qty: float, user_id: int | None = None,
-              note: str = "", batch: str = "", serial: str = "", ref: str = "", coarse: str | None = None) -> StockLot:
+              note: str = "", batch: str = "", serial: str = "", ref: str = "", coarse: str | None = None, expiry=ANY, expiry_kind: str = "mhd") -> StockLot:
     if qty < 0:
         raise StockError("Menge muss positiv sein.")
     if serial:
@@ -55,10 +64,12 @@ def add_stock(db: Session, item: Item, location_id: int | None, qty: float, user
         lot = new_lot(db, item, location_id, 1, serial=serial, batch=batch)
         _move(db, item, lot, "created", 1, user_id, to=location_id, note=note, ref=ref)
         return lot
-    lot = find_lot(db, item.id, location_id, batch)
+    if expiry is ANY and _food(item):
+        expiry = None
+    lot = find_lot(db, item.id, location_id, batch, expiry=expiry)
     created = lot is None
     if created:
-        lot = new_lot(db, item, location_id, 0, batch=batch)
+        lot = new_lot(db, item, location_id, 0, batch=batch, **({} if expiry is ANY else {"expiry": expiry, "expiry_kind": expiry_kind}))
     lot.quantity = (lot.quantity or 0) + qty
     if coarse or item.stock_mode == "coarse":
         lot.coarse = coarse or "ok"
@@ -115,8 +126,9 @@ def move_stock(db: Session, lot: StockLot, to_location_id: int | None, qty: floa
     if frm == to_location_id:
         return lot
     item = lot.item
+    exp = lot.expiry if _food(item) else ANY
     if qty is None or qty >= (lot.quantity or 0) or lot.serial:
-        target = find_lot(db, item.id, to_location_id, lot.batch) if not lot.serial else None
+        target = find_lot(db, item.id, to_location_id, lot.batch, expiry=exp) if not lot.serial else None
         if target and target.id != lot.id and item.stock_mode == "exact":
             moved = lot.quantity or 0
             target.quantity = (target.quantity or 0) + moved
@@ -137,7 +149,8 @@ def move_stock(db: Session, lot: StockLot, to_location_id: int | None, qty: floa
     if qty <= 0:
         raise StockError("Menge muss positiv sein.")
     lot.quantity = (lot.quantity or 0) - qty
-    target = find_lot(db, item.id, to_location_id, lot.batch) or new_lot(db, item, to_location_id, 0, batch=lot.batch)
+    target = (find_lot(db, item.id, to_location_id, lot.batch, expiry=exp)
+              or new_lot(db, item, to_location_id, 0, batch=lot.batch, expiry=lot.expiry, expiry_kind=lot.expiry_kind))
     target.quantity = (target.quantity or 0) + qty
     _move(db, item, target, "moved", qty, user_id, frm=frm, to=to_location_id, note=note)
     db.flush()

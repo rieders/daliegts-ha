@@ -1,5 +1,26 @@
 # Changelog
 
+## v0.38.32 – 2026-12-29
+
+### 🥫 Neuer Bereich „Vorräte“
+- **Lebensmittel mit MHD oder Verbrauchsdatum**, je Artikel beliebig viele Bestände mit verschiedenen Daten. Barcodes schlägt DaLiegt’s bei Open Food Facts nach (Name, Marke, Packungsgröße, Bild). Lose Ware einfach mit Namen erfassen, auf Wunsch mit Etikett 54×17 mm (DK-11204).
+- **Datum schnell eingeben:** „0327“ für 03/2027, +1 W, +1 M, +3 M, +1 J, Datumsauswahl oder mit eingerichteter KI per Foto.
+- **Scannen und ausbuchen:** „✅ Verbraucht“, „½ übrig“, „🗑 Weggeworfen“ (mit Grund und Statistik), „❄️ Eingefroren“ (neues Datum, neuer Ort). Abgelaufenes: „Wegwerfen“ oder „Noch gut“. Auch der grüne Scanner erkennt Lebensmittel.
+- **„Läuft bald ab“:** nach Datum sortiert, abgelaufen rot, im Vorlauf gelb.
+- **Zutatenname**, z. B. „Nudeln“ für „Barilla Spaghetti Nr. 5“. Er wird vorgeschlagen und ist änderbar.
+- „📥 Hier einbuchen“ gilt auch hier.
+
+### Mitteilung über Home Assistant
+- **Eine Sammelmeldung am Tag** (Standard 17 Uhr) an frei wählbare Empfänger, nur wenn etwas neu fällig ist. Vorlauf allgemein (Standard 7, 3 und 1 Tag) und je Lagerort. Einrichten unter Verwaltung › Vorräte.
+- **Knöpfe „Verbraucht“, „Eingefroren“, „Später erinnern“.** Sie gelten dem dringendsten Lebensmittel, danach rückt das nächste nach. Ein Tipp auf die Mitteilung öffnet „Läuft bald ab“.
+- Sensoren `sensor.daliegts_mhd_bald_faellig` und `sensor.daliegts_mhd_abgelaufen`, Kalender „MHD Vorräte“ per Knopfdruck.
+
+### Schnittstelle fürs Rezeptbuch
+- `GET /api/vorraete` (Lese-Token) und `POST /api/vorraete/verbrauchen` (eigenes Schreib-Token). Die Tokens erzeugst du unter Verwaltung › Vorräte, sie gelten nur dort.
+
+### Bestand
+- Beim Umlagern einer Teilmenge behält der neue Bestand sein Ablaufdatum. Bisher ging es dabei verloren.
+
 ## v0.38.31 – 2026-12-29
 
 ### „📥 Hier einbuchen“: aktiver Lagerort

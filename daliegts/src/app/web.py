@@ -77,6 +77,18 @@ env.globals.update(
 )
 
 
+def food_due_count() -> int:
+    """Badge am Menüpunkt „Vorräte“: abgelaufen oder im Vorlauf."""
+    from . import db as dbmod
+    from .services import food
+
+    with dbmod.SessionLocal() as db:
+        return len(food.rows(db, only_due=True))
+
+
+env.globals["food_due_count"] = food_due_count
+
+
 def has_wled() -> bool:
     """True, wenn mindestens ein aktiver WLED-Controller angelegt ist (für 💡-Buttons)."""
     from sqlalchemy import func, select

@@ -81,6 +81,8 @@ def api_resolve(code: str, db: Session = Depends(get_db), ctx=Depends(require("i
         cu = detail_url(db, it)
         if cu:  # Sammlung (v0.33): Platte/Buch -> Detailseite der Sammlung
             d["url"] = d["collection_url"] = cu
+        elif it.kind == "lebensmittel":  # v0.38.32: Karte mit „Verbraucht“, „Weggeworfen“ …
+            d["food_url"] = f"/vorraete/erfassen?artikel={it.id}"
         return {"kind": "item", "item": d}
     if r.kind == "lot":
         lot = db.get(StockLot, r.id)

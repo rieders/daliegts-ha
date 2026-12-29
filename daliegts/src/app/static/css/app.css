@@ -957,3 +957,9 @@ dialog.plc { max-height: min(80vh, 700px); }
 .plc-h { margin: 10px 0 4px; } .plc-i { display: flex; flex-direction: column; align-items: flex-start; width: 100%; text-align: left; margin-bottom: 4px; white-space: normal; }
 .place-item { margin-bottom: 8px; }
 @media (max-width: 640px) { .place-bar .inner { padding: 5px 10px; } .pb-lead { display: none; } }
+
+/* v0.38.32: Vorräte */
+.food-lot { padding: 10px 0 10px 10px; border-bottom: 1px solid var(--border); border-left: 4px solid transparent; }
+.food-lot.soon { border-left-color: #e0a100; } .food-lot.soon .food-date b { color: var(--warn); }
+.food-lot.expired { border-left-color: var(--err); } .food-lot.expired .food-date b { color: var(--err); }
+.food-date { text-align: right; max-width: 45%; } .food-acts, .food-ask { margin-top: 6px; gap: 6px; } .food-name { overflow-wrap: anywhere; }

@@ -6,7 +6,8 @@
   <template x-if="{{ res }}.book"><button type="button" class="hit" data-kind="book" @click="{{ take|replace('KIND', "'book'")|replace('HIT', res ~ '.book') }}">
     <span class="noimg">📖<template x-if="{{ res }}.book.cover_url"><img :src="{{ res }}.book.cover_url" alt="" loading="lazy" referrerpolicy="no-referrer" @error="$el.remove()"></template></span><span class="grow"><b x-text="{{ res }}.book.title"></b><br><span class="small muted" x-text="[({{ res }}.book.authors || []).join(', '), {{ res }}.book.publisher, {{ res }}.book.year].filter(Boolean).join(' · ')"></span></span></button></template>
   {% for kind, icon, title, sub in (('record', '💿', "[h.artist, h.album].filter(Boolean).join(' – ')", '[h.year, h.country, h.label, h.catalog_no, h.format || h.medium]'),
-                                    ('video', '🎬', 'h.title', '[h.year, h.original_title !== h.title && h.original_title, h.medium, h.edition]')) %}
+                                    ('video', '🎬', 'h.title', '[h.year, h.original_title !== h.title && h.original_title, h.medium, h.edition]'),
+                                    ('food', '🥫', 'h.name', '[h.ingredient, h.pack_qty && (h.pack_qty + " " + h.pack_unit), "Open Food Facts"]')) %}
   <template x-for="(h, i) in {{ res }}.{{ kind }}.hits.slice(0, 5)" :key="'{{ kind }}' + i"><button type="button" class="hit" data-kind="{{ kind }}" @click="{{ take|replace('KIND', "'" ~ kind ~ "'")|replace('HIT', 'h') }}">
     <span class="noimg">{{ icon }}<template x-if="h.thumb"><img :src="h.thumb" alt="" loading="lazy" referrerpolicy="no-referrer" @error="$el.remove()"></template></span><span class="grow"><b x-text="{{ title }}"></b><br><span class="small muted" x-text="{{ sub }}.filter(Boolean).join(' · ')"></span></span></button></template>
   {% endfor %}
@@ -14,7 +15,7 @@
 <p class="small" x-show="!{{ res }}.kinds.length">Nichts gefunden. Was ist es?</p>
 <p class="small muted" x-show="{{ res }}.kinds.length">Vorschlag antippen oder selbst eintragen:</p>
 <div class="row kind-btns">
-  {% for kind, label in (('record', '💿 Tonträger'), ('book', '📖 Buch'), ('video', '🎬 Video')) %}<button type="button" class="btn" data-new="{{ kind }}" @click="{{ open|replace('KIND', "'" ~ kind ~ "'")|replace('FOTO', 'false') }}">{{ label }}</button>
+  {% for kind, label in (('record', '💿 Tonträger'), ('book', '📖 Buch'), ('video', '🎬 Video'), ('food', '🥫 Lebensmittel')) %}<button type="button" class="btn" data-new="{{ kind }}" @click="{{ open|replace('KIND', "'" ~ kind ~ "'")|replace('FOTO', 'false') }}">{{ label }}</button>
   {% endfor %}{{ caller() }}
 </div>
 <div class="row small" x-show="!{{ res }}.kinds.length" style="margin-top:8px">

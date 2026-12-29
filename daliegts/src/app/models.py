@@ -88,6 +88,7 @@ class ApiToken(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     name: Mapped[str] = mapped_column(String(120))
     token_hash: Mapped[str] = mapped_column(String(128), unique=True)
+    scope: Mapped[str] = mapped_column(String(20), default="", server_default="")  # v0.38.32: „food_read“ … = nur dieser Zweck, leer = Rechte des Benutzers
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
     last_used: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     user: Mapped[User] = relationship(lazy="joined")
@@ -164,6 +165,7 @@ class Location(Base, TimestampMixin):
     label_printed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     last_checked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # Stichproben-Inventur (v0.6)
     favorite: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")  # v0.38.31: ⭐ in „Ort wählen“
+    expiry_lead: Mapped[str] = mapped_column(String(40), default="", server_default="")  # v0.38.32: Vorlauf der MHD-Mitteilung in Tagen, „14“ oder „7, 3, 1“
     no_label: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")  # v0.38.31: bekommt nie ein Etikett (Möbel im Wohnzimmer)
     # Wandansicht (v0.2): Platz des Moduls auf der Fläche des Elternorts, in cm (y von oben)
     wall_x: Mapped[float | None] = mapped_column(Float, nullable=True)
@@ -261,6 +263,7 @@ ITEM_KINDS = {
     "tontraeger": "Tonträger",
     "buch": "Buch",
     "video": "Video",
+    "lebensmittel": "Lebensmittel",
     "sonstiges": "Sonstiges",
 }
 STOCK_MODES = {"exact": "exakt", "coarse": "grob (Ampel)", "unknown": "unbekannt"}
@@ -383,6 +386,7 @@ class StockLot(Base, TimestampMixin):
     batch: Mapped[str] = mapped_column(String(80), default="")
     serial: Mapped[str] = mapped_column(String(80), default="")
     expiry: Mapped[date | None] = mapped_column(Date, nullable=True)
+    expiry_kind: Mapped[str] = mapped_column(String(10), default="mhd", server_default="mhd")  # v0.38.32: mhd | verbrauch
     status: Mapped[str] = mapped_column(String(12), default="ok")
     notes: Mapped[str] = mapped_column(Text, default="")
     needs_refill: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -399,6 +403,19 @@ class LotCode(Base):
     lot_id: Mapped[int] = mapped_column(ForeignKey("stock_lots.id", ondelete="CASCADE"), index=True)
     code: Mapped[str] = mapped_column(String(255), unique=True)
     source: Mapped[str] = mapped_column(String(40), default="manuell")
+
+
+class FoodItem(Base):
+    """Lebensmittel (v0.38.32) – 1:1 zu einem Artikel der Art „lebensmittel“; MHD und Menge stehen am Bestand."""
+    __tablename__ = "food_items"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    item_id: Mapped[int] = mapped_column(ForeignKey("items.id", ondelete="CASCADE"), unique=True)
+    ingredient: Mapped[str] = mapped_column(String(120), default="", server_default="", index=True)  # Zutatenname fürs Rezeptbuch
+    brand: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    pack_qty: Mapped[float | None] = mapped_column(Float, nullable=True)  # Inhalt je Packung in pack_unit (g, ml, Stk)
+    pack_unit: Mapped[str] = mapped_column(String(10), default="", server_default="")
+    off_category: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    item: Mapped[Item] = relationship(lazy="joined")
 
 
 class StockMovement(Base):

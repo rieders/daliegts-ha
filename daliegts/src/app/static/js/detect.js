@@ -5,7 +5,8 @@
 const LW_DETECT = "lw-detect", LW_STACK = "lw-coll-scan-done";
 const LW_KINDS = { record: { icon: "💿", label: "Tonträger", url: "/sammlung/tontraeger/neu", param: "barcode" },
   book: { icon: "📖", label: "Buch", url: "/sammlung/buecher/neu", param: "isbn" },
-  video: { icon: "🎬", label: "Video", url: "/sammlung/videos/neu", param: "barcode" } };
+  video: { icon: "🎬", label: "Video", url: "/sammlung/videos/neu", param: "barcode" },
+  food: { icon: "🥫", label: "Lebensmittel", url: "/vorraete/erfassen", param: "barcode" } };
 const lwCodeKey = (c) => String(c || "").toUpperCase().replace(/[^0-9X]/g, "").replace(/^0+/, "");
 
 function lwDetect(code, fresh) { return api("/api/v1/collection/detect", { code, fresh: !!fresh }); }
@@ -155,7 +156,7 @@ function collScan(cfg) {
         this.ask({ kind: "dup", label: "Code " + res.code, entry: x, reason: r.reason || "", medium: r.by === "medium", job });
       }
     },
-    choose(p, kind, hit) { this.drop(p); this.enqueue({ res: p.res, kind, hit, dup: p.dup }); },
+    choose(p, kind, hit) { if (kind === "food") return this.form(p, kind); this.drop(p); this.enqueue({ res: p.res, kind, hit, dup: p.dup }); },
     again(p) { this.drop(p); this.enqueue(p.job ? { ...p.job, dup: "new" } : { code: p.code, dup: "new" }); },
     form(p, kind, foto) { const o = { ort: this.set.location, stapel: true, foto }; this.drop(p); lwDetectOpen(kind, p.res, null, o); },
   };

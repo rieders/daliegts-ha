@@ -230,7 +230,7 @@ async def lifespan(app: FastAPI):
             _db.close()
     except Exception:  # noqa: BLE001
         log.exception("Ruhemodus-Einstellung konnte nicht gelesen werden")
-    from .services import printer3d
+    from .services import food_notify, printer3d
 
     if app.state.background_jobs:  # v0.38.5: Lieferanten-Vorlagen (Webseite, Versand „bitte prüfen“) einmalig anlegen/ergänzen
         try:
@@ -242,7 +242,7 @@ async def lifespan(app: FastAPI):
         except Exception:  # noqa: BLE001
             log.exception("Preisbasis konnte nicht abgeglichen werden")
     tasks = ([asyncio.create_task(_daily_backup_loop()), asyncio.create_task(_idle_loop()), asyncio.create_task(_provider_loop()), asyncio.create_task(_clock_loop()),
-              asyncio.create_task(printer3d.supervise())]
+              asyncio.create_task(printer3d.supervise()), asyncio.create_task(food_notify.loop()), asyncio.create_task(food_notify.listen())]
              if app.state.background_jobs else [])
     yield
     for task in tasks:
@@ -396,9 +396,9 @@ def create_app(background_jobs: bool = True) -> FastAPI:
         return JSONResponse({"ok": ok, "schema": cur, "head": head, "status": status, "version": APP_VERSION, "counts": counts},
                             status_code=200 if ok else 503)
 
-    from .routers import admin, api, auth, collection, collection_api, items, labels, locations, orders, pages, place, placement, printers3d, projects, providers, purchasing, recognize, scan, spotcheck, stats, valuation, videos, walls, wled
+    from .routers import admin, api, auth, collection, collection_api, food, items, labels, locations, orders, pages, place, placement, printers3d, projects, providers, purchasing, recognize, scan, spotcheck, stats, valuation, videos, walls, wled
 
-    for r in (auth.router, pages.router, stats.router, spotcheck.router, orders.router, projects.router, recognize.router, items.router, valuation.router, purchasing.router, providers.router, locations.router, place.router, walls.router, scan.router, labels.router, printers3d.router,
+    for r in (auth.router, pages.router, stats.router, spotcheck.router, orders.router, projects.router, recognize.router, items.router, valuation.router, purchasing.router, providers.router, locations.router, place.router, food.router, walls.router, scan.router, labels.router, printers3d.router,
               collection.router, collection_api.router, videos.router, wled.router, admin.router, placement.router, api.router):
         app.include_router(r)
     return app
