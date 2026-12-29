@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Scannen{% endblock %}
-{% block head %}<script src="/static/js/scan.js?v={{ APP_VERSION }}" defer></script>{% endblock %}
+{% block head %}<script src="/static/js/scan.js?v={{ APP_VERSION }}" defer></script><script src="/static/js/detect.js?v={{ APP_VERSION }}" defer></script>{% endblock %}
 {% block content %}
 <div x-data='scanApp({{ {'mode': modus, 'unknown': unbekannt, 'furniture': moebel, 'canStock': me.can('stock', 2), 'canInv': me.can('inventory', 2), 'canCreate': me.can('items', 3), 'canAlias': me.can('locations', 2), 'canLed': me.can('wled_show'), 'canLabel': me.can('labels'), 'canShop': me.can('purchasing', 3), 'camAutostart': cam_autostart}|tojson }})'>
 
@@ -32,6 +32,7 @@
       <button class="btn">OK</button>
     </form>
     <p class="small" x-show="hand" x-cloak style="margin:6px 0 0;color:var(--accent)">⌨ Bereit für Handscanner <span class="muted">– einfach scannen, das Feld bleibt für den nächsten Code bereit</span></p>
+    <p class="small muted" x-show="detecting" x-cloak>Unbekannter Code – schlage Musik, Bücher und Filme nach …</p>
     <div x-show="searchResults.length" class="itemlist" style="margin-top:8px">
       <template x-for="it in searchResults" :key="it.id">
         <button type="button" class="itemrow" @click="useItem(it)" style="text-align:left">
@@ -55,11 +56,14 @@
           </div>
         </template>
         <p x-show="!unknownLabel">Unbekannter Code <code x-text="unknownCode"></code></p>
+        {# v0.38.28: erkannte Vorschläge aller Arten #}
+        <template x-if="found && caps.canCreate"><div style="margin-bottom:8px">
+          <template x-for="n in found.notes"><p class="small" style="color: var(--warn); margin: 4px 0" x-text="n"></p></template>
+          {% from "partials/media_choice.html" import choice %}
+          {% call choice('found', 'openFound(KIND, HIT)', 'openFound(KIND, null, FOTO)', vision_active) %}<button type="button" class="btn" data-new="item" @click="startQuickCreate(unknownCode, found.product)">📦 Artikel</button>{% endcall %}
+        </div></template>
         <div class="row">
-          <button class="btn" x-show="caps.canCreate" @click="startQuickCreate(unknownCode)">＋ Neuer Artikel mit diesem Code</button>
-          <a class="btn" x-show="caps.canCreate && /^97[89]\d{10}$|^\d{9}[\dXx]$/.test(unknownCode)" :href="lwUrl('/sammlung/buecher/neu?isbn=' + encodeURIComponent(unknownCode) + (loc ? '&ort=' + encodeURIComponent(loc.code) : ''))">＋ Als Buch erfassen</a>
-          <a class="btn" x-show="caps.canCreate && /^\d{12,13}$/.test(unknownCode) && !/^97[89]/.test(unknownCode)" :href="lwUrl('/sammlung/tontraeger/neu?barcode=' + encodeURIComponent(unknownCode) + (loc ? '&ort=' + encodeURIComponent(loc.code) : ''))">＋ Als Tonträger erfassen</a>
-          <a class="btn" x-show="caps.canCreate && /^\d{12,13}$/.test(unknownCode) && !/^97[89]/.test(unknownCode)" :href="lwUrl('/sammlung/videos/neu?barcode=' + encodeURIComponent(unknownCode) + (loc ? '&ort=' + encodeURIComponent(loc.code) : ''))">＋ Als Video erfassen</a>
+          <button class="btn" x-show="caps.canCreate && !found" @click="startQuickCreate(unknownCode)">＋ Neuer Artikel mit diesem Code</button>
           <button class="btn" x-show="loc && caps.canAlias" @click="assignAliasToLoc(unknownCode)">Als Etikett für <span x-text="loc && loc.name"></span></button>
           <button class="btn" x-show="lot && caps.canStock" @click="assignAliasToLot(unknownCode)">Code nur für diesen Bestand (<span x-text="lot && lot.location"></span>)</button>
           <button class="btn" x-show="item" @click="assignAliasToItem(unknownCode)">Code zu <span x-text="item && item.name"></span></button>

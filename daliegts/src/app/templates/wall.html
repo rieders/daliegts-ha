@@ -3,7 +3,7 @@
 {% block head %}<script src="/static/js/wled_clock.js?v={{ APP_VERSION }}" defer></script><script src="/static/js/wall.js?v={{ APP_VERSION }}" defer></script>{% endblock %}
 {% block content %}
 <div class="breadcrumb"><a href="/orte">Lagerorte</a>{% for aid in path_ids %} / <a href="/orte/{{ aid }}">{{ tc.nodes[aid].name }}</a>{% endfor %} / <a href="/orte/{{ wall.id }}">{{ wall.name }}</a></div>
-<div id="wallapp" @keydown.escape.window="cell = null" x-data='wallEditor({{ {"id": wall.id, "areaTargets": area_targets, "preset": preset, "presetLabel": preset_label, "canStock": me.can("stock", 2), "canInv": me.can("inventory", 1), "canEdit": me.can("locations", 2), "canCreate": me.can("locations", 3), "canLed": me.can("wled_show"), "canLabels": me.can("labels"), "canWled": me.can("wled_config", 2) and controllers|length > 0, "templates": templates, "controllers": controllers}|tojson }})' x-init="init()">
+<div id="wallapp" @keydown.escape.window="cell = null" x-data='wallEditor({{ {"id": wall.id, "areaTargets": area_targets, "preset": preset, "presetLabel": preset_label, "canStock": me.can("stock", 2), "canInv": me.can("inventory", 1), "canEdit": me.can("locations", 2), "canCreate": me.can("locations", 3), "canLed": me.can("wled_show"), "canLabels": me.can("labels"), "canWled": me.can("wled_config", 2) and controllers|length > 0, "templates": templates, "controllers": controllers}|tojson }})'>
   <div class="row spread">
     <div class="row" style="gap:10px">
       <h1 class="mb0">🧱</h1>

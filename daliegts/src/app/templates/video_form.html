@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% set heading = 'Video bearbeiten' if video else 'Neues Video' %}
 {% block title %}{{ heading }}{% endblock %}
-{% block head %}{% for js in ('scan', 'cover_crop', 'collection', 'video') %}<script src="/static/js/{{ js }}.js?v={{ APP_VERSION }}" defer></script>{% endfor %}{% endblock %}
+{% block head %}{% for js in ('scan', 'cover_crop', 'collection', 'detect', 'video') %}<script src="/static/js/{{ js }}.js?v={{ APP_VERSION }}" defer></script>{% endfor %}{% endblock %}
 {% block content %}
 {% from "partials/macros.html" import locpicker %}
 {% from "partials/cover_crop.html" import crop_buttons, crop_modal %}
@@ -12,7 +12,7 @@
 <div class="breadcrumb"><a href="/sammlung?art=videos">Sammlung</a>{% if video %} › <a href="/sammlung/videos/{{ video.id }}">{{ video.title }}</a>{% endif %}</div>
 <h1>{{ heading }}</h1>
 
-<div x-data='videoForm({{ {"data": data, "id": video.id if video else none, "covers": covers, "foto": foto and vision_active}|tojson }})' x-init="init()">
+<div x-data='videoForm({{ {"data": data, "id": video.id if video else none, "covers": covers, "foto": foto and vision_active}|tojson }})'>
   {{ draft_banner() }}
   {% if not video %}
   <div class="row" style="margin-bottom: var(--gap)" x-show="!photoOpen">

@@ -150,6 +150,17 @@ async function scanResolve(code) {
   return r;
 }
 
+// EAN-8, UPC-A, EAN-13 (auch mit Zusatzcode) mit richtiger Prüfziffer oder ISBN-10
+function lwMediaCode(code) {
+  const s = String(code || "").toUpperCase().replace(/^ISBN[: -]*/, "");
+  if (!/^[0-9][0-9 \-]{6,21}[0-9X]$/.test(s)) return false;
+  let d = s.replace(/[ -]/g, "");
+  if (d.length === 10) return [...d].reduce((a, c, i) => a + (10 - i) * (c === "X" ? 10 : +c), 0) % 11 === 0;
+  d = d.length === 17 ? d.slice(0, 12) : [15, 18].includes(d.length) ? d.slice(0, 13) : d;
+  if (!/^\d+$/.test(d) || ![8, 12, 13].includes(d.length)) return false;
+  return [...d].reverse().reduce((a, c, i) => a + +c * (i % 2 ? 3 : 1), 0) % 10 === 0;
+}
+
 async function scanNavigate(code) {
   const r = await scanResolve(code);
   if (!r) { toast("Code nicht lesbar: " + code); return; }
@@ -166,6 +177,7 @@ async function scanNavigate(code) {
   else if (r.kind === "lot") lwGo(`/artikel/${r.item.id}#lot-${r.lot.id}`);
   else if (r.kind === "order") lwGo(r.order.url);
   else if (r.label && Object.keys(r.label).length) lwGo("/artikel/erkennen?code=" + encodeURIComponent(code));
+  else if (lwMediaCode(code)) lwGo("/scan?kamera=0&unbekannt=" + encodeURIComponent(code));  // v0.38.28: dort wird die Art erkannt
   else toast("Unbekannter Code: " + code + " – im Scanner (📷) kannst du ihn zuordnen.");
 }
 

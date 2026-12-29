@@ -1,0 +1,26 @@
+{# v0.38.28: „Was ist das?“ – Vorschläge aller Arten zur Auswahl. res: Antwort der Erkennung; take(kind, hit) und open(kind, foto) sind Alpine-Ausdrücke #}
+{% macro choice(res, take, open, vision_active) -%}
+<p class="small muted" x-show="{{ res }}.product" x-text="'Händlertitel: ' + {{ res }}.product"></p>
+<div class="hits">
+  <template x-if="{{ res }}.book"><button type="button" class="hit" data-kind="book" @click="{{ take|replace('KIND', "'book'")|replace('HIT', res ~ '.book') }}">
+    <span class="noimg">📖</span><span class="grow"><b x-text="{{ res }}.book.title"></b><br><span class="small muted" x-text="[({{ res }}.book.authors || []).join(', '), {{ res }}.book.publisher, {{ res }}.book.year].filter(Boolean).join(' · ')"></span></span></button></template>
+  {% for kind, icon, title, sub in (('record', '💿', "[h.artist, h.album].filter(Boolean).join(' – ')", '[h.year, h.country, h.label, h.catalog_no, h.format || h.medium]'),
+                                    ('video', '🎬', 'h.title', '[h.year, h.original_title !== h.title && h.original_title, h.medium, h.edition]')) %}
+  <template x-for="(h, i) in {{ res }}.{{ kind }}.hits.slice(0, 5)" :key="'{{ kind }}' + i"><button type="button" class="hit" data-kind="{{ kind }}" @click="{{ take|replace('KIND', "'" ~ kind ~ "'")|replace('HIT', 'h') }}">
+    <span class="noimg">{{ icon }}</span><span class="grow"><b x-text="{{ title }}"></b><br><span class="small muted" x-text="{{ sub }}.filter(Boolean).join(' · ')"></span></span></button></template>
+  {% endfor %}
+</div>
+<p class="small" x-show="!{{ res }}.kinds.length">Nichts gefunden. Was ist es?</p>
+<p class="small muted" x-show="{{ res }}.kinds.length">Vorschlag antippen oder selbst eintragen:</p>
+<div class="row kind-btns">
+  {% for kind, label in (('record', '💿 Tonträger'), ('book', '📖 Buch'), ('video', '🎬 Video')) %}<button type="button" class="btn" data-new="{{ kind }}" @click="{{ open|replace('KIND', "'" ~ kind ~ "'")|replace('FOTO', 'false') }}">{{ label }}</button>
+  {% endfor %}{{ caller() }}
+</div>
+<div class="row small" x-show="!{{ res }}.kinds.length" style="margin-top:8px">
+  {% if vision_active %}<span class="muted">📷 Per Foto erkennen:</span>
+  <button type="button" class="btn sm" data-foto="record" @click="{{ open|replace('KIND', "'record'")|replace('FOTO', 'true') }}">Hülle Tonträger</button>
+  <button type="button" class="btn sm" data-foto="video" @click="{{ open|replace('KIND', "'video'")|replace('FOTO', 'true') }}">Hülle Video</button>
+  <a class="btn sm" href="/artikel/erkennen">Artikel</a>
+  {% else %}<span class="muted">📷 Per Foto erkennen: erst in Verwaltung › Info-Provider die KI einrichten.</span>{% endif %}
+</div>
+{%- endmacro %}

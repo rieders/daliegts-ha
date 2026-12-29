@@ -633,7 +633,11 @@ function recordForm(cfg) {
     dup: null,  // Rückfrage „gibt es schon“ (v0.35)
     fmtLen, parseLen, dupLabel,
     init() {
-      if (!this.id && this.s.barcode) this.search();
+      const known = !this.id && this.s.barcode && typeof lwDetectTake === "function" ? lwDetectTake("record", this.s.barcode) : null;
+      if (known) {  // v0.38.28: beim Scannen schon nachgeschlagen
+        this.hits = known.hits; this.notes = known.notes; this.searched = true;
+        if (known.hits.length === 1) this.pick(known.hits[0]);
+      } else if (!this.id && this.s.barcode) this.search();
       this.draftWatch();  // v0.36.2/v0.36.3: Fotos/Eingaben von eben (App neu geladen?) anbieten und laufend sichern
       // Kamera nie im Hintergrund weiterlaufen lassen (Seitenwechsel, App verlassen, Bildschirm aus). Die Barcode-Kamera
       // startet beim Zurückkommen wieder, wenn sie lief (camWatch, v0.37.2); die Foto-Kamera erst auf Tippen.
@@ -701,6 +705,7 @@ function recordForm(cfg) {
         this.dup = null;
         await this.draftClear();  // gespeichert -> gesicherte Fotos im Browser löschen
         toast(r.created ? "Tonträger angelegt." : "Tonträger aktualisiert.");
+        if (!this.id && typeof lwStack !== "undefined" && lwStack.back("record", r.record)) return;
         lwGo(r.record.url);
       } catch (e) {
         this.saving = false;
@@ -711,7 +716,7 @@ function recordForm(cfg) {
     addAgain() { return this.save("new"); },  // „Nochmal hinzufügen“: gleiche Eingaben, weiteres Exemplar
     otherRecord() { return this.save("other"); },  // v0.37.2 „Das ist eine andere LP“: als neue Platte, Barcode-Frage folgt
     moveCode(yes) { return this.save("other", yes ? "yes" : "no"); },
-    async cancelDup() { await this.draftClear(); lwGo("/sammlung?art=tontraeger"); },
+    async cancelDup() { await this.draftClear(); if (typeof lwStack === "undefined" || !lwStack.back()) lwGo("/sammlung?art=tontraeger"); },
   };
 }
 
@@ -741,7 +746,11 @@ function bookForm(cfg) {
     init() {
       try { this.autoSave = localStorage.getItem("lw-book-autosave") === "1"; } catch (_) { /* egal */ }
       this.$watch("autoSave", (v) => { try { localStorage.setItem("lw-book-autosave", v ? "1" : "0"); } catch (_) { /* egal */ } });
-      if (!this.id && d.isbn13) this.lookup(d.isbn13);
+      const known = !this.id && d.isbn13 && typeof lwDetectTake === "function" ? lwDetectTake("book", d.isbn13) : null;
+      if (known) {  // v0.38.28
+        this.notes = known.notes; this.mode = "form";
+        if (known.book) this.fill(known.book);
+      } else if (!this.id && d.isbn13) this.lookup(d.isbn13);
       this.draftWatch();
       this.camWatch();
       if (!this.id && this.mode === "scan") this.camAutostart(cfg.camAutostart);  // ISBN-Serienscan (v0.37.2)
@@ -836,6 +845,7 @@ function bookForm(cfg) {
         await this.draftClear();
         if (this.id) { lwGo(r.book.url); return; } // Bearbeiten: zurück zur Detailseite; Neu: auf der Seite bleiben (Serien-Scan)
         this.dup = null;
+        if (typeof lwStack !== "undefined" && lwStack.back("book", r.book)) return;
         this.saved.unshift({ title: r.book.title, url: r.book.url, created: r.created, location: r.book.location,
           copy: duplicate === "new" });
         toast((r.created ? "📖 Gespeichert: " : "📖 Aktualisiert: ") + r.book.title);
@@ -853,7 +863,7 @@ function bookForm(cfg) {
     otherRecord() { return this.save("other"); },  // v0.37.2 „Das ist ein anderes Buch“
     moveCode(yes) { return this.save("other", yes ? "yes" : "no"); },
     skipDup() { this.dup = null; this.resetBook(); this.mode = "scan"; toast("Übersprungen."); this.resume(); },
-    async cancelDup() { await this.draftClear(); lwGo("/sammlung?art=buecher"); },
+    async cancelDup() { await this.draftClear(); if (typeof lwStack === "undefined" || !lwStack.back()) lwGo("/sammlung?art=buecher"); },
     resume() {  // Serie fortsetzen: angehaltene Scans abarbeiten
       if (this.dup || !this.held.length) return;
       this.lookup(this.held.shift());
@@ -896,6 +906,7 @@ function recordScan(cfg) {
       this.$watch("done", (v) => { try { sessionStorage.setItem(RS_DONE, JSON.stringify(v.slice(0, 300))); } catch (_) { /* egal */ } });
       this.camWatch();
       this.camAutostart(cfg.camAutostart);  // v0.37.2
+      if (typeof lwCollListen === "function") lwCollListen(this);  // v0.38.28: Handscanner ohne Cursor im Feld
       if (cfg.code) this.enqueue({ code: cfg.code, other: !!cfg.other });  // „Falsche Platte?“ von der Detailseite (v0.37.2)
       this.focusScan();
     },

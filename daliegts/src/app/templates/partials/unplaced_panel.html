@@ -1,6 +1,6 @@
 {# v0.38.7: Seitenleiste „Ohne Lagerort“ – nur für Benutzer mit Buchungsrecht (unplaced ist sonst None) #}
 {% from "partials/labelopt.html" import labelopt with context %}
-<div id="unplaced" x-data='unplacedPanel({{ unplaced|tojson }})' x-init="init()" :class="{open: open, picking: picking}">
+<div id="unplaced" x-data='unplacedPanel({{ unplaced|tojson }})' :class="{open: open, picking: picking}">
   <button type="button" class="btn unplaced-toggle" x-show="lots.length || open" @click="open = !open" :aria-expanded="open">
     📦 Ohne Lagerort <span class="badge warn" x-text="lots.length"></span> <span class="small" x-text="open ? 'ausblenden' : 'einlagern'"></span></button>
 

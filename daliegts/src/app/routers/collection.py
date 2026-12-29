@@ -86,6 +86,15 @@ def _copies(db: Session, entry, tc: TreeCache) -> list[dict]:
     return out
 
 
+@router.get("/sammlung/scannen")
+def collection_scan(request: Request, ort: str = "", db: Session = Depends(get_db), ctx=Depends(require("items", 3))):
+    """v0.38.28: gemischten Stapel scannen, die Art (Tonträger, Buch, Video) wird erkannt."""
+    from ..services import vision
+    from .scan import cam_autostart
+
+    return render(request, "collection_scan.html", {"preset_location": ort, "cam_autostart": cam_autostart(db), "vision_active": vision.active(db)})
+
+
 # ------------------------------------------------------------------ Tonträger
 def _record(db: Session, record_id: int) -> MediaRecord:
     rec = db.get(MediaRecord, record_id)

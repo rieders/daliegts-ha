@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.38.28 – 2026-12-29
+
+### Ein Scanner für alles: Tonträger, Buch oder Video wird erkannt
+- **Grüner Scanner:** Ist ein Barcode oder eine ISBN noch unbekannt, schlägt DaLiegt’s selbst nach. ISBN ergibt ein Buch, sonst fragen Musik- und Filmdienste gleichzeitig (höchstens 8 Sekunden).
+  - Passt genau eine Art, öffnet sich gleich die passende Anlegen-Seite mit den gefundenen Daten.
+  - Passen mehrere oder keine, kommt eine Auswahl „💿 Tonträger · 📖 Buch · 🎬 Video · 📦 Artikel“ mit den Vorschlägen. Ohne Treffer gibt es dort auch „Per Foto erkennen“.
+  - Ist gerade ein Artikel, Ort oder Bestand gewählt, bleibt die Seite stehen. Der Code lässt sich dann wie bisher zuordnen.
+- **Neu: „Sammlung scannen“** in der Kopfzeile der Sammlung, für gemischte Stapel:
+  - Lagerort vorab wählen, auch per Etikett und mit Unterort-Auswahl. Dann einfach nacheinander scannen.
+  - Eindeutige Treffer werden gleich gespeichert, der Zähler zeigt „12 erfasst“. Abschaltbar mit „automatisch speichern“.
+  - Bei Rückfragen genügt ein Tipp. Wer das Formular öffnet, landet nach dem Speichern wieder im Stapel.
+- Gleich für den Scanner der HA-App, die Kamera in der Seite und Handscanner. „Platten scannen“, „Bücher scannen“ und „Videos scannen“ bleiben und legen die Art fest.
+- **Behoben: Handscanner und unbekannter Barcode.** Der Code landete in der Namenssuche („Nichts gefunden“) oder brachte nur eine Meldung.
+- **Behoben:** Beim Öffnen einer Anlegen-Seite mit Barcode lief die Online-Suche doppelt.
+
 ## v0.38.27 – 2026-12-29
 
 ### Sammlung: neue Abteilung „🎬 Videos“

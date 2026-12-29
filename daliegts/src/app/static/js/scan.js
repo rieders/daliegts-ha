@@ -284,7 +284,7 @@ function scanApp(cfg) {
     ],
     ...cameraMixin(),
     manualCode: "", searchResults: [], hand: false,  // hand: bereit für den Handscanner, keine Kamera (v0.38.24)
-    item: null, loc: null, lot: null, target: null, moveWhole: null, unknownCode: null, unknownLabel: null, qty: 1, checked: {},
+    item: null, loc: null, lot: null, target: null, moveWhole: null, unknownCode: null, unknownLabel: null, found: null, detecting: false, qty: 1, checked: {},
     qc: { name: "", key: "", catalog: [], category: "", location: "", locationPath: "", qty: 1, barcode: "" },
     assign: { furniture: null, options: [], cells: [], idx: 0, rule: "rows", rules: {}, suggested: "", saved: false, started: false,
               history: [], msg: "", warn: "", conflict: null, seqInput: "", confirmTakeover: false, backupDone: false, stats: null },
@@ -326,7 +326,7 @@ function scanApp(cfg) {
     },
     fmt(v) { return v === null || v === undefined ? "–" : String(+(+v).toFixed(3)).replace(".", ","); },
     setMode(m) { this.mode = m; this.reset(); if (this.hand && m !== "neu") this.focusField(); if (m === "zuordnen" && !this.assign.furniture) this.furnitureSearch(""); },
-    reset() { this.item = this.loc = this.lot = this.target = this.moveWhole = this.unknownCode = this.unknownLabel = null; this.qty = 1; this.searchResults = []; this.checked = {}; },
+    reset() { this.item = this.loc = this.lot = this.target = this.moveWhole = this.unknownCode = this.unknownLabel = this.found = null; this.qty = 1; this.searchResults = []; this.checked = {}; },
 
     prompt() {
       const m = this.mode;
@@ -390,7 +390,9 @@ function scanApp(cfg) {
       this.busy = false;
       if (r.hint) { this.unknownCode = null; toast(r.hint, 8000); return; }  // v0.38.24: Testdruck-Code
       if (r.kind === "unknown") {
+        if (!r.label && lwMediaCode(code)) return this.detect(code);  // v0.38.28: EAN/UPC/ISBN – auch getippt bzw. vom Handscanner
         if (typed && !r.label) return this.search(code);
+        this.found = null;
         this.unknownCode = code;
         this.unknownLabel = r.label || null;
         return;
@@ -401,6 +403,27 @@ function scanApp(cfg) {
       if (r.kind === "item") return this.onItem(r.item);
       if (r.kind === "lot") { const p = this.onItem(r.item); this.pickLot(r.lot); return p; }
     },
+    // Unbekannter EAN/UPC/ISBN (v0.38.28): Tonträger, Buch oder Video? Genau eine Art -> gleich die Anlegen-Seite mit den Daten.
+    // Ist gerade ein Artikel, Ort oder Bestand gewählt, bleibt die Seite stehen: dann soll der Code vielleicht dorthin.
+    async detect(code) {
+      const chosen = !!(this.item || this.loc || this.lot);
+      this.unknownCode = null; this.unknownLabel = null; this.found = null; this.searchResults = [];
+      if (!this.caps.canCreate) { this.unknownCode = code; return; }
+      this.busy = this.detecting = true;
+      let r = null;
+      try { r = await lwDetect(code); } catch (e) { toast(e.message, 4000); }
+      this.busy = this.detecting = false;
+      if (r && r.status === "found") {
+        if (r.kind && this.mode === "info" && !chosen) {
+          toast(`${LW_KINDS[r.kind].icon} ${LW_KINDS[r.kind].label} erkannt`);
+          lwDetectOpen(r.kind, r);
+          return;
+        }
+        this.found = r;
+      }
+      this.unknownCode = code;
+    },
+    openFound(kind, hit, foto) { lwDetectOpen(kind, this.found, hit, { ort: this.loc && this.loc.code, foto }); },
     async search(q) {
       const r = await api("/api/v1/search?q=" + encodeURIComponent(q) + "&limit=15", undefined, "GET");
       this.searchResults = r.items;
@@ -508,7 +531,7 @@ function scanApp(cfg) {
     assignAliasToLot(code) { return this.assignAliasTo({ lot_id: this.lot.id, code }, "Code dem Bestand zugeordnet"); },
 
     // ------------------------------------------------ Schnell-Neuanlage
-    startQuickCreate(code) { this.mode = "neu"; this.qc.barcode = code; this.unknownCode = null; if (this.loc) { this.qc.location = this.loc.code; this.qc.locationPath = this.loc.path; } },
+    startQuickCreate(code, name) { this.mode = "neu"; this.qc.barcode = code; if (name) { this.qc.name = name; this.qc.key = ""; } this.unknownCode = this.found = null; if (this.loc) { this.qc.location = this.loc.code; this.qc.locationPath = this.loc.path; } },
     async catalogSearch() {
       this.qc.key = "";
       if (this.qc.name.trim().length < 2) { this.qc.catalog = []; return; }

@@ -66,8 +66,10 @@ def _exact(hits: list[dict], title: str, year: int | None) -> list[dict]:
     return [h for h in same if h.get("year") == year] or same if year else same
 
 
-async def lookup(conf: dict, client: httpx.AsyncClient, barcode: str = "", title: str = "", year: int | None = None, known: dict | None = None) -> dict:
+async def lookup(conf: dict, client: httpx.AsyncClient, barcode: str = "", title: str = "", year: int | None = None, known: dict | None = None,
+                 strict: bool = False) -> dict:
     """{hits, notes, message, product, sure}. sure: genau ein eindeutiger Treffer – darf im Serien-Scan gleich gespeichert werden.
+    strict (automatische Erkennung): Musik, Bücher und andere Waren ergeben keine Film-Treffer.
     known: Angaben von der Hülle (Foto), die an die Treffer gehen (Medium, Ausgabe …)."""
     notes, prod = [], None
     extra = {k: v for k, v in (known or {}).items() if k in CARRY and v}
@@ -77,6 +79,8 @@ async def lookup(conf: dict, client: httpx.AsyncClient, barcode: str = "", title
                 prod = await product(conf, barcode, client)
             except ProviderError as e:
                 notes.append(str(e))
+        if prod and strict and (prod["product_kind"] not in ("video", "")):
+            return {"hits": [], "notes": notes, "message": "", "product": prod["product"], "product_kind": prod["product_kind"], "sure": False}
         if prod:
             title, year = prod["title"], year or prod["year"]
             extra = {**{k: prod[k] for k in CARRY if prod.get(k)}, **extra}
@@ -96,8 +100,11 @@ async def lookup(conf: dict, client: httpx.AsyncClient, barcode: str = "", title
     sure = len(exact) == 1
     if sure:
         hits = [exact[0], *(h for h in hits if h is not exact[0])]
-    if prod and not hits:  # wenigstens der Händlertitel
+    if strict and prod and not prod["product_kind"]:
+        hits = exact  # Art unklar: nur ein Film, der genau so heißt, ist ein Vorschlag
+    if prod and not hits and not (strict and not prod["product_kind"]):  # wenigstens der Händlertitel
         hits = [{"source": "ean", "id": "", "tmdb_type": "", "title": title, "original_title": "", "year": year, "thumb": prod.get("thumb", "")}]
     hits = [{**h, **extra} for h in hits]
     message = "" if hits else f"Nichts gefunden zu „{title}“. Andere Schreibweise versuchen oder von Hand eintragen."
-    return {"hits": hits, "notes": notes, "message": message, "product": prod["product"] if prod else "", "sure": sure}
+    return {"hits": hits, "notes": notes, "message": message, "product": prod["product"] if prod else "",
+            "product_kind": prod["product_kind"] if prod else "", "sure": sure}

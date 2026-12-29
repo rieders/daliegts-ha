@@ -15,7 +15,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..models import BookRecord, Location, MediaRecord
+from ..models import BookRecord, Item, Location, MediaRecord, StockLot
 from ..security import check, require
 from ..services import collection as col
 from ..services import collection_market as market
@@ -101,6 +101,43 @@ async def _covers(uploads: dict[str, UploadFile | None], urls: dict[str, str | N
             if path:
                 out[role] = path
     return out
+
+
+# ------------------------------------------------------------------ Art automatisch erkennen (v0.38.28)
+class DetectIn(BaseModel):
+    code: str
+    fresh: bool = False  # True: auch bei bekanntem Code nachschlagen („Nochmal hinzufügen“)
+
+
+@router.post("/detect")
+async def detect_code(body: DetectIn, db: Session = Depends(get_db), ctx=Depends(require("items", 1))):
+    """Gescannter Code: Tonträger, Buch oder Video? Speichert nichts. status: known (schon in DaLiegt’s, mit url) · location · label
+    (Tüten-Etikett) · found (Vorschläge; kind = die eine sichere Art oder leer). Kein gültiger EAN/UPC/ISBN: 400."""
+    from ..services import media_detect as md
+
+    code = rscan.strip_ctrl(body.code)
+    tc = TreeCache(db)
+    if not body.fresh:
+        r = next((x for c in dict.fromkeys([code, *rscan.storage_codes(code)]) if (x := resolve(db, c)).kind != "unknown"), None)
+        if r is not None:
+            return _known(db, r, tc)
+    if not md.is_media_code(code):
+        raise HTTPException(400, f"„{code[:60]}“ ist kein gültiger Barcode (EAN, UPC, ISBN) – bitte noch einmal scannen.")
+    async with market.new_client() as client:
+        return {"status": "found", **await md.detect(cfg.load(db), client, code)}
+
+
+def _known(db: Session, r, tc: TreeCache) -> dict:
+    if r.kind == "location":
+        loc = db.get(Location, r.id)
+        return {"status": "location", "location": {"id": loc.id, "code": loc.code, "name": loc.name, "path": tc.path(loc.id), "children": len(loc.children)}}
+    if r.kind == "label":
+        return {"status": "label"}
+    if r.kind in ("order", "project"):
+        return {"status": "known", "name": r.code, "url": f"/{'auftraege' if r.kind == 'order' else 'projekte'}/{r.id}", "location": "", "media": False}
+    item = db.get(StockLot, r.id).item if r.kind == "lot" else db.get(Item, r.id)
+    loc, url = col.location_of(item), col.detail_url(db, item)
+    return {"status": "known", "name": item.name, "url": url or f"/artikel/{item.id}", "location": tc.path(loc.id) if loc else "", "media": bool(url)}
 
 
 # ------------------------------------------------------------------ Tonträger

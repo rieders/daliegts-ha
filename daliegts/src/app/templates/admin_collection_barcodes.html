@@ -27,7 +27,7 @@
 <p class="muted">Keine ungültigen Codes gefunden. 🎉</p>
 {% endif %}
 
-<div class="card" id="pressung" x-data='pressCheck({{ {"job": running, "todo": to_fetch}|tojson|forceescape }})' x-init="init()">
+<div class="card" id="pressung" x-data='pressCheck({{ {"job": running, "todo": to_fetch}|tojson|forceescape }})'>
   <h2 class="mt0">Barcode passt nicht zur Pressung</h2>
   <p class="small muted mt0">Auch ein gültiger Barcode kann an der falschen Platte hängen – etwa durch einen Fehl-Scan oder das stille Umhängen früherer Versionen. Für Tonträger mit Discogs- oder MusicBrainz-ID vergleicht {{ APP_NAME }} die gespeicherten Barcodes mit denen der Pressung laut Discogs bzw. MusicBrainz. Geprüft wird nur dieser Online-Abgleich; die Ergebnisse bleiben 30 Tage gespeichert. Es wird nichts automatisch geändert.</p>
   <div class="row">

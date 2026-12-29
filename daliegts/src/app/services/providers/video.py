@@ -52,6 +52,27 @@ async def _get(client: httpx.AsyncClient, name: str, url: str, params: dict, hea
         raise ProviderError(f"{name} nicht erreichbar: {e.__class__.__name__}") from None
 
 
+_MUSIC = re.compile(r"\b(?:audio[ -]?cd|cds?|vinyl|lps?|schallplatte|maxi|soundtrack|musikkassette)\b", re.I)
+
+
+def product_kind(title: str, category: str = "") -> str:
+    """„video“, „music“, „book“, „other“ oder „“ (unklar) – nach Google-Produktkategorie, sonst nach dem Medium im Titel."""
+    from ..videos import medium_in
+
+    c = category.lower()
+    if "dvds & videos" in c:
+        return "video"
+    if "music & sound" in c:
+        return "music"
+    if c.startswith("media") and "book" in c:
+        return "book"
+    if medium_in(title):
+        return "video"
+    if _MUSIC.search(title):
+        return "music"
+    return "other" if c and not c.startswith("media") else ""
+
+
 async def product(conf: dict, barcode: str, client: httpx.AsyncClient) -> dict | None:
     """Barcode -> {title, year, medium, edition, …, product, thumb} oder None, wenn unbekannt."""
     from .sammlung import user_agent
@@ -68,7 +89,7 @@ async def product(conf: dict, barcode: str, client: httpx.AsyncClient) -> dict |
         return None
     it = items[0]
     img = next((u for u in it.get("images") or [] if str(u).startswith("https://")), "")
-    return {**parse_title(it["title"]), "product": it["title"], "thumb": img}
+    return {**parse_title(it["title"]), "product": it["title"], "thumb": img, "product_kind": product_kind(it["title"], str(it.get("category") or ""))}
 
 
 class Tmdb:

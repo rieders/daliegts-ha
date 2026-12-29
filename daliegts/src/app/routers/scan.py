@@ -23,10 +23,12 @@ def cam_autostart(db: Session) -> bool:
 @router.get("/scan")
 def scan(request: Request, modus: str = "info", unbekannt: str = "", moebel: int | None = None, db: Session = Depends(get_db),
          ctx=Depends(require("items", 1))):
+    from ..services import vision
     from .pages import _category_options
 
     return render(request, "scan.html", {"modus": modus, "unbekannt": unbekannt, "moebel": moebel, "cats": _category_options(db),
-                                         "templates": list(db.scalars(select(StorageTemplate))), "cam_autostart": cam_autostart(db)})
+                                         "templates": list(db.scalars(select(StorageTemplate))), "cam_autostart": cam_autostart(db),
+                                         "vision_active": vision.active(db)})
 
 
 @router.get("/buchen")

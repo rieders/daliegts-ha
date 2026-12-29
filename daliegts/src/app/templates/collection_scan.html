@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}Sammlung scannen{% endblock %}
+{% block head %}{% for js in ('scan', 'collection', 'detect') %}<script src="/static/js/{{ js }}.js?v={{ APP_VERSION }}" defer></script>{% endfor %}{% endblock %}
+{% block content %}
+{% from "partials/ask.html" import act, cancel %}
+{% from "partials/media_choice.html" import choice %}
+<div class="breadcrumb"><a href="/sammlung">Sammlung</a></div>
+<h1>Sammlung scannen</h1>
+<div x-data='collScan({{ {"location": preset_location, "camAutostart": cam_autostart}|tojson }})'>
+  <div class="card">
+    <div class="fields"><div><label>Lagerort für den Stapel</label><input type="text" data-locpicker x-model="set.location" @keydown.enter.prevent="focusScan()" placeholder="Lagerort: Code scannen oder Name tippen" autocomplete="off"></div></div>
+    <label class="inline small" style="margin-top:6px"><input type="checkbox" x-model="set.auto_save"> automatisch speichern, wenn der Treffer eindeutig ist</label>
+  </div>
+  <div class="card">
+    <div class="row spread"><p class="small muted mt0">Platten, Bücher und Videos gemischt scannen – DaLiegt’s erkennt die Art. Ein Etikett eines Lagerorts wechselt den Ort.</p>
+      <b class="badge ok stack-count" x-show="done.length" x-cloak x-text="done.length + ' erfasst'"></b></div>
+    <div class="row">
+      <button type="button" class="btn primary" @click="toggleCamera()" x-text="camOn ? 'Kamera aus' : '📷 Kamera starten'"></button>
+      <button type="button" class="btn ghost" x-show="camOn && torchAvailable" @click="toggleTorch()">🔦</button>
+      <form class="row grow" @submit.prevent="submitInput()"><input x-ref="scan" class="grow book-input" x-model="input" placeholder="Barcode oder ISBN" autocomplete="off" autofocus style="min-width: 160px"><button class="btn">OK</button></form>
+    </div>
+    <div class="scanner" x-show="camOn" x-cloak style="margin-top:8px"><video x-ref="video" playsinline muted></video><div class="frame"></div></div>
+    <p class="small" x-show="camError" x-text="camError" style="color: var(--err)"></p>
+    <p class="small muted" x-show="working" x-cloak x-text="'Erkenne …' + (queue.length ? ' (' + queue.length + ' warten)' : '')"></p>
+  </div>
+
+  <template x-for="p in pending" :key="p.key">
+    <div class="card ask" :id="'ask-' + p.key" style="border-color: var(--warn)">
+      <div class="row spread"><b x-text="p.label"></b><button type="button" class="btn sm ghost" @click="drop(p)">Verwerfen</button></div>
+      <template x-for="n in p.notes"><p class="small" style="color: var(--warn); margin: 4px 0" x-text="n"></p></template>
+      <template x-if="p.kind === 'choose'"><div>
+        {% call choice('p.res', 'choose(p, KIND, HIT)', 'form(p, KIND, FOTO)', vision_active) %}<button type="button" class="btn" data-new="item" @click="p.itemOpen = !p.itemOpen">📦 Artikel</button>{% endcall %}
+        <form class="coll-filters" x-show="p.itemOpen" x-cloak style="margin-top:8px" @submit.prevent="p.item.name.trim() ? choose(p, 'item', p.item) : toast('Name fehlt.')">
+          <div><label>Name</label><input x-model="p.item.name" autocomplete="off"></div><div><label>Menge</label><input type="number" min="0" step="any" x-model="p.item.qty"></div>
+          <div class="row"><button class="btn primary">Artikel anlegen</button></div></form>
+      </div></template>
+      <template x-if="p.kind === 'known'"><div>
+        <p style="margin:4px 0">Schon in DaLiegt’s: <a :href="lwUrl(p.known.url)"><b x-text="p.known.name"></b></a> <span class="small muted" x-text="p.known.location"></span></p>
+        <div class="ask-actions">{{ act('Öffnen', '', href='lwUrl(p.known.url)', primary=true) }}{{ act('Nochmal hinzufügen', 'Weiteres Exemplar anlegen', click='again(p)', show='p.known.media') }}{{ cancel('drop(p)') }}</div>
+      </div></template>
+      <template x-if="p.kind === 'dup'"><div>
+        <p style="margin:4px 0"><span x-text="p.medium ? 'Gleicher Film, anderes Medium? ' : 'Schon in der Sammlung: '"></span><a :href="lwUrl(p.entry.url)"><b x-text="p.entry.name"></b></a> <span class="small muted" x-text="[p.entry.sub, p.entry.location, p.reason].filter(Boolean).join(' · ')"></span></p>
+        <div class="ask-actions">{{ act('Trotzdem anlegen', 'Eigener Eintrag', click='again(p)', primary=true) }}{{ act('Öffnen', '', href='lwUrl(p.entry.url)') }}{{ cancel('drop(p)') }}</div>
+      </div></template>
+      <template x-if="p.kind === 'label'"><div class="row"><span>Etikett einer Lieferantentüte.</span><a class="btn primary" :href="lwUrl('/artikel/erkennen?code=' + encodeURIComponent(p.code))">＋ Bauteil aus Etikett anlegen</a></div></template>
+      <template x-if="p.kind === 'error'"><div class="row"><span class="small" style="color: var(--err)" x-text="p.message"></span><button type="button" class="btn sm" @click="drop(p); enqueue(p.job)">Nochmal</button></div></template>
+    </div>
+  </template>
+
+  <div class="card" x-show="done.length" x-cloak>
+    <div class="row spread"><h2 class="mt0" x-text="done.length + ' erfasst'"></h2><button type="button" class="btn sm ghost" @click="done = []">Neuer Stapel</button></div>
+    <template x-for="(x, i) in done" :key="i"><a class="coll-row done-entry" :href="lwUrl(x.url)"><div class="thumb"><template x-if="x.thumb"><img :src="lwUrl(x.thumb)" alt="" loading="lazy"></template><span x-show="!x.thumb" x-text="(kinds[x.kind] || {icon: '📦'}).icon"></span></div>
+      <span class="grow" style="min-width:0"><b x-text="x.name"></b><br><span class="small muted" x-text="[(kinds[x.kind] || {label: ''}).label, x.sub, x.location || 'ohne Lagerort'].filter(Boolean).join(' · ')"></span></span></a></template>
+  </div>
+</div>
+{% endblock %}

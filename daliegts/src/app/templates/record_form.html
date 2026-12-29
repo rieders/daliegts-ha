@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}{{ 'Tonträger bearbeiten' if rec else 'Neuer Tonträger' }}{% endblock %}
-{% block head %}<script src="/static/js/scan.js?v={{ APP_VERSION }}" defer></script><script src="/static/js/cover_crop.js?v={{ APP_VERSION }}" defer></script><script src="/static/js/collection.js?v={{ APP_VERSION }}" defer></script>{% endblock %}
+{% block head %}<script src="/static/js/scan.js?v={{ APP_VERSION }}" defer></script><script src="/static/js/cover_crop.js?v={{ APP_VERSION }}" defer></script><script src="/static/js/collection.js?v={{ APP_VERSION }}" defer></script><script src="/static/js/detect.js?v={{ APP_VERSION }}" defer></script>{% endblock %}
 {% block content %}
 {% from "partials/macros.html" import locpicker %}
 {% from "partials/cover_crop.html" import crop_buttons, crop_modal %}
@@ -9,7 +9,7 @@
 <div class="breadcrumb"><a href="/sammlung?art=tontraeger">Sammlung</a>{% if rec %} › <a href="/sammlung/tontraeger/{{ rec.id }}">{{ rec.album }}</a>{% endif %}</div>
 <h1>{{ 'Tonträger bearbeiten' if rec else 'Neuer Tonträger' }}</h1>
 
-<div x-data='recordForm({{ {"data": data, "id": rec.id if rec else none, "covers": covers, "foto": foto|default(false)}|tojson }})' x-init="init()">
+<div x-data='recordForm({{ {"data": data, "id": rec.id if rec else none, "covers": covers, "foto": foto|default(false)}|tojson }})'>
   {{ draft_banner() }}
   {% if not rec %}
   <div class="row" style="margin-bottom: var(--gap)" x-show="!photoOpen">

@@ -26,7 +26,11 @@ function videoForm(cfg) {
     preview: { ...(cfg.covers || {}) }, urls: {}, files: {}, dup: null,
     videoLine,
     init() {
-      if (!this.id && (this.s.barcode || this.s.title)) this.search();
+      const known = !this.id && this.s.barcode && !this.s.title ? lwDetectTake("video", this.s.barcode) : null;
+      if (known) {  // v0.38.28: beim Scannen schon nachgeschlagen
+        this.hits = known.hits; this.notes = known.notes; this.searched = true;
+        if (known.hits.length === 1) this.pick(known.hits[0]);
+      } else if (!this.id && (this.s.barcode || this.s.title)) this.search();
       this.draftWatch();
       this.camWatch();
       const off = () => this.pcStop();
@@ -132,6 +136,7 @@ function videoForm(cfg) {
         this.dup = null;
         await this.draftClear();
         toast(r.created ? "Video angelegt." : "Video aktualisiert.");
+        if (!this.id && lwStack.back("video", r.video)) return;
         lwGo(r.video.url);
       } catch (e) {
         this.saving = false;
@@ -154,6 +159,7 @@ function videoScan(cfg) {
       try { this.done = JSON.parse(sessionStorage.getItem(VS_DONE) || "[]"); } catch (_) { this.done = []; }
       this.$watch("set", (v) => { try { localStorage.setItem(VS_SETTINGS, JSON.stringify(v)); } catch (_) { /* egal */ } });
       this.$watch("done", (v) => { try { sessionStorage.setItem(VS_DONE, JSON.stringify(v.slice(0, 300))); } catch (_) { /* egal */ } });
+      lwCollListen(this);
       this.camWatch();
       this.camAutostart(cfg.camAutostart);
       this.focusScan();
