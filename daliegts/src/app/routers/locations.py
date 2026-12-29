@@ -215,6 +215,9 @@ async def edit(loc_id: int, request: Request, db: Session = Depends(get_db), ctx
     loc.description = f.get("description", "")
     loc.structural = bool(f.get("structural"))
     loc.is_full = bool(f.get("is_full"))
+    if bool(f.get("no_label")) != loc.no_label:  # v0.38.31: gilt auch für die Unterorte (Sideboard mit 12 Fächern)
+        for i in [loc.id, *locsvc.TreeCache(db).descendants(loc.id)]:
+            db.get(Location, i).no_label = bool(f.get("no_label"))
     if f.get("light_mode"):
         loc.light_mode = f["light_mode"]
     photo = f.get("photo")

@@ -165,6 +165,7 @@ async function scanNavigate(code) {
   const r = await scanResolve(code);
   if (!r) { toast("Code nicht lesbar: " + code); return; }
   if (r.hint) { toast(r.hint, 8000); return; }
+  if (await lwPlace.scanned(r, code)) return;  // v0.38.31: „Hier einbuchen“ aktiv
   if (r.kind === "location") {
     let l = r.location;
     if (l.children) {  // v0.38.25: erst den Unterort wählen

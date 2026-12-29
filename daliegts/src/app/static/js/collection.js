@@ -900,7 +900,8 @@ function recordScan(cfg) {
     askNew(key) { this.$nextTick(() => askShow(document.getElementById("ask-" + key), true)); },
     init() {
       try { Object.assign(this.set, JSON.parse(localStorage.getItem(RS_SETTINGS) || "{}")); } catch (_) { /* egal */ }
-      if (cfg.location) this.set.location = cfg.location;
+      if (cfg.location || lwPlace.on()) this.set.location = cfg.location || lwPlace.code();
+      window.addEventListener("lw:place", (e) => { if (e.detail) this.set.location = e.detail.code; });
       try { this.done = JSON.parse(sessionStorage.getItem(RS_DONE) || "[]"); } catch (_) { this.done = []; }
       this.$watch("set", (v) => { try { localStorage.setItem(RS_SETTINGS, JSON.stringify(v)); } catch (_) { /* egal */ } });
       this.$watch("done", (v) => { try { sessionStorage.setItem(RS_DONE, JSON.stringify(v.slice(0, 300))); } catch (_) { /* egal */ } });
@@ -957,7 +958,8 @@ function recordScan(cfg) {
         const notes = r.notes || [];
         if (r.status === "location") {
           const l = await lwPick.resolve({ id: r.id, code: r.location, path: r.path, children: r.children }, {});  // v0.38.25
-          if (l) { this.set.location = l.code; toast("📍 Lagerort für die Serie: " + l.path); }
+          if (l && lwPlace.on()) await lwPlace.set(l);
+          else if (l) { this.set.location = l.code; toast("📍 Lagerort für die Serie: " + l.path); }
         } else if (r.status === "saved") {
           this.done.unshift({ ...r.record, status: body.duplicate === "new" ? "copy" : "neu" });
           beep();

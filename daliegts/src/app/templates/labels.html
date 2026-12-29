@@ -48,6 +48,7 @@
       {% if s.sheet %}<div><label>Start-Position auf Bogen</label><input type="number" name="start" value="{{ start }}" min="1"></div>{% endif %}
     </div>
     {% if art == 'location' %}<label class="inline"><input type="checkbox" name="unterorte" value="1" {{ 'checked' if unterorte }}> Unterorte einschließen (alle Fächer eines Magazins)</label>{% endif %}
+    {% if skipped %}<p class="small muted">{{ skipped }} Ort{{ 'e' if skipped != 1 }} ohne Etikett übersprungen (Einstellung „kein Etikett“ am Ort).</p>{% endif %}
     <div class="row" style="margin-top:8px"><button class="btn">Übernehmen</button>
       {% if labels %}<button type="button" class="btn primary" onclick="window.print()">🖨 {{ labels|length }} Etikett{{ 'en' if labels|length != 1 }} über Browser drucken</button>{% endif %}
       <span class="small muted">Format: {{ s.width_mm|round(1) }} × {{ s.height_mm|round(1) }} mm{% if s.sheet %}, A4-Bogen {{ s.cols }}×{{ s.rows }}{% endif %}</span></div>

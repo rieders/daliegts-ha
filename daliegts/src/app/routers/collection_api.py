@@ -137,7 +137,7 @@ def _known(db: Session, r, tc: TreeCache) -> dict:
         return {"status": "known", "name": r.code, "url": f"/{'auftraege' if r.kind == 'order' else 'projekte'}/{r.id}", "location": "", "media": False}
     item = db.get(StockLot, r.id).item if r.kind == "lot" else db.get(Item, r.id)
     loc, url = col.location_of(item), col.detail_url(db, item)
-    return {"status": "known", "name": item.name, "url": url or f"/artikel/{item.id}", "location": tc.path(loc.id) if loc else "", "media": bool(url)}
+    return {"status": "known", "item_id": item.id, "name": item.name, "url": url or f"/artikel/{item.id}", "location": tc.path(loc.id) if loc else "", "media": bool(url)}
 
 
 # ------------------------------------------------------------------ Tonträger

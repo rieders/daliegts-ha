@@ -18,6 +18,7 @@
   <div class="card" style="margin-top:10px">
     <div class="row spread"><b x-text="prompt()"></b>
       <div class="row">
+        <button type="button" class="btn sm" x-show="caps.canStock" data-place-choose title="Ort zum Einbuchen wählen, auch ohne Etikett">📍 Ort wählen</button>
         <button class="btn sm" @click="toggleCamera()" x-text="camOn ? '⏹ Kamera' : '📷 Kamera'"></button>
         <button class="btn sm" x-show="camOn && torchAvailable" @click="toggleTorch()">🔦</button>
       </div>
@@ -77,6 +78,7 @@
       <div>
         <div class="row spread"><div><div class="small muted">Lagerort</div><b x-text="loc.path"></b> <span class="badge code" x-text="loc.code"></span></div>
           <div class="row"><button class="btn btn-led" x-show="loc.has_lights && caps.canLed" @click="led({location_id: loc.id})">💡</button><a class="btn sm" :href="loc.url">Öffnen</a></div></div>
+        <div class="row" x-show="mode==='info' && caps.canStock && !(placeId === loc.id)" style="margin-top:6px"><button type="button" class="btn primary" data-here @click="lwPlace.set(loc)">📥 Hier einbuchen</button></div>
         <div x-show="mode==='info' || mode==='inventur' || mode==='entnehmen'">
           <template x-for="l in loc.lots" :key="l.id">
             <div class="row spread" style="border-bottom:1px solid var(--border);padding:6px 0">
@@ -112,6 +114,8 @@
           <div class="row"><button class="btn btn-led" x-show="caps.canLed && item.lots.length" @click="led({item_id: item.id})">💡</button>
             <button class="btn sm" x-show="caps.canShop" title="Auf die Einkaufsliste" @click="api('/api/v1/shopping', {item_id: item.id}).then(r => toast('🛒 ' + r.quantity + ' × ' + r.name + ' auf der Einkaufsliste')).catch(e => toast(e.message))">🛒</button>
             <a class="btn sm" :href="item.url">Öffnen</a></div></div>
+        {% from "partials/place_item.html" import place_item %}
+        <template x-for="i in (mode==='info' && placeId ? [item.id] : [])" :key="i"><div style="margin-top:8px">{{ place_item('i', '() => placeDone()') }}</div></template>
         <template x-for="l in item.lots" :key="l.id">
           <div class="row spread" style="padding:4px 0">
             <span class="small" x-text="(l.location||'ohne Ort') + (l.serial ? ' · SN '+l.serial : '')"></span>

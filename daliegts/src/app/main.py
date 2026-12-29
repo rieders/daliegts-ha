@@ -396,9 +396,9 @@ def create_app(background_jobs: bool = True) -> FastAPI:
         return JSONResponse({"ok": ok, "schema": cur, "head": head, "status": status, "version": APP_VERSION, "counts": counts},
                             status_code=200 if ok else 503)
 
-    from .routers import admin, api, auth, collection, collection_api, items, labels, locations, orders, pages, placement, printers3d, projects, providers, purchasing, recognize, scan, spotcheck, stats, valuation, videos, walls, wled
+    from .routers import admin, api, auth, collection, collection_api, items, labels, locations, orders, pages, place, placement, printers3d, projects, providers, purchasing, recognize, scan, spotcheck, stats, valuation, videos, walls, wled
 
-    for r in (auth.router, pages.router, stats.router, spotcheck.router, orders.router, projects.router, recognize.router, items.router, valuation.router, purchasing.router, providers.router, locations.router, walls.router, scan.router, labels.router, printers3d.router,
+    for r in (auth.router, pages.router, stats.router, spotcheck.router, orders.router, projects.router, recognize.router, items.router, valuation.router, purchasing.router, providers.router, locations.router, place.router, walls.router, scan.router, labels.router, printers3d.router,
               collection.router, collection_api.router, videos.router, wled.router, admin.router, placement.router, api.router):
         app.include_router(r)
     return app

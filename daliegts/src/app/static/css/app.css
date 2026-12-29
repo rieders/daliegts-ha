@@ -946,3 +946,14 @@ dialog.lpk::backdrop { background: rgba(0,0,0,.5); }
 html.ha-app .not-ha, html:not(.ha-app) .ha-only { display: none !important; }
 .grid-tools { min-height: 44px; margin: 8px 0 2px; }
 .lbl .ra { flex: none; }
+
+/* v0.38.31: aktiver Lagerort „Hier einbuchen“ */
+.place-bar { background: color-mix(in srgb, var(--accent) 16%, var(--surface)); border-bottom: 2px solid var(--accent); position: sticky; top: 57px; z-index: 19; font-size: .92rem; }
+.place-bar[hidden], .place-bar [hidden], [data-place-set][hidden] { display: none !important; }
+.place-bar .inner { max-width: 1400px; margin: 0 auto; padding: 5px 16px; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; justify-content: space-between; }
+.pb-main { min-width: 0; overflow-wrap: anywhere; } .pb-path { font-weight: 700; }
+.pb-tools { display: flex; gap: 6px; align-items: center; margin-left: auto; } .pb-count { font-weight: 600; white-space: nowrap; }
+dialog.plc { max-height: min(80vh, 700px); }
+.plc-h { margin: 10px 0 4px; } .plc-i { display: flex; flex-direction: column; align-items: flex-start; width: 100%; text-align: left; margin-bottom: 4px; white-space: normal; }
+.place-item { margin-bottom: 8px; }
+@media (max-width: 640px) { .place-bar .inner { padding: 5px 10px; } .pb-lead { display: none; } }

@@ -163,6 +163,8 @@ class Location(Base, TimestampMixin):
     zone_y: Mapped[float | None] = mapped_column(Float, nullable=True)
     label_printed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     last_checked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # Stichproben-Inventur (v0.6)
+    favorite: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")  # v0.38.31: ⭐ in „Ort wählen“
+    no_label: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")  # v0.38.31: bekommt nie ein Etikett (Möbel im Wohnzimmer)
     # Wandansicht (v0.2): Platz des Moduls auf der Fläche des Elternorts, in cm (y von oben)
     wall_x: Mapped[float | None] = mapped_column(Float, nullable=True)
     wall_y: Mapped[float | None] = mapped_column(Float, nullable=True)

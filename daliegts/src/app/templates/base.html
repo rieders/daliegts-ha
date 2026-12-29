@@ -15,6 +15,7 @@
 <script src="/static/js/image_dialog.js?v={{ APP_VERSION }}" defer></script>
 <script src="/static/js/session.js?v={{ APP_VERSION }}" defer></script>
 <script src="/static/js/locpick.js?v={{ APP_VERSION }}" defer></script>
+<script src="/static/js/place.js?v={{ APP_VERSION }}" defer></script>
 <script src="/static/js/locscan.js?v={{ APP_VERSION }}" defer></script>
 <script src="/static/js/label_print.js?v={{ APP_VERSION }}" defer></script>
 <script>window.LW_VERSION = "{{ APP_VERSION }}"; {% set cc = cam_config() %}window.LW_CAM_GENTLE = {{ "true" if cc.gentle else "false" }}; window.LW_SCANNER = "{{ cc.scanner }}";</script>
@@ -129,6 +130,15 @@
 {% if me and me.admin_mode %}
 <div class="adminbar"><div class="inner"><span>⚠ Admin-Modus aktiv – Struktur ändern, Löschen und Einstellungen sind freigeschaltet.</span>
   <form method="post" action="/admin-mode" class="inline"><input type="hidden" name="on" value="0"><button class="btn sm warn">Beenden</button></form></div></div>
+{% endif %}
+{% if me and me.can('stock', 2) %}
+<div class="place-bar noprint" id="place-bar" hidden role="status"><div class="inner">
+  <span class="pb-main">📥 <span class="pb-lead">Einbuchen in:</span> <a class="pb-path" href="/orte"></a></span>
+  <span class="pb-tools"><span class="pb-count" hidden></span><button type="button" class="btn sm" data-pb="undo" hidden aria-label="Letzte Einbuchung rückgängig">↶</button>
+    <button type="button" class="btn sm" data-pb="sub" hidden title="Anderes Fach in diesem Ort">▦ Fach</button><button type="button" class="btn sm" data-pb="choose" title="Anderen Ort wählen">📍 Ort wählen</button>
+    <button type="button" class="btn sm" data-pb="off" aria-label="Einbuchen beenden" title="Beenden">✕</button></span>
+</div></div>
+<script>try { if (localStorage.getItem("lw-place")) document.getElementById("place-bar").hidden = false; } catch (_) {}</script>
 {% endif %}
 <main>
   {% if unplaced %}{% include "partials/unplaced_panel.html" %}{% endif %}

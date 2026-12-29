@@ -14,6 +14,7 @@
     <div class="row">
       {% if me.can('inventory') %}<a class="btn" href="/inventur?raum={{ wall.id }}" title="Zufällige Fächer dieses Raums prüfen">🎲 Inventur</a>{% endif %}
       {% if me.can('locations', 2) %}<button class="btn" :class="{primary: edit}" @click="toggleEdit()" x-text="edit ? '✔ Fertig' : '✎ Anordnen'"></button>{% elif me.has_right('locations', 2) %}<span class="small muted">Zum Anordnen Admin-Modus einschalten</span>{% endif %}
+      {% if me.can('stock', 2) %}<button type="button" class="btn" data-place-set='{{ {"id": wall.id}|tojson }}'>📥 Hier einbuchen</button>{% endif %}
       <a class="btn" href="/orte/{{ wall.id }}?ansicht=liste">Liste</a>
     </div>
   </div>

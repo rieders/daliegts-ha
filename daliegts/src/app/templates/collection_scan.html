@@ -4,6 +4,7 @@
 {% block content %}
 {% from "partials/ask.html" import act, cancel %}
 {% from "partials/media_choice.html" import choice %}
+{% from "partials/place_item.html" import place_item %}
 <div class="breadcrumb"><a href="/sammlung">Sammlung</a></div>
 <h1>Sammlung scannen</h1>
 <div x-data='collScan({{ {"location": preset_location, "camAutostart": cam_autostart}|tojson }})'>
@@ -36,6 +37,7 @@
       </div></template>
       <template x-if="p.kind === 'known'"><div>
         <p style="margin:4px 0">Schon in DaLiegt’s: <a :href="lwUrl(p.known.url)"><b x-text="p.known.name"></b></a> <span class="small muted" x-text="p.known.location"></span></p>
+        <template x-if="p.known.item_id"><div>{{ place_item('p.known.item_id', '() => drop(p)') }}</div></template>
         <div class="ask-actions">{{ act('Öffnen', '', href='lwUrl(p.known.url)', primary=true) }}{{ act('Nochmal hinzufügen', 'Weiteres Exemplar anlegen', click='again(p)', show='p.known.media') }}{{ cancel('drop(p)') }}</div>
       </div></template>
       <template x-if="p.kind === 'dup'"><div>

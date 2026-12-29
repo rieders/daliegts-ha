@@ -283,6 +283,7 @@ function scanApp(cfg) {
       { id: "zuordnen", label: "Etiketten", icon: "🏷", show: cfg.canAlias },
     ],
     ...cameraMixin(),
+    placeId: 0,  // aktiver Ort „Hier einbuchen“ (v0.38.31)
     manualCode: "", searchResults: [], hand: false,  // hand: bereit für den Handscanner, keine Kamera (v0.38.24)
     item: null, loc: null, lot: null, target: null, moveWhole: null, unknownCode: null, unknownLabel: null, found: null, detecting: false, qty: 1, checked: {},
     qc: { name: "", key: "", catalog: [], category: "", location: "", locationPath: "", qty: 1, barcode: "" },
@@ -290,6 +291,10 @@ function scanApp(cfg) {
               history: [], msg: "", warn: "", conflict: null, seqInput: "", confirmTakeover: false, backupDone: false, stats: null },
 
     init() {
+      const place = (st) => { this.placeId = st ? st.id : 0; if (st) { this.qc.location = st.code; this.qc.locationPath = st.path; } };
+      place(lwPlace.on() ? lwPlace.st : null);
+      window.addEventListener("lw:place", (e) => place(e.detail));
+      window.addEventListener("lw:place-undo", () => { this.item = null; });
       if (cfg.unknown) this.handle(cfg.unknown);
       if (cfg.furniture) { this.mode = "zuordnen"; api(`/api/v1/locations/${cfg.furniture}`, undefined, "GET").then((l) => this.loadFurniture(l)); }
       // Hardware-Scanner (Tastatur-Emulation) landen im Eingabefeld
@@ -324,6 +329,7 @@ function scanApp(cfg) {
       if (m === "umlagern") return !!(this.moveWhole || this.lot) && !this.target;
       return false;
     },
+    placeDone() { this.item = null; if (this.hand) this.focusField(); },
     fmt(v) { return v === null || v === undefined ? "–" : String(+(+v).toFixed(3)).replace(".", ","); },
     setMode(m) { this.mode = m; this.reset(); if (this.hand && m !== "neu") this.focusField(); if (m === "zuordnen" && !this.assign.furniture) this.furnitureSearch(""); },
     reset() { this.item = this.loc = this.lot = this.target = this.moveWhole = this.unknownCode = this.unknownLabel = this.found = null; this.qty = 1; this.searchResults = []; this.checked = {}; },
@@ -377,7 +383,7 @@ function scanApp(cfg) {
       if (this.mode === "neu") {
         const r = await api("/api/v1/resolve?code=" + encodeURIComponent(code), undefined, "GET").catch(() => null);
         if (r && r.hint) { toast(r.hint, 8000); return; }
-        if (r && r.kind === "location") { const l = await this.chooseLoc(r.location); if (l) { this.qc.location = l.code; this.qc.locationPath = l.path; } }
+        if (r && r.kind === "location") { const l = await this.chooseLoc(r.location); if (l && lwPlace.on()) await lwPlace.set(l); else if (l) { this.qc.location = l.code; this.qc.locationPath = l.path; } }
         else if (typed && !this.qc.name) { this.qc.name = code; this.catalogSearch(); }
         else this.qc.barcode = code;
         return;
@@ -416,14 +422,14 @@ function scanApp(cfg) {
       if (r && r.status === "found") {
         if (r.kind && this.mode === "info" && !chosen) {
           toast(`${LW_KINDS[r.kind].icon} ${LW_KINDS[r.kind].label} erkannt`);
-          lwDetectOpen(r.kind, r);
+          lwDetectOpen(r.kind, r, null, this.placeId ? { ort: lwPlace.code(), stapel: "scan" } : null);
           return;
         }
         this.found = r;
       }
       this.unknownCode = code;
     },
-    openFound(kind, hit, foto) { lwDetectOpen(kind, this.found, hit, { ort: this.loc && this.loc.code, foto }); },
+    openFound(kind, hit, foto) { lwDetectOpen(kind, this.found, hit, { ort: (this.loc && this.loc.code) || lwPlace.code(), foto, stapel: this.placeId ? "scan" : "" }); },
     async search(q) {
       const r = await api("/api/v1/search?q=" + encodeURIComponent(q) + "&limit=15", undefined, "GET");
       this.searchResults = r.items;
@@ -437,6 +443,7 @@ function scanApp(cfg) {
 
     onLocation(loc) {
       const m = this.mode;
+      if (this.placeId && (m === "info" || m === "einlagern")) lwPlace.set(loc);  // Etikett wechselt den aktiven Ort
       if (m === "info" || m === "inventur") {
         this.loc = loc; this.item = null; this.lot = null;
         if (loc.has_lights && this.caps.canLed) this.led({ location_id: loc.id });
@@ -471,7 +478,7 @@ function scanApp(cfg) {
         }
         return;
       }
-      if (m === "info" && item.collection_url) { lwGo(item.collection_url); return; }  // Platte/Buch -> Sammlung
+      if (m === "info" && item.collection_url && !this.placeId) { lwGo(item.collection_url); return; }  // Platte/Buch -> Sammlung
       this.item = item;
       if (m === "info" && item.lots.length && this.caps.canLed) this.led({ item_id: item.id });
       if ((m === "entnehmen" || m === "umlagern") && item.lots.length === 1) this.pickLot(item.lots[0]);
@@ -493,6 +500,7 @@ function scanApp(cfg) {
           const r = await api("/api/v1/stock/add", { item_id: this.item.id, location: this.loc.id, quantity: +this.qty, label: lwLabel.mode() });
           lwLabel.toast(`✔ ${this.fmt(this.qty)} × ${this.item.name} → ${this.loc.name}`, r.label);
           this.item = null; this.qty = 1;  // Ort bleibt für weitere Artikel
+          lwPlace.refresh();
         } else if (this.mode === "entnehmen") {
           const r = await api("/api/v1/stock/remove", { lot_id: this.lot.id, quantity: +this.qty });
           toast(`✔ entnommen – Rest ${this.fmt(r.lot.quantity)} ${r.lot.unit}`);
@@ -559,6 +567,7 @@ function scanApp(cfg) {
       try {
         const r = await api("/api/v1/items/quick", fd);
         lwLabel.toast("✔ angelegt: " + r.item.name, r.label);
+        lwPlace.refresh();
         this.qc = { name: "", key: "", catalog: [], category: this.qc.category, location: this.qc.location, locationPath: this.qc.locationPath, qty: 1, barcode: "" };
         this.$refs.photo.value = "";
         const pv = document.getElementById("qc-preview");

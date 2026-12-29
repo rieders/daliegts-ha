@@ -155,7 +155,8 @@ function videoScan(cfg) {
     input: "", queue: [], working: false, pending: [], done: [], seq: 0, videoLine,
     init() {
       try { Object.assign(this.set, JSON.parse(localStorage.getItem(VS_SETTINGS) || "{}")); } catch (_) { /* egal */ }
-      if (cfg.location) this.set.location = cfg.location;
+      if (cfg.location || lwPlace.on()) this.set.location = cfg.location || lwPlace.code();
+      window.addEventListener("lw:place", (e) => { if (e.detail) this.set.location = e.detail.code; });
       try { this.done = JSON.parse(sessionStorage.getItem(VS_DONE) || "[]"); } catch (_) { this.done = []; }
       this.$watch("set", (v) => { try { localStorage.setItem(VS_SETTINGS, JSON.stringify(v)); } catch (_) { /* egal */ } });
       this.$watch("done", (v) => { try { sessionStorage.setItem(VS_DONE, JSON.stringify(v.slice(0, 300))); } catch (_) { /* egal */ } });
@@ -200,7 +201,8 @@ function videoScan(cfg) {
         const r = await api(VIDEO_API + "/scan", { ...this.set, ...send });
         if (r.status === "location") {
           const l = await lwPick.resolve({ id: r.id, code: r.location, path: r.path, children: r.children }, {});
-          if (l) { this.set.location = l.code; toast("📍 Lagerort für die Serie: " + l.path); }
+          if (l && lwPlace.on()) await lwPlace.set(l);
+          else if (l) { this.set.location = l.code; toast("📍 Lagerort für die Serie: " + l.path); }
         } else if (r.status === "saved") {
           this.done.unshift(r.video);
           beep();

@@ -1,5 +1,22 @@
 # Changelog
 
+## v0.38.31 – 2026-12-29
+
+### „📥 Hier einbuchen“: aktiver Lagerort
+- **Am Ort stehen, einmal „Hier einbuchen“ tippen, dann nur noch erfassen.** Oben auf jeder Seite steht „Einbuchen in: Stube › IKEA Sideboard › B1“, bis zum ✕ oder bis zu einem anderen Ort. Gilt je Gerät und bleibt nach dem Neuladen.
+- **Neue Artikel, Tonträger, Bücher und Videos** haben den Ort und Menge 1 schon eingetragen, egal ob über Scan, Auswahl oder „Neu“. Nach dem Speichern geht es zurück zum Scanner.
+- **Bekannter Code:** Karte mit „+1 hier zubuchen“, „Hierher umlagern“ (zeigt den bisherigen Ort) und „Öffnen“. Ohne Tippen wird nichts verschoben.
+- **Zähler** „7 hier eingebucht“ und **↶** für die letzte Buchung. Der Artikel selbst bleibt beim Rückgängigmachen bestehen.
+- **„▦ Fach“** wechselt das Fach im selben Möbel, ohne den Zähler zu verlieren. Ein gescanntes Ort-Etikett wechselt den aktiven Ort.
+- Die Ort-Seite zeigt neue Einträge von selbst.
+
+### Etiketten sind nie Pflicht
+- **„📍 Ort wählen“** in der Leiste und im Scanner: Suche (auch „sideboard b1“), Favoriten, die fünf zuletzt benutzten Orte und Durchklicken bis zum Fach, bei Rasterorten als Bild.
+- **⭐ Favorit** auf der Ort-Seite.
+- **„Kein Etikett“** beim Bearbeiten eines Orts, gilt auch für seine Unterorte. Der Sammeldruck überspringt sie und nennt die Anzahl.
+
+Ohne aktiven Ort bleibt alles wie bisher.
+
 ## v0.38.30 – 2026-12-29
 
 ### Sammlung: „Wert schätzen“ geht jetzt auch ohne KI

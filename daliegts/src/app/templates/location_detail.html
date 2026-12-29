@@ -10,13 +10,15 @@
     <h1 class="mb0">{{ loc.name }}</h1>
     <div class="row small" style="margin-top:4px">
       <span class="badge code">{{ loc.code }}</span><span class="badge">{{ LOCATION_TYPES.get(loc.type, loc.type) }}</span>
-      {% if loc.structural %}<span class="badge">nur Struktur</span>{% endif %}{% if loc.is_full %}<span class="badge warn">voll</span>{% endif %}
+      {% if loc.structural %}<span class="badge">nur Struktur</span>{% endif %}{% if loc.is_full %}<span class="badge warn">voll</span>{% endif %}{% if loc.no_label %}<span class="badge">ohne Etikett</span>{% endif %}
       {% if loc.compartment_index %}<span class="badge">Abteil {{ loc.compartment_index }} von {{ loc.compartment_count }}</span>{% endif %}
       {% for t in targets %}<span class="badge ok">💡 LED {{ t.start }}–{{ t.start + t.count - 1 }}{% if t.inherited %} (geerbt){% endif %}{% if t.blink %} · blinkt {{ t.blink }}×{% endif %}</span>{% endfor %}
     </div>
     {% if loc.description %}<p>{{ loc.description|nl2br }}</p>{% endif %}
   </div>
-  <div class="row">
+  <div class="row" {% if me.can('stock', 2) %}data-place-live{% endif %}>
+    {% if me.can('stock', 2) %}{% if not loc.structural %}<button type="button" class="btn primary" data-place-set='{{ {"id": loc.id}|tojson }}'>📥 Hier einbuchen</button>{% endif %}
+    <button type="button" class="btn" aria-pressed="{{ 'true' if loc.favorite else 'false' }}" title="Favorit: steht bei „Ort wählen“ oben" onclick="api('/orte/{{ loc.id }}/favorit').then(r => { this.textContent = r.favorite ? '⭐ Favorit' : '☆ Favorit'; this.ariaPressed = r.favorite }).catch(e => toast(e.message))">{{ '⭐' if loc.favorite else '☆' }} Favorit</button>{% endif %}
     {% if targets and me.can('wled_show') %}<button class="btn btn-led big" data-locate='{"location_id": {{ loc.id }}}'>💡 Zeigen</button>{% endif %}
     {% if not loc.grid_rows and not loc.compartment_index and (loc.children or loc.type in ('raum', 'bereich', 'lagerwand', 'regal', 'schrank', 'lochwand')) %}<a class="btn" href="/orte/{{ loc.id }}/wand">🧱 Wandansicht</a>{% endif %}
     {% if loc.parent and loc.wall_x is not none %}<a class="btn" href="/orte/{{ loc.parent_id }}/wand">🧱 in {{ loc.parent.name }}</a>{% endif %}
@@ -46,7 +48,7 @@
   </div>
   {% if me.can('labels') %}<div class="row" style="margin-top:10px">
     {{ printbtn('location', [loc.id], '🖨 Etikett für den ganzen Kasten' if loc.type == 'sortierbox' else '🖨 Etikett fürs ganze Möbel (mit Rasterbild)', title='Name, Code und Rasterbild – passt auf 17×54 mm', vorlage='kasten') }}
-    {{ printbtn('location', grid.cells|map(attribute='id')|list, '🖨 Etikett je Fach (%d)'|format(grid.cells|length), title='Ein Etikett für jedes Fach', ask='%d Etiketten drucken?'|format(grid.cells|length) if grid.cells|length > 12 else '') }}
+    {% set lcells = grid.cells|rejectattr('no_label')|list %}{% if lcells %}{{ printbtn('location', lcells|map(attribute='id')|list, '🖨 Etikett je Fach (%d)'|format(lcells|length), title='Ein Etikett für jedes Fach', ask='%d Etiketten drucken?'|format(lcells|length) if lcells|length > 12 else '') }}{% endif %}
     {{ labelopt(mode_only=true) }}
   </div>{% endif %}
   <div x-show="sel" x-cloak class="card" style="margin-top:10px">
@@ -126,6 +128,7 @@
       {% if grid %}<label>LED-Anzeige für Abteile</label><select name="light_mode"><option value="both" {{ 'selected' if loc.light_mode == 'both' }}>LED-Abschnitt + Blinkcode</option><option value="segment" {{ 'selected' if loc.light_mode == 'segment' }}>nur LED-Abschnitt (pulsiert)</option><option value="blink" {{ 'selected' if loc.light_mode == 'blink' }}>nur Blinkcode</option></select>{% endif %}
       <label class="inline"><input type="checkbox" name="structural" value="1" {{ 'checked' if loc.structural }}> nur Struktur (kein eigener Bestand)</label>
       <label class="inline"><input type="checkbox" name="is_full" value="1" {{ 'checked' if loc.is_full }}> voll</label>
+      <label class="inline"><input type="checkbox" name="no_label" value="1" {{ 'checked' if loc.no_label }}> kein Etikett (beim Sammeldruck überspringen{{ ', gilt auch für alle Unterorte' if loc.children }})</label>
       <div><button class="btn primary sm" style="margin-top:8px">Speichern</button></div>
     </form>
   </details>

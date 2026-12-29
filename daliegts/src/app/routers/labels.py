@@ -75,6 +75,7 @@ def _build(request: Request, db: Session, q: dict) -> dict:
         start_n, copies = 1, 1
 
     recs: list[dict] = []
+    skipped = 0
     loc = None
     if art == "location":
         raw = (ort_code or ort or "").strip()
@@ -87,6 +88,9 @@ def _build(request: Request, db: Session, q: dict) -> dict:
             ids.sort(key=lambda i: _grid_sort_key(tc, db, i))
             for lid in ids:
                 lo = db.get(Location, lid)
+                if lo.no_label and len(ids) > 1:  # v0.38.31: einzeln gewählt darf er trotzdem
+                    skipped += 1
+                    continue
                 if (nur == "faecher" and lo.type != "fach") or (nur == "abteile" and lo.type != "abteil") or (nur == "ungedruckt" and lo.label_printed_at):
                     continue
                 content = ", ".join(sorted({lt.item.name for lt in db.scalars(select(StockLot).where(StockLot.location_id == lid))}))
@@ -130,7 +134,7 @@ def _build(request: Request, db: Session, q: dict) -> dict:
         "art": art, "kinds": ld.KINDS, "tpls": tpls, "t": t, "s": spec, "labels": recs, "pages": pages, "sample": sample,
         "loc": loc, "unterorte": unterorte, "nur": nur, "artikel": artikel, "bestand": bestand, "artikel_ort": artikel_ort,
         "chosen": [i for i in chosen_items if i is not None], "start": start_pos, "anzahl": copies,
-        "loc_ids": [r["id"] for r in recs if r["kind"] == "location"],
+        "skipped": skipped, "loc_ids": [r["id"] for r in recs if r["kind"] == "location"],
     }
 
 

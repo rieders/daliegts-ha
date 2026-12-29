@@ -14,7 +14,7 @@ function lwDetectUrl(kind, res, hit, o) {
   const k = LW_KINDS[kind], q = new URLSearchParams({ [k.param]: res.code });
   o = o || {};
   if (o.ort) q.set("ort", o.ort);
-  if (o.stapel) q.set("stapel", "1");
+  if (o.stapel) q.set("stapel", o.stapel === "scan" ? "scan" : "1");  // scan: danach zurück zum grünen Scanner (v0.38.31)
   if (o.foto) q.set("foto", "1");
   try {
     const all = (res[kind] || {}).hits || [];  // eindeutig: nur der eine Treffer, die Anlegen-Seite füllt sich damit gleich aus
@@ -35,7 +35,7 @@ function lwDetectTake(kind, code) {
 
 // ---------------------------------------------------------------- Stapel („Sammlung scannen“)
 const lwStack = {
-  on() { return new URLSearchParams(location.search).get("stapel") === "1"; },
+  on() { return ["1", "scan"].includes(new URLSearchParams(location.search).get("stapel")); },
   list() { try { return JSON.parse(sessionStorage.getItem(LW_STACK) || "[]"); } catch (_) { return []; } },
   store(l) { try { sessionStorage.setItem(LW_STACK, JSON.stringify(l.slice(0, 500))); } catch (_) { /* egal */ } },
   entry(kind, x) {
@@ -46,6 +46,7 @@ const lwStack = {
   // Anlegen-Seite aus dem Stapel heraus: nach dem Speichern bzw. Abbrechen zurück zum nächsten Code. false: normaler Weg
   back(kind, saved) {
     if (!this.on()) return false;
+    if (new URLSearchParams(location.search).get("stapel") === "scan") { lwGo("/scan"); return true; }
     if (saved) this.store([this.entry(kind, saved), ...this.list()]);
     lwGo("/sammlung/scannen");
     return true;
@@ -61,7 +62,8 @@ function collScan(cfg) {
     set: { location: "", auto_save: true }, input: "", queue: [], working: false, pending: [], done: [], seq: 0, kinds: LW_KINDS,
     init() {
       try { Object.assign(this.set, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (_) { /* egal */ }
-      if (cfg.location) this.set.location = cfg.location;
+      if (cfg.location || lwPlace.on()) this.set.location = cfg.location || lwPlace.code();
+      window.addEventListener("lw:place", (e) => { if (e.detail) this.set.location = e.detail.code; });
       this.done = lwStack.list();
       this.$watch("set", (v) => { try { localStorage.setItem(KEY, JSON.stringify(v)); } catch (_) { /* egal */ } });
       this.$watch("done", (v) => lwStack.store(v));
@@ -106,7 +108,8 @@ function collScan(cfg) {
         const r = await lwDetect(job.code, !!job.dup);
         if (r.status === "location") {
           const l = await lwPick.resolve(r.location, {});
-          if (l) { this.set.location = l.code; toast("📍 Lagerort für den Stapel: " + l.path); }
+          if (l && lwPlace.on()) await lwPlace.set(l);
+          else if (l) { this.set.location = l.code; toast("📍 Lagerort für den Stapel: " + l.path); }
         } else if (r.status === "known") this.ask({ kind: "known", label, known: r, code: job.code });
         else if (r.status === "label") this.ask({ kind: "label", label, code: job.code });
         else if (r.kind && r.sure && this.set.auto_save) await this.save({ res: r, kind: r.kind, hit: r.kind === "book" ? r.book : r[r.kind].hits[0], dup: job.dup });
@@ -144,6 +147,7 @@ function collScan(cfg) {
         const x = lwStack.entry(kind, r.entry);
         this.done.unshift(x);
         beep();
+        lwPlace.refresh();
         toast(`${(LW_KINDS[kind] || { icon: "📦" }).icon} Gespeichert: ${x.name} (${this.done.length} erfasst)`);
         (r.notes || []).forEach((n) => toast(n, 4000));
       } else {  // schon vorhanden bzw. gleicher Film auf anderem Medium

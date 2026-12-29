@@ -1,0 +1,13 @@
+{# v0.38.31: Aktionen bei aktivem Ort. id: JS-Ausdruck der Artikel-ID, done: JS-Ausdruck nach dem Buchen #}
+{% macro place_item(id, done='null') -%}
+<div class="place-item" x-data="placeItem({{ id }}, {{ done }})" x-show="on && it" x-cloak>
+  <div class="ask-actions">
+    <div class="ask-act"><button type="button" class="btn primary" data-pi="add" :disabled="busy" @click="add()">+1 hier zubuchen</button><span class="hint" x-text="'in ' + name"></span></div>
+    <template x-for="l in others()" :key="l.id">
+      <div class="ask-act"><button type="button" class="btn" data-pi="move" :disabled="busy" @click="move(l)">🔀 Hierher umlagern</button>
+        <span class="hint" x-text="'liegt bisher: ' + (l.location ? lwPlace.short(l.location) : 'ohne Ort') + (l.stock_mode === 'exact' ? ' (' + l.quantity + ' ' + l.unit + ')' : '')"></span></div>
+    </template>
+    <div class="ask-act"><a class="btn" :href="it && it.url">Öffnen</a></div>
+  </div>
+</div>
+{%- endmacro %}
