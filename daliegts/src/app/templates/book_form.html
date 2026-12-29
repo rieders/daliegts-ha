@@ -12,7 +12,7 @@
 <div x-data='bookForm({{ {"data": data, "id": book.id if book else none, "covers": covers, "camAutostart": cam_autostart|default(false)}|tojson }})'>
   {{ draft_banner() }}
   {% if not book %}
-  <div class="pill-group" style="margin-bottom: var(--gap)">
+  <div class="pill-group wrap" style="margin-bottom: var(--gap)">
     <a href="#" :class="mode === 'scan' && 'on'" @click.prevent="mode = 'scan'">📷 ISBN scannen</a>
     <a href="#" :class="mode === 'search' && 'on'" @click.prevent="mode = 'search'; stopCamera()">🔎 Suchen (ohne ISBN)</a>
     <a href="#" :class="mode === 'form' && 'on'" @click.prevent="mode = 'form'; stopCamera()">✍ Von Hand</a>

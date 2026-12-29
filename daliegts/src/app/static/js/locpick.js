@@ -233,7 +233,8 @@ window.addEventListener("lw:scan", (e) => {
 }, true);
 
 // Auswahl für ein Lagerort-Feld: Artikel und bisheriger Platz aus dem Formular (data-item, data-lot-loc), data-pick="look" für Such-/Zielfelder
-function lwPickField(inp, loc) {
+function lwPickOpts(inp) {
   const d = (inp.form && inp.form.dataset) || {};
-  return lwPick.resolve(loc, { want: inp.dataset.pick || "in", item: Number(d.item) || 0, from: Number(d.lotLoc) || 0 });
+  return { want: inp.dataset.pick || "in", item: Number(d.item) || 0, from: Number(d.lotLoc) || 0 };
 }
+function lwPickField(inp, loc) { return lwPick.resolve(loc, lwPickOpts(inp)); }

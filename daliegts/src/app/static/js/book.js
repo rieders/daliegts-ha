@@ -90,6 +90,10 @@ function bookApp(cfg) {
       toast("Unbekannter Code: " + code, 3500);
       this.focusScan();
     },
+    async pickLoc() {  // v0.38.36: Fach ohne Etikett wählen
+      const l = await lwPlace.pick({ item: this.item && this.item.id, from: this.lot && this.lot.location_id });
+      if (l) this.onLocation(await api("/api/v1/locations/" + l.id, undefined, "GET")); else this.focusScan();
+    },
     useResult(it) { this.results = []; this.onItem(it, null); },
 
     // ------------------------------------------------ Ablauf

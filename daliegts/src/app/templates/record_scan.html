@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/macros.html" import locpicker %}
 {% block title %}Platten scannen{% endblock %}
 {% block head %}<script src="/static/js/scan.js?v={{ APP_VERSION }}" defer></script><script src="/static/js/collection.js?v={{ APP_VERSION }}" defer></script><script src="/static/js/detect.js?v={{ APP_VERSION }}" defer></script>{% endblock %}
 {% block content %}
@@ -13,7 +14,7 @@
   <div class="card">
     <h2 class="mt0">Für diese Serie</h2>
     <div class="fields">
-      <div><label>Lagerort</label><input type="text" data-locpicker x-model="set.location" @change="lwFocus($refs.scan)" @keydown.enter.prevent="lwFocus($refs.scan)" placeholder="Lagerort: Code scannen oder Name tippen" autocomplete="off"></div>
+      <div><label>Lagerort</label>{{ locpicker(name="", attrs='x-model="set.location" @change="lwFocus($refs.scan)" @keydown.enter.prevent="lwFocus($refs.scan)"') }}</div>
       <div><label>Medium</label><select @change="lwFocus($refs.scan)" x-model="set.medium"><option value="">automatisch (aus dem Treffer)</option>{% for k, v in MEDIA_MEDIUMS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
       <div><label>Zustand Platte</label><select @change="lwFocus($refs.scan)" x-model="set.media_condition"><option value="">–</option>{% for k, v in GRADES.items() %}<option value="{{ k }}">{{ k }} – {{ v }}</option>{% endfor %}</select></div>
       <div><label>Zustand Hülle</label><select @change="lwFocus($refs.scan)" x-model="set.sleeve_condition"><option value="">–</option>{% for k, v in GRADES.items() %}<option value="{{ k }}">{{ k }} – {{ v }}</option>{% endfor %}</select></div>

@@ -1,5 +1,6 @@
 {# v0.38.32: ein Bestand mit Aktionen. l: JS-Ausdruck des Bestands, after: JS-Ausdruck (item) => … #}
 {% from "partials/mhd.html" import mhd_edit %}
+{% from "partials/macros.html" import locpicker %}
 {% macro food_lot(l, after, REASONS, head=true) -%}
 <div class="food-lot" x-data="foodLot({{ l }}, {{ after }})" :data-lot="lot.id" :class="lot.state">
   <div class="row spread top">
@@ -20,7 +21,7 @@
   <form class="row food-ask" x-show="ask === 'waste'" x-cloak @submit.prevent="act('waste', {reason})"><select x-model="reason" aria-label="Grund">{% for k, v in REASONS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select><button class="btn sm danger" :disabled="busy">Wegwerfen</button></form>
   <form class="row food-ask" x-show="['frozen', 'good'].includes(ask)" x-cloak @submit.prevent="act(ask, {expiry: date, location: ask === 'frozen' ? $el.querySelector('[data-locpicker]').value : ''})">
     <label class="inline">Neues Datum <input type="text" x-model="date" required placeholder="0327 oder 15.03.27" autocomplete="off" inputmode="numeric" style="width:150px"> <input type="date" :value="date" @change="date = $event.target.value" aria-label="Datum auswählen" style="width:auto"></label>
-    <span x-show="ask === 'frozen'"><input type="text" data-locpicker placeholder="neuer Ort, leer = wie bisher" aria-label="Neuer Lagerort"></span><button class="btn sm primary" :disabled="busy">Speichern</button></form>
+    <span x-show="ask === 'frozen'">{{ locpicker(name="", placeholder="neuer Ort, leer = wie bisher", attrs='aria-label="Neuer Lagerort"') }}</span><button class="btn sm primary" :disabled="busy">Speichern</button></form>
   {{ mhd_edit(KINDS, vision_active and me.can('items', 3)) }}
   {% endif %}
 </div>

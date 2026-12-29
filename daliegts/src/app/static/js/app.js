@@ -204,134 +204,6 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
-// v0.38.25: gescannter Ortscode im Feld (L-00012, auch mit falscher Tastaturbelegung, Etikett-Link, InvenTree-Etikett)
-const LW_ORT_CODE = /^L[-ß]?\d{1,9}$|\/s\/L-?\d+$|stocklocation/i;
-async function lwOrtCode(code) {
-  for (const c of scanVariants(code)) {
-    const l = await api("/api/v1/ort-code?code=" + encodeURIComponent(c), undefined, "GET").catch(() => null);
-    if (l) return l;
-  }
-  return null;
-}
-// Formular so abschicken, wie es Enter im Feld getan hätte (Standardknopf). Felder der Schnell-Neuanlage springen selbst weiter.
-function lwEnterSubmit(inp) {
-  const f = inp.form;
-  if (!f || inp.hasAttribute("data-qc")) return;
-  const b = [...f.elements].find((x) => (x.tagName === "BUTTON" || x.tagName === "INPUT") && x.type === "submit");
-  if (b) { if (!b.disabled) b.click(); } else f.requestSubmit();
-}
-
-// Lagerort-Auswahl mit Vorschlägen: <input data-locpicker name="location">
-// v0.38.10: eigene Vorschlagsliste statt <datalist> (die filtert selbst nach Teiltext und blendet Treffer wie
-// „Regal2 Fach7/3“ aus). Zeigt immer den vollen Pfad; ↑/↓ wählen, Enter übernimmt – bei genau einem Treffer direkt.
-function initLocPickers(root = document) {
-  root.querySelectorAll("input[data-locpicker]").forEach((inp) => {
-    if (inp._lp) return;
-    inp._lp = true;
-    inp.setAttribute("autocomplete", "off");
-    const ul = document.createElement("ul");
-    ul.className = "lp-sugg";
-    ul.setAttribute("role", "listbox");
-    ul.hidden = true;
-    document.body.appendChild(ul);
-    const st = { q: "", rows: [], idx: -1, timer: null, pending: null };
-    inp._lpState = st;
-    const close = () => { ul.hidden = true; st.idx = -1; };
-    const place = () => {
-      const r = inp.getBoundingClientRect();
-      ul.style.left = r.left + "px"; ul.style.top = r.bottom + 2 + "px"; ul.style.width = Math.max(r.width, 260) + "px";
-    };
-    const render = () => {
-      ul.innerHTML = "";
-      st.rows.forEach((row, i) => {
-        const li = document.createElement("li");
-        li.setAttribute("role", "option");
-        li.className = i === st.idx ? "on" : "";
-        li.innerHTML = '<span class="lp-p"></span> <span class="lp-c small muted"></span>';
-        li.querySelector(".lp-p").textContent = row.path;
-        li.querySelector(".lp-c").textContent = row.code;
-        li.addEventListener("mousedown", (e) => { e.preventDefault(); choose(row); });
-        ul.appendChild(li);
-      });
-      if (st.rows.length && document.activeElement === inp) { place(); ul.hidden = false; } else close();
-    };
-    const put = (loc) => {
-      inp.value = loc.code;
-      inp.dispatchEvent(new Event("input", { bubbles: true }));  // x-model
-      st.q = loc.code; st.rows = [loc];
-      inp._lpDone = loc.code;  // gewählt: Enter danach schickt ab, statt noch einmal zu fragen
-      if (typeof lwLocScan !== "undefined") lwLocScan.showPath(inp, loc.path);
-    };
-    const choose = async (row) => {
-      put(row);
-      close();
-      if (row.children && inp.dataset.pick !== "look") {  // v0.38.25: Ort mit Unterorten – Abbrechen lässt den gewählten Ort stehen
-        const sub = await lwPickField(inp, row);
-        if (sub && sub.id !== row.id) put(sub);
-      }
-      inp.dispatchEvent(new Event("change", { bubbles: true }));
-    };
-    // Handscanner tippt den Ortscode und Enter ins Feld: erst den Unterort wählen, dann weiter wie mit Enter
-    const enterCode = async (q) => {
-      const loc = await lwOrtCode(q);
-      if (inp.value.trim() !== q) return;
-      if (loc && loc.children) {
-        const sub = await lwPickField(inp, loc);
-        if (!sub) return;
-        put(sub);
-        inp.dispatchEvent(new Event("change", { bubbles: true }));
-      }
-      lwEnterSubmit(inp);
-    };
-    const load = (q) => {
-      const p = st.pending = fetch(lwUrl("/orte/suche?q=" + encodeURIComponent(q)), { credentials: "same-origin" })
-        .then((r) => (r.ok ? r.json() : []))
-        .then((rows) => { if (inp.value.trim() === q) { st.q = q; st.rows = rows; st.idx = -1; render(); } return rows; })
-        .catch(() => [])
-        .finally(() => { if (st.pending === p) st.pending = null; });
-      st.pendingQ = q;
-      return p;
-    };
-    inp.addEventListener("input", (e) => {
-      if (e.isTrusted) inp._lpDone = "";  // neu getippt oder gescannt
-      clearTimeout(st.timer);
-      const q = inp.value.trim();
-      if (q.length < 2 || /^L-\d{5}$/i.test(q)) { st.q = ""; st.rows = []; close(); return; }
-      st.timer = setTimeout(() => load(q), 180);
-    });
-    inp.addEventListener("keydown", async (e) => {
-      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-        if (!st.rows.length) return;
-        e.preventDefault();
-        if (ul.hidden) { render(); return; }
-        st.idx = e.key === "ArrowDown" ? Math.min(st.rows.length - 1, st.idx + 1) : Math.max(0, st.idx - 1);
-        render();
-      } else if (e.key === "Escape" && !ul.hidden) {
-        e.preventDefault(); close();
-      } else if (e.key === "Enter") {
-        const q = inp.value.trim();
-        if (!ul.hidden && st.idx >= 0) { e.preventDefault(); choose(st.rows[st.idx]); return; }
-        if (LW_ORT_CODE.test(q) && inp.dataset.pick !== "look" && q !== inp._lpDone && q !== inp.defaultValue) {
-          e.preventDefault(); clearTimeout(st.timer); close(); enterCode(q); return;
-        }
-        if (q.length < 2 || /^L-\d{5}$/i.test(q)) return;
-        if (st.q === q && !st.pending) {  // Vorschläge zu genau dieser Eingabe liegen vor
-          if (st.rows.length === 1 && st.rows[0].code !== q) { e.preventDefault(); choose(st.rows[0]); }
-          return;
-        }
-        e.preventDefault();  // noch nicht gesucht: jetzt suchen, bei genau einem Treffer übernehmen
-        clearTimeout(st.timer);
-        const rows = await (st.pending && st.pendingQ === q ? st.pending : load(q));  // nicht auf die Suche nach einer älteren Eingabe warten
-        if (inp.value.trim() === q && rows.length === 1) choose(rows[0]);
-      }
-    });
-    // v0.38.27: nur schließen, wenn der Cursor wirklich weg ist (nach der Unterort-Auswahl ist er gleich wieder im Feld)
-    inp.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== inp) close(); }, 120));
-    window.addEventListener("scroll", () => { if (!ul.hidden) place(); }, true);
-    window.addEventListener("resize", () => { if (!ul.hidden) place(); });
-  });
-}
-
 // Drag & Drop in Bäumen: <ul data-sortable-tree data-move-url="/orte/{id}/verschieben">
 function initTrees(root = document) {
   if (!window.Sortable) return;
@@ -386,7 +258,6 @@ function addParamRow(btn) {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
-  initLocPickers();
   initTrees();
   // /orte#ort-12: Ort im Baum aufklappen und hervorheben
   const m = location.hash.match(/^#ort-(\d+)$/);
@@ -398,7 +269,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
   if ("serviceWorker" in navigator && location.protocol === "https:" && !window.LW_PREFIX) navigator.serviceWorker.register("/sw.js").catch(() => {});
 });
-document.addEventListener("htmx:afterSwap", (e) => { initLocPickers(e.target); initTrees(e.target); });
+document.addEventListener("htmx:afterSwap", (e) => { initTrees(e.target); });
 document.addEventListener("htmx:responseError", (e) => {
   try { toast(JSON.parse(e.detail.xhr.responseText).detail); } catch (_) { toast("Fehler " + e.detail.xhr.status); }
 });

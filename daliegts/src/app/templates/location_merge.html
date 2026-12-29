@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/macros.html" import locpicker %}
 {% block title %}Zusammenführen: {{ loc.name }}{% endblock %}
 {% block content %}
 <div class="breadcrumb"><a href="/orte">Lagerorte</a> / <a href="/orte/{{ loc.id }}?ansicht=liste">{{ tc.path(loc.id) }}</a></div>
@@ -13,7 +14,7 @@
   </div>
   <div class="fields">
     <div style="grid-column:span 2"><label>{{ 'Ziel-Möbel (z. B. Kleinteilemagazin 2)' if modus == 'faecher' else 'Ziel-Lagerort' }}</label>
-      <input name="ziel" value="{{ ziel }}" data-locpicker data-pick="look" placeholder="Name, Pfad oder Code" required></div>
+      {{ locpicker(name="ziel", value=ziel, pick="look", required=True, placeholder="Name, Pfad oder Code") }}</div>
     {% if modus == 'faecher' %}
     <div><label>Quelle</label>
       <select name="praefix">

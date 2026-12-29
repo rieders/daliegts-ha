@@ -102,6 +102,11 @@ function unplacedPanel(cfg) {
       if (this.camOn) this.stopCamera();
     },
     camHint() { return { title: "Ziel-Etikett scannen", text: "Fach oder Lagerort" }; },  // Scanner der HA-App
+    async pickLoc() {  // v0.38.36: Ziel ohne Etikett – der Unterort ist im Dialog schon gewählt
+      if (this.camOn) this.stopCamera();
+      const l = await lwPlace.pick();
+      if (l) await this.choose(l.id, this.selectedIds(), this.partial, { ...l, children: 0 });
+    },
     async handle(code) {  // gescannter Code (Kamera oder Handscanner)
       try {
         const t = await api("/api/v1/ohne-lagerort/ziel?code=" + encodeURIComponent(code), undefined, "GET");

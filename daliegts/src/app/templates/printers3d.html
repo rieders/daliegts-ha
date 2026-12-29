@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/macros.html" import locpicker %}
 {% block title %}3D-Drucker{% endblock %}
 {% block content %}
 {% from "partials/reprint.html" import reprint with context %}
@@ -185,7 +186,7 @@
           <div><label>Farbe</label><input name="farbe" placeholder="z. B. schwarz"></div>
           <div><label>Marke</label><input name="marke" placeholder="z. B. Creality Hyper"></div>
           <div><label>Restgewicht (g)</label><input name="gramm" inputmode="decimal" value="1000"></div>
-          <div style="grid-column:span 2"><label>Lagerort (optional)</label><input name="ort" data-locpicker placeholder="z. B. Filamentregal"></div>
+          <div style="grid-column:span 2"><label>Lagerort (optional)</label>{{ locpicker(name="ort", placeholder="z. B. Filamentregal") }}</div>
           {% if me.can('labels') %}<div style="grid-column:span 2"><label>Etiketten</label>
             <div class="row" style="gap:6px;flex-wrap:nowrap"><select name="etiketten" style="flex:1">
               <option value="beide" {{ 'selected' if label_printers }}>2 Etiketten: Spule + Verpackung</option><option value="spule">nur Spule</option><option value="verpackung">nur Verpackung</option><option value="" {{ 'selected' if not label_printers }}>keine (später drucken)</option></select>

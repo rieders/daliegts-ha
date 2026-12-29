@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.38.36 – 2026-12-29
+
+### 📍 Lagerort überall gleich auswählen
+- **Eine Ort-Auswahl für alle Stellen:** Tippen mit Vorschlägen (Name, Code, zugeordnetes Etikett, Pfad-Teile wie „sideboard b1“), „📍 Ort wählen“ (Favoriten, die fünf zuletzt benutzten, Durchklicken Raum › Möbel › Fach mit Raster) und 📷. Am PC mit Pfeiltasten und Enter, am Handy antippen. Ein automatischer Test prüft jedes Lagerort-Feld.
+- **Der aktive Ort aus „Hier einbuchen“ steht oben.**
+- **Nur eindeutige Orte:** Unter dem Feld steht der volle Pfad. Bei Unbekanntem oder Mehrdeutigem kommt dort eine Meldung, und das Absenden ist gesperrt.
+- **„📍 Ort wählen“ auch ohne Eingabefeld:** im Scanner (Einlagern, Umlagern, Entnehmen, Inventur), in „Buchen“ und bei „Ohne Lagerort“.
+- Behoben: Am unteren Bildschirmrand öffnete sich die Vorschlagsliste außerhalb des Bilds, z. B. beim Sammel-Umlagern. In den Dialogen unter „Lagerorte“ lag sie hinter dem Dialog. Beim Erfassen und Einfrieren von Lebensmitteln fehlten Vorschläge und Kamera.
+
+### 🔀 Sammel-Umlagern
+- **Vorschau vor dem Ausführen:** „2 Bestände → Zuhause › Stube › IKEA Sideboard › B2“. Ohne gültiges Ziel ist „Ausführen“ gesperrt.
+- **Rückgängig** für die letzte eigene Sammel-Umlagerung, 24 Stunden lang über der Artikelliste. Wurde seitdem etwas davon weiter gebucht, bleibt alles, wie es ist.
+
 ## v0.38.35 – 2026-12-29
 
 ### 🏪 Lieferanten nach Bereich

@@ -134,7 +134,7 @@ function foodScan(cfg) {
       if (r.status === "location") {
         const l = await this.pickSub(r.location, {});
         if (!l) return;
-        if (lwPlace.on()) await lwPlace.set(l); else { this.location = l.code; toast("📍 Lagerort: " + (l.path || l.name)); }
+        if (lwPlace.on()) await lwPlace.set(l); else { this.location = l.code; lwLoc.note(l); toast("📍 Lagerort: " + (l.path || l.name)); }
       } else if (r.status === "other") this.note = `„${r.name}“ ist kein Lebensmittel.`;
       else if (r.status === "known") {
         this.lotId = r.lot; this.form = null; this.item = r.item;

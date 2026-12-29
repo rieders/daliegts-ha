@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..models import Item, Loan, Location, StockLot
 from ..security import check, require
-from ..services import audit, labelqueue
+from ..services import audit, bulkmove, labelqueue
 from ..services import stock as stocksvc
 from ..services.codes import TEST_PRINT_HINT, CodeConflict, add_item_code, add_location_alias, add_lot_code, check_free, is_test_print, resolve
 from ..services.items import catalog_search, create_from_catalog, create_item, image_url, reindex
@@ -523,6 +523,20 @@ def api_move(body: MoveBody, db: Session = Depends(get_db), ctx=Depends(require(
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
     raise HTTPException(400, "lot_id oder from_location_id angeben")
+
+
+class BulkPreviewBody(BaseModel):
+    items: list[int]
+    location_id: int
+
+
+@router.post("/stock/sammel-vorschau")
+def api_bulk_preview(body: BulkPreviewBody, db: Session = Depends(get_db), ctx=Depends(require("stock", 2))):
+    """v0.38.36: Was würde die Sammel-Umlagerung tun? „2 Bestände → Zuhause › Stube › B2“."""
+    loc = db.get(Location, body.location_id)
+    if loc is None:
+        raise HTTPException(404, "Lagerort nicht gefunden")
+    return bulkmove.preview(db, list(db.scalars(select(Item).where(Item.id.in_(body.items[:1000])))), loc)
 
 
 class UndoBody(BaseModel):

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/macros.html" import locpicker %}
 {% block title %}Sammlung scannen{% endblock %}
 {% block head %}{% for js in ('scan', 'collection', 'detect') %}<script src="/static/js/{{ js }}.js?v={{ APP_VERSION }}" defer></script>{% endfor %}{% endblock %}
 {% block content %}
@@ -9,7 +10,7 @@
 <h1>Sammlung scannen</h1>
 <div x-data='collScan({{ {"location": preset_location, "camAutostart": cam_autostart}|tojson }})'>
   <div class="card">
-    <div class="fields"><div><label>Lagerort für den Stapel</label><input type="text" data-locpicker x-model="set.location" @keydown.enter.prevent="focusScan()" placeholder="Lagerort: Code scannen oder Name tippen" autocomplete="off"></div></div>
+    <div class="fields"><div><label>Lagerort für den Stapel</label>{{ locpicker(name="", attrs='x-model="set.location" @keydown.enter.prevent="focusScan()"') }}</div></div>
     <label class="inline small" style="margin-top:6px"><input type="checkbox" x-model="set.auto_save"> automatisch speichern, wenn der Treffer eindeutig ist</label>
   </div>
   <div class="card">

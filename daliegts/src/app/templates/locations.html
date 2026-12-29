@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/macros.html" import locpicker %}
 {% block title %}Lagerorte{% endblock %}
 {% block head %}<script src="/static/vendor/sortable-1.15.7.min.js" defer></script>
 <script>
@@ -20,7 +21,7 @@ function locTree() {
       const furniture = ["magazin", "regal", "schrank", "sortierbox", "kiste"].includes(n.type);
       this.addType = mode === "add" ? (furniture ? "fach" : (n.id ? "sonstiges" : "raum")) : this.addType;
       this.$refs.dlg.showModal();
-      this.$nextTick(() => { if (mode === "add") this.$refs.addName.focus(); if (mode === "move") this.$refs.moveInput.focus(); initLocPickers(this.$refs.dlg); });
+      this.$nextTick(() => { if (mode === "add") this.$refs.addName.focus(); if (mode === "move") this.$refs.moveInput.focus(); });
     },
     title() {
       return { add: "Neuer Ort in „" + this.node.name + "“", move: "„" + this.node.name + "“ verschieben", del: "„" + this.node.name + "“ löschen" }[this.mode] || "";
@@ -95,7 +96,7 @@ function tplPreview(data, canCreate) {
       this.parent = parent || null; this.err = "";
       this.$refs.tname.value = this.sel.short;
       this.$refs.tdlg.showModal();
-      this.$nextTick(() => { if (!parent) initLocPickers(this.$refs.tdlg); this.$refs.tname.focus(); this.$refs.tname.select(); });
+      this.$nextTick(() => { this.$refs.tname.focus(); this.$refs.tname.select(); });
     },
     async create() {
       this.busy = true; this.err = "";
@@ -189,7 +190,7 @@ body.tpl-dragging .tree summary.node,body.tpl-dragging .tree div.node{outline:1p
       <!-- Verschieben -->
       <form x-show="mode === 'move'" @submit.prevent="doMove()">
         <label>Neuer übergeordneter Ort (Name, Pfad oder Code)</label>
-        <input x-model="moveTarget" data-locpicker data-pick="look" x-ref="moveInput" placeholder="z. B. Hobbyraum / Regalwand">
+        {{ locpicker(name="", pick="look", root=True, placeholder="z. B. Hobbyraum / Regalwand", attrs='x-model="moveTarget" x-ref="moveInput"') }}
         <p class="small muted">Alles darunter (Fächer, Inhalt, Etiketten) wandert mit.</p>
         <div class="row"><button class="btn primary">Verschieben</button><button type="button" class="btn" @click="moveTarget = '/'; doMove()">Auf oberste Ebene</button></div>
       </form>
@@ -199,7 +200,7 @@ body.tpl-dragging .tree summary.node,body.tpl-dragging .tree div.node{outline:1p
         <p>„<b x-text="node.name"></b>“ <span x-show="node.kids > 0" x-text="'und ' + node.kids + ' Unterorte'"></span> endgültig löschen?</p>
         <template x-if="node.lots > 0">
           <div><label x-text="'Inhalt (' + node.lots + ' Bestände) verschieben nach'"></label>
-            <input name="target" data-locpicker data-pick="look" required placeholder="Ziel-Lagerort (Name, Pfad oder Code)">
+            {{ locpicker(name="target", pick="look", required=True, placeholder="Ziel-Lagerort (Name, Pfad oder Code)") }}
             <p class="small muted">Ohne Ziel lässt sich ein Ort mit Inhalt nicht löschen – so geht nichts verloren.</p></div>
         </template>
         <button class="btn warn">🗑 Löschen</button>
@@ -259,11 +260,11 @@ body.tpl-dragging .tree summary.node,body.tpl-dragging .tree div.node{outline:1p
           <label>Name des Möbels</label><input name="name" x-ref="tname" required>
           <template x-if="parent"><div>
             <input type="hidden" name="parent_id" :value="parent.id">
-            <p style="margin:10px 0 0">Ort: <b x-text="parent.name"></b> <a href="#" class="small" @click.prevent="parent = null; $nextTick(() => initLocPickers($refs.tdlg))">anderer Ort</a></p>
+            <p style="margin:10px 0 0">Ort: <b x-text="parent.name"></b> <a href="#" class="small" @click.prevent="parent = null">anderer Ort</a></p>
           </div></template>
           <template x-if="!parent"><div>
             <label>Ort, in dem das Möbel stehen soll</label>
-            <input name="ziel" data-locpicker data-pick="look" placeholder="Name, Pfad oder Code, z. B. Keller / Regalwand">
+            {{ locpicker(name="ziel", pick="look", root=True, placeholder="Name, Pfad oder Code, z. B. Keller / Regalwand") }}
             <p class="small muted">Leer lassen = oberste Ebene.</p>
           </div></template>
           <p class="note err" x-show="err" x-text="err" style="margin-top:8px"></p>

@@ -1,5 +1,5 @@
 // v0.38.9: Kamera-Scan direkt im Lagerort-Feld.
-// Neben jedem <input data-locpicker> ein Knopf „📷“: öffnet den Scanner in der Seite (BarcodeDetector/ZXing aus scan.js,
+// Knopf „📷“ der Ort-Auswahl (locfield.js): öffnet den Scanner in der Seite (BarcodeDetector/ZXing aus scan.js,
 // Rückkamera bevorzugt, Kamera-Auswahl bei mehreren – gemerkt). Erkannt werden DaLiegt’s-Ortscodes (L-…),
 // InvenTree-Etiketten ({"stocklocation": n}) und Alias-Codes. Gefundener Ort -> ins Feld, voller Pfad darunter.
 // Formulare mit data-scan-book="add|move" bieten „Nach dem Scan gleich einlagern“ (gemerkt) – mit Rückgängig.
@@ -22,42 +22,8 @@ function lwLoadScanJs() {
 
 function lwScanBookOn() { try { return localStorage.getItem(LW_SCAN_BOOK) === "1"; } catch (_) { return false; } }
 
-// --------------------------------------------------------------- Knopf an jedes Lagerort-Feld
-function initLocScan(root = document) {
-  root.querySelectorAll("input[data-locpicker]").forEach((inp) => {
-    if (inp._ls || inp.hasAttribute("data-noscan")) return;
-    inp._ls = true;
-    const wrap = document.createElement("span");
-    wrap.className = "lp-wrap" + (inp.classList.contains("grow") ? " grow" : "");
-    inp.before(wrap);
-    wrap.append(inp);
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "btn lp-scan";
-    btn.textContent = "📷";
-    btn.title = "Lagerort-Etikett mit der Kamera scannen";
-    btn.setAttribute("aria-label", "Lagerort per Kamera scannen");
-    btn.addEventListener("click", (e) => { e.preventDefault(); lwLocScan.open(inp); });
-    wrap.append(btn);
-    inp.addEventListener("input", (e) => { if (e.isTrusted) lwLocScan.showPath(inp, ""); });
-  });
-}
-
 const lwLocScan = {
   ui: null, input: null, scanner: null, busy: false,
-
-  showPath(inp, path) {
-    const wrap = inp.closest(".lp-wrap") || inp;
-    let p = wrap.nextElementSibling;
-    if (!p || !p.classList.contains("lp-path")) {
-      if (!path) return;
-      p = document.createElement("div");
-      p.className = "lp-path small";
-      wrap.after(p);
-    }
-    p.textContent = path ? "📍 " + path : "";
-    p.hidden = !path;
-  },
 
   build() {
     const bg = document.createElement("div");
@@ -108,6 +74,7 @@ const lwLocScan = {
     const canBook = !!(form && form.dataset.scanBook);
     this.ui.book.hidden = !canBook;
     this.ui.bookCb.checked = canBook && lwScanBookOn();
+    (inp.closest("dialog[open]") || document.body).append(this.ui.bg);  // über einem offenen Dialog liegt nur, was in ihm steht
     this.ui.bg.classList.add("open");
     document.body.classList.add("ls-open");
     window.dispatchEvent(new CustomEvent("lw:locscan", { detail: "open" }));
@@ -194,10 +161,7 @@ const lwLocScan = {
         loc = await lwPickField(inp, j);
         if (!loc) { this.close(); inp.blur(); return; }
       }
-      inp.value = loc.code;
-      inp._lpDone = loc.code;
-      inp.dispatchEvent(new Event("input", { bubbles: true }));  // x-model; kein „change“ (würde fokussieren -> Tastatur)
-      this.showPath(inp, loc.path);
+      lwLoc.put(inp, loc);  // kein „change“ (würde fokussieren -> Tastatur)
       this.close();
       inp.blur();
       if (book) await this.book(form, loc);
@@ -255,5 +219,4 @@ function lwScanUndoSnack() {
   });
 }
 
-document.addEventListener("DOMContentLoaded", () => { initLocScan(); lwScanUndoSnack(); });
-document.addEventListener("htmx:afterSwap", (e) => initLocScan(e.target));
+document.addEventListener("DOMContentLoaded", lwScanUndoSnack);

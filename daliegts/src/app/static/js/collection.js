@@ -959,7 +959,7 @@ function recordScan(cfg) {
         if (r.status === "location") {
           const l = await lwPick.resolve({ id: r.id, code: r.location, path: r.path, children: r.children }, {});  // v0.38.25
           if (l && lwPlace.on()) await lwPlace.set(l);
-          else if (l) { this.set.location = l.code; toast("📍 Lagerort für die Serie: " + l.path); }
+          else if (l) { this.set.location = l.code; lwLoc.note(l); toast("📍 Lagerort für die Serie: " + l.path); }
         } else if (r.status === "saved") {
           this.done.unshift({ ...r.record, status: body.duplicate === "new" ? "copy" : "neu" });
           beep();

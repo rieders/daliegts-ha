@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/macros.html" import locpicker %}
 {% block title %}Lebensmittel scannen{% endblock %}
 {% block head %}{% for js in ('scan', 'detect', 'food') %}<script src="/static/js/{{ js }}.js?v={{ APP_VERSION }}" defer></script>{% endfor %}{% endblock %}
 {% block content %}
@@ -38,7 +39,7 @@
     <div class="fields">
       <div><label>Menge</label><div class="row" style="flex-wrap:nowrap"><input name="quantity" x-model="form.quantity" inputmode="decimal" style="min-width:60px"><select x-model="form.unit" :disabled="!!form.item_id" aria-label="Einheit" style="width:auto">{% for u in ('Stk', 'Pck', 'g', 'kg', 'ml', 'l') %}<option>{{ u }}</option>{% endfor %}</select></div></div>
       <div x-show="!['g', 'kg', 'ml', 'l'].includes(form.unit)"><label>Inhalt je Packung</label><input name="pack" x-model="form.pack" placeholder="500 g" autocomplete="off"></div>
-      <div><label>Lagerort</label><input type="text" name="ort" data-locpicker x-model="location" placeholder="Lagerort: Code scannen oder Name tippen" autocomplete="off"></div>
+      <div><label>Lagerort</label>{{ locpicker(name="ort", attrs='x-model="location"') }}</div>
       <div><label>Zutatenname (fürs Rezeptbuch)</label><input name="ingredient" x-model="form.ingredient" list="zutaten" placeholder="wird vorgeschlagen, z. B. Nudeln" autocomplete="off"></div>
     </div>
     <div style="margin-top:8px">{{ labelopt() }}</div>

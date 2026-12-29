@@ -30,8 +30,13 @@
 {%- else %}<span class="muted">ohne Ort</span>{% endif -%}
 {%- endmacro %}
 
-{% macro locpicker(name="location", value="", placeholder="Lagerort: Code scannen oder Name tippen", required=False, pick="") -%}
-<input type="text" name="{{ name }}" value="{{ value }}" data-locpicker {% if pick %}data-pick="{{ pick }}" {% endif %}placeholder="{{ placeholder }}" {{ 'required' if required }}>
+{# Die Ort-Auswahl (v0.38.36, static/js/locfield.js) – für jedes Feld, in das ein Lagerort gehört; tests/test_v03836.py prüft das.
+   pick="look": Such-/Zielfeld, fragt nicht nach dem Unterort. root: „/“ = oberste Ebene erlaubt. attrs: weitere Attribute (x-model …) #}
+{% macro locpicker(name="location", value="", placeholder="Lagerort: Code scannen oder Name tippen", required=False, pick="", root=False, attrs="") -%}
+<span class="lp-wrap"><input type="text" {% if name %}name="{{ name }}" value="{{ value }}" {% endif %}data-locpicker {% if pick %}data-pick="{{ pick }}" {% endif %}{% if root %}data-root {% endif %}placeholder="{{ placeholder }}" autocomplete="off" {{ 'required' if required }} {{ attrs|safe }}>
+<button type="button" class="btn lp-choose" title="Zuletzt benutzte, Favoriten, Durchklicken, Raster">📍 Ort wählen</button>
+<button type="button" class="btn lp-scan" title="Lagerort-Etikett mit der Kamera scannen" aria-label="Lagerort per Kamera scannen">📷</button></span>
+<div class="lp-path small" role="status" hidden></div>
 {%- endmacro %}
 
 {# Bestellstatus eines Artikels: 📦 bestellt / 🛒 zu bestellen (aus der Einkaufsliste) #}

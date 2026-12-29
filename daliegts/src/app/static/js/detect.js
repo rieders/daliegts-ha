@@ -110,7 +110,7 @@ function collScan(cfg) {
         if (r.status === "location") {
           const l = await lwPick.resolve(r.location, {});
           if (l && lwPlace.on()) await lwPlace.set(l);
-          else if (l) { this.set.location = l.code; toast("📍 Lagerort für den Stapel: " + l.path); }
+          else if (l) { this.set.location = l.code; lwLoc.note(l); toast("📍 Lagerort für den Stapel: " + l.path); }
         } else if (r.status === "known") this.ask({ kind: "known", label, known: r, code: job.code });
         else if (r.status === "label") this.ask({ kind: "label", label, code: job.code });
         else if (r.kind && r.sure && this.set.auto_save) await this.save({ res: r, kind: r.kind, hit: r.kind === "book" ? r.book : r[r.kind].hits[0], dup: job.dup });

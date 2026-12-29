@@ -286,12 +286,12 @@ function scanApp(cfg) {
     placeId: 0,  // aktiver Ort „Hier einbuchen“ (v0.38.31)
     manualCode: "", searchResults: [], hand: false,  // hand: bereit für den Handscanner, keine Kamera (v0.38.24)
     item: null, loc: null, lot: null, target: null, moveWhole: null, unknownCode: null, unknownLabel: null, found: null, detecting: false, qty: 1, checked: {},
-    qc: { name: "", key: "", catalog: [], category: "", location: "", locationPath: "", qty: 1, barcode: "" },
+    qc: { name: "", key: "", catalog: [], category: "", location: "", qty: 1, barcode: "" },
     assign: { furniture: null, options: [], cells: [], idx: 0, rule: "rows", rules: {}, suggested: "", saved: false, started: false,
               history: [], msg: "", warn: "", conflict: null, seqInput: "", confirmTakeover: false, backupDone: false, stats: null },
 
     init() {
-      const place = (st) => { this.placeId = st ? st.id : 0; if (st) { this.qc.location = st.code; this.qc.locationPath = st.path; } };
+      const place = (st) => { this.placeId = st ? st.id : 0; if (st) { this.qc.location = st.code; lwLoc.note(st); } };
       place(lwPlace.on() ? lwPlace.st : null);
       window.addEventListener("lw:place", (e) => place(e.detail));
       window.addEventListener("lw:place-undo", () => { this.item = null; });
@@ -368,6 +368,13 @@ function scanApp(cfg) {
       if (loc.children && (this.hand || lwScanDevice() === "hand") && m !== "neu") this.focusField();
       return l;
     },
+    // v0.38.36: Ort ohne Etikett – in „Info“/„Neu“ der aktive Ort („Hier einbuchen“), sonst der Ort für den laufenden Schritt
+    async pickLoc() {
+      if (["info", "neu", "zuordnen"].includes(this.mode)) return lwPlace.choose();
+      const moving = this.mode === "umlagern" && this.lot;
+      const l = await lwPlace.pick({ item: ((moving ? { id: this.lot.item_id } : this.item) || {}).id, from: moving ? this.lot.location_id : 0 });
+      if (l) this.onLocation(await api("/api/v1/locations/" + l.id, undefined, "GET"));
+    },
     // Etiketten-Modus ohne gewähltes Möbel: das Etikett des Möbels (oder des Regals, in dem es steht) wählt es aus
     async furnitureScan(code) {
       const r = await scanResolve(code);
@@ -383,7 +390,7 @@ function scanApp(cfg) {
       if (this.mode === "neu") {
         const r = await api("/api/v1/resolve?code=" + encodeURIComponent(code), undefined, "GET").catch(() => null);
         if (r && r.hint) { toast(r.hint, 8000); return; }
-        if (r && r.kind === "location") { const l = await this.chooseLoc(r.location); if (l && lwPlace.on()) await lwPlace.set(l); else if (l) { this.qc.location = l.code; this.qc.locationPath = l.path; } }
+        if (r && r.kind === "location") { const l = await this.chooseLoc(r.location); if (l && lwPlace.on()) await lwPlace.set(l); else if (l) { this.qc.location = l.code; lwLoc.note(l); } }
         else if (typed && !this.qc.name) { this.qc.name = code; this.catalogSearch(); }
         else this.qc.barcode = code;
         return;
@@ -540,7 +547,7 @@ function scanApp(cfg) {
     assignAliasToLot(code) { return this.assignAliasTo({ lot_id: this.lot.id, code }, "Code dem Bestand zugeordnet"); },
 
     // ------------------------------------------------ Schnell-Neuanlage
-    startQuickCreate(code, name) { this.mode = "neu"; this.qc.barcode = code; if (name) { this.qc.name = name; this.qc.key = ""; } this.unknownCode = this.found = null; if (this.loc) { this.qc.location = this.loc.code; this.qc.locationPath = this.loc.path; } },
+    startQuickCreate(code, name) { this.mode = "neu"; this.qc.barcode = code; if (name) { this.qc.name = name; this.qc.key = ""; } this.unknownCode = this.found = null; if (this.loc) { this.qc.location = this.loc.code; lwLoc.note(this.loc); } },
     async catalogSearch() {
       this.qc.key = "";
       if (this.qc.name.trim().length < 2) { this.qc.catalog = []; return; }
@@ -569,7 +576,7 @@ function scanApp(cfg) {
         const r = await api("/api/v1/items/quick", fd);
         lwLabel.toast("✔ angelegt: " + r.item.name, r.label);
         lwPlace.refresh();
-        this.qc = { name: "", key: "", catalog: [], category: this.qc.category, location: this.qc.location, locationPath: this.qc.locationPath, qty: 1, barcode: "" };
+        this.qc = { name: "", key: "", catalog: [], category: this.qc.category, location: this.qc.location, qty: 1, barcode: "" };
         this.$refs.photo.value = "";
         const pv = document.getElementById("qc-preview");
         if (pv) { pv.hidden = true; pv.textContent = ""; }

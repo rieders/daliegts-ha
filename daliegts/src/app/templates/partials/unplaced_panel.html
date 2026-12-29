@@ -33,6 +33,7 @@
   <div class="up-pickbar" x-show="picking" x-cloak role="status">
     <div><b x-text="nSel + (nSel === 1 ? ' Bestand' : ' Bestände')"></b>: Ziel antippen (Fach, Ort im Baum) oder Fach-Etikett scannen</div>
     <div class="row">
+      <button type="button" class="btn sm" @click="pickLoc()">📍 Ort wählen</button>
       <button type="button" class="btn sm" @click="toggleCamera()" x-text="camOn ? 'Kamera aus' : '📷 Etikett scannen'"></button>
       <button type="button" class="btn sm" @click="open = true; picking = false; document.body.classList.remove('lw-picking')">Auswahl ändern</button>
       <button type="button" class="btn sm warn" @click="cancel()">Abbrechen</button>

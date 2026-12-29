@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/macros.html" import locpicker %}
 {% block title %}Scannen{% endblock %}
 {% block head %}<script src="/static/js/scan.js?v={{ APP_VERSION }}" defer></script><script src="/static/js/detect.js?v={{ APP_VERSION }}" defer></script>{% endblock %}
 {% block content %}
@@ -18,7 +19,7 @@
   <div class="card" style="margin-top:10px">
     <div class="row spread"><b x-text="prompt()"></b>
       <div class="row">
-        <button type="button" class="btn sm" x-show="caps.canStock" data-place-choose title="Ort zum Einbuchen wählen, auch ohne Etikett">📍 Ort wählen</button>
+        <button type="button" class="btn sm" x-show="caps.canStock" @click="pickLoc()" title="Ort ohne Etikett wählen: zuletzt benutzte, Favoriten, Durchklicken">📍 Ort wählen</button>
         <button class="btn sm" @click="toggleCamera()" x-text="camOn ? '⏹ Kamera' : '📷 Kamera'"></button>
         <button class="btn sm" x-show="camOn && torchAvailable" @click="toggleTorch()">🔦</button>
       </div>
@@ -160,7 +161,7 @@
     </div>
     <label>Kategorie (wenn nicht aus Katalog)</label>
     <select x-model="qc.category" data-qc><option value="">–</option>{% for id, p in cats %}<option value="{{ id }}">{{ p }}</option>{% endfor %}</select>
-    <label>Lagerort</label><div class="row"><input x-model="qc.location" data-qc data-locpicker placeholder="Lagerort: Code scannen oder Name tippen" class="grow"><span class="small muted" x-text="qc.locationPath"></span></div>
+    <label>Lagerort</label>{{ locpicker(name="", attrs='x-model="qc.location" data-qc') }}
     <label>Menge</label><input type="number" x-model="qc.qty" step="any" min="0" data-qc>
     <button class="btn primary big" style="margin-top:10px;width:100%">Anlegen</button>
     </form>

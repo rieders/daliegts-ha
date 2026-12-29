@@ -12,7 +12,7 @@ from ..db import get_db
 from ..models import (Attachment, Equivalent, Footprint, Item, ItemParameter, Loan, Location, Manufacturer, ParameterTemplate,
                       PriceInfo, StockLot, StockMovement, SupplierPart, User)
 from ..security import check, current, get_setting, require
-from ..services import audit, labelqueue
+from ..services import audit, bulkmove, labelqueue
 from ..services import stock as stocksvc
 from ..services import walls
 from ..services.codes import CodeConflict, add_item_code, add_lot_code, check_free, list_foreign, resolve
@@ -28,12 +28,12 @@ from ..web import back, flash, flash_label, redirect, render
 router = APIRouter()
 
 
-def resolve_location(db: Session, value: str | int | None) -> int | None:
-    """Akzeptiert ID, interner Code, gescannter Code oder exakten Pfad."""
+def resolve_location(db: Session, value: str | int | None, ids: bool = True) -> int | None:
+    """Akzeptiert ID, interner Code, gescannter Code oder exakten Pfad. ids=False: getippte Zahl ist ein Name („12“), keine ID."""
     if value in (None, ""):
         return None
     v = str(value).strip()
-    if v.isdigit() and db.get(Location, int(v)):
+    if ids and v.isdigit() and db.get(Location, int(v)):
         return int(v)
     r = resolve(db, v)
     if r.kind == "location":
@@ -551,13 +551,8 @@ async def bulk(request: Request, db: Session = Depends(get_db), ctx=Depends(requ
             target = resolve_location(db, str(f.get("ziel") or ""))
             if target is None:
                 raise ValueError("Ziel-Lagerort nicht gefunden.")
-            n = 0
-            for item in items:
-                for lot in list(item.lots):
-                    if lot.location_id != target:
-                        stocksvc.move_stock(db, lot, target, None, ctx.user_id, "Sammel-Umlagerung")
-                        n += 1
-            msg = f"{n} Bestände von {len(items)} Artikeln nach „{db.get(Location, target).name}“ umgelagert."
+            entry = bulkmove.run(db, items, db.get(Location, target), ctx.user_id)
+            msg = f"Umgelagert: {entry.summary}." if entry else "Nichts zu tun – alles liegt schon dort."
         elif action == "kategorie":
             check(ctx, "items", 2)
             raw = str(f.get("kategorie") or "")
@@ -593,6 +588,20 @@ async def bulk(request: Request, db: Session = Depends(get_db), ctx=Depends(requ
         return back(request, "/suche")
     db.commit()
     flash(request, msg)
+    return back(request, "/suche")
+
+
+@router.post("/artikel/sammel/{entry_id}/rueckgaengig")
+def bulk_undo(entry_id: int, request: Request, db: Session = Depends(get_db), ctx=Depends(require("stock", 2))):
+    """v0.38.36: letzte Sammel-Umlagerung zurücknehmen."""
+    try:
+        text = bulkmove.undo(db, entry_id, ctx.user_id)
+    except stocksvc.StockError as e:
+        db.rollback()
+        flash(request, str(e), "err")
+        return back(request, "/suche")
+    db.commit()
+    flash(request, "↶ Zurückgenommen: " + text)
     return back(request, "/suche")
 
 

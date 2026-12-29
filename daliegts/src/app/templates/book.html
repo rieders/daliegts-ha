@@ -25,6 +25,7 @@
     <form class="row" style="margin-top:8px" @submit.prevent="submitScan()">
       <input x-ref="scan" x-model="code" class="grow book-input" placeholder="Barcode scannen – oder Name/Code tippen" autocomplete="off" data-autofocus>
       <button class="btn">OK</button>
+      <button type="button" class="btn" @click="pickLoc()" title="Fach ohne Etikett wählen: zuletzt benutzte, Favoriten, Durchklicken">📍 Ort wählen</button>
     </form>
 
     <div class="itemlist" x-show="results.length" style="margin-top:8px">

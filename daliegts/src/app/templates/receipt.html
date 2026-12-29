@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/macros.html" import locpicker %}
 {% block title %}{{ title }}{% endblock %}
 {% block head %}<script src="/static/js/prices.js?v={{ APP_VERSION }}" defer></script>{% endblock %}
 {% block content %}
@@ -24,7 +25,7 @@
   </div>
   {% if r and me.can('stock', 2) %}<div class="card" x-show="lines.some((l) => l.status === 'mapped' && !l.stocked)" x-cloak><h2 class="mt0">Als Vorrat einbuchen</h2><p class="small muted">Das MHD trägst du danach unter Vorräte nach.</p>
     <template x-for="l in lines.filter((l) => l.status === 'mapped' && !l.stocked)" :key="l.id"><label class="inline" style="display:block"><input type="checkbox" :value="l.id" x-model.number="pick"> <span x-text="l.item.name + ' (' + priceIn(l.qty) + ' ' + l.unit + ')'"></span></label></template>
-    <div class="row" style="margin-top:8px"><input type="text" data-locpicker x-model="place" placeholder="Lagerort (optional)" autocomplete="off"><button type="button" class="btn primary" :disabled="busy || !pick.length" @click="stock()">Einbuchen</button></div></div>{% endif %}
+    <div class="row" style="margin-top:8px">{{ locpicker(name="", placeholder="Lagerort (optional)", attrs='x-model="place"') }}<button type="button" class="btn primary" :disabled="busy || !pick.length" @click="stock()">Einbuchen</button></div></div>{% endif %}
   {% if r and r.lines and edit %}<form method="post" action="/preise/bon/{{ r.id }}/loeschen" style="margin-top:12px"><button class="btn danger sm" data-confirm="Bon mit allen Preisen daraus löschen?">🗑 Bon löschen</button></form>{% endif %}
 </div>
 {% endblock %}

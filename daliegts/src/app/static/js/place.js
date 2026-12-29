@@ -1,17 +1,20 @@
 // v0.38.31: „Hier einbuchen“ – aktiver Lagerort dieses Geräts. Leiste oben auf jeder Seite, gilt bis ✕ oder bis zu einem anderen Ort.
 //   lwPlace.on() / lwPlace.code()     aktiv? / Ortscode zum Vorbelegen
 //   lwPlace.set(ort)                  aktivieren bzw. wechseln, ort: { id, name, path?, code? }
-//   lwPlace.choose()                  Auswahl ohne Etikett: Suche, zuletzt benutzt, Favoriten, Durchklicken
+//   lwPlace.choose()                  aktiven Ort ohne Etikett wählen: Suche, zuletzt benutzt, Favoriten, Durchklicken
+//   await lwPlace.pick(o)             derselbe Dialog für ein Feld oder eine Buchung (v0.38.36): gewählter Ort oder null
 //   lwPlace.refresh()                 Zähler neu holen (nach einer Buchung)
 "use strict";
 
 const lwPlace = {
   KEY: "lw-place", RECENT: "lw-place-recent",
-  st: null, live: null, dlg: null,
+  st: null, live: null, dlg: null, done: null, opts: null,
 
   load() { try { this.st = JSON.parse(localStorage.getItem(this.KEY) || "null"); } catch (_) { this.st = null; } },
   store() { try { if (this.st) localStorage.setItem(this.KEY, JSON.stringify(this.st)); else localStorage.removeItem(this.KEY); } catch (_) { /* privat */ } },
   recent() { try { return JSON.parse(localStorage.getItem(this.RECENT) || "[]"); } catch (_) { return []; } },
+  remember(id) { try { localStorage.setItem(this.RECENT, JSON.stringify([id, ...this.recent().filter((x) => x !== id)].slice(0, 5))); } catch (_) { /* privat */ } },
+  choices() { return api("/api/v1/place/choices?recent=" + this.recent().join(","), undefined, "GET"); },
   bar() { return document.getElementById("place-bar"); },
   on() { return !!(this.st && this.bar()); },
   code() { return this.on() ? this.st.code : ""; },
@@ -27,7 +30,7 @@ const lwPlace = {
     catch (e) { toast("Ort nicht übernommen: " + e.message, 4000); return; }
     this.st = { id: r.id, code: r.code, name: r.name, path: r.path, children: r.children, root: r.root, rootName: r.root_name, since: keep ? was.since : r.mark };
     this.store();
-    try { localStorage.setItem(this.RECENT, JSON.stringify([r.id, ...this.recent().filter((x) => x !== r.id)].slice(0, 5))); } catch (_) { /* privat */ }
+    this.remember(r.id);
     this.show(r);
     toast((was ? "📥 Aktiver Ort gewechselt: " : "📥 Einbuchen in: ") + r.name, 2500);
     window.dispatchEvent(new CustomEvent("lw:place", { detail: this.st }));
@@ -102,7 +105,12 @@ const lwPlace = {
   },
 
   // ---------------------------------------------------------------- Auswahl ohne Etikett
-  async choose() {
+  pick(o) {
+    if (this.done) this.done(null);
+    return new Promise((done) => { this.done = done; this.opts = { want: "in", ...o }; this.showDlg(); });
+  },
+  choose() { this.done = null; this.opts = { want: "in" }; return this.showDlg(); },
+  async showDlg() {
     if (!this.dlg) this.build();
     const d = this.dlg;
     d.q("input").value = "";
@@ -110,8 +118,8 @@ const lwPlace = {
     d.showModal();
     lwFocus(d.q("input"));
     try {
-      const r = await api("/api/v1/place/choices?recent=" + this.recent().join(","), undefined, "GET");
-      this.list(d.q(".plc-lists"), [["⭐ Favoriten", r.favorites], ["🕘 Zuletzt benutzt", r.recent], ["Durchklicken", r.roots, true]]);
+      const r = await this.choices();
+      this.list(d.q(".plc-lists"), [["📥 Aktiver Ort", this.done && this.on() ? [this.st] : []], ["⭐ Favoriten", r.favorites], ["🕘 Zuletzt benutzt", r.recent], ["Durchklicken", r.roots, true]]);
     } catch (e) { toast(e.message, 4000); }
   },
   list(box, groups) {
@@ -132,10 +140,12 @@ const lwPlace = {
     });
   },
   async take(l) {  // Ort mit Unterorten: Stufe für Stufe weiter (Raster zum Antippen), „Hier“ nimmt den ganzen Ort
-    const r = l.children ? await lwPick.open(l, { want: "in" }) : l;
+    const r = l.children ? await lwPick.open(l, this.opts) : l;
     if (!r) return;
+    const done = this.done;
+    this.done = null;
     this.dlg.close();
-    await this.set(r);
+    if (done) { this.remember(r.id); done(r); } else await this.set(r);
   },
   build() {
     const d = this.dlg = document.createElement("dialog");
@@ -148,6 +158,13 @@ const lwPlace = {
     document.body.append(d);
     d.q("[data-x]").addEventListener("click", () => d.close());
     d.addEventListener("click", (e) => { if (e.target === d) d.close(); });
+    d.addEventListener("close", () => { const done = this.done; this.done = null; if (done) done(null); });  // abgebrochen
+    d.addEventListener("keydown", (e) => {  // ↑/↓ durch die Einträge, Enter nimmt den markierten
+      if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+      const all = [d.q("input"), ...d.querySelectorAll(".plc-i")].filter((x) => x.getClientRects().length), i = all.indexOf(document.activeElement);
+      e.preventDefault();
+      all[Math.max(0, Math.min(all.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)))].focus();
+    });
     let t = 0, run = 0;
     const search = async (enter) => {
       const v = d.q("input").value.trim(), n = ++run;
@@ -156,7 +173,7 @@ const lwPlace = {
       if (enter) { const r = await scanResolve(v); if (n === run && r && r.kind === "location") { this.take(r.location); return; } }
       const rows = await api("/orte/suche?q=" + encodeURIComponent(v), undefined, "GET").catch(() => []);
       if (n !== run) return;
-      if (enter && rows.length && (rows.length === 1 || rows[0].exact)) { this.take(rows[0]); return; }
+      if (enter && rows.length && (rows.length === 1 || (rows[0].exact && !rows[1].exact))) { this.take(rows[0]); return; }
       this.list(d.q(".plc-hits"), [[rows.length ? "Treffer" : "Nichts gefunden", rows.length ? rows.slice(0, 12) : [{ id: 0 }]]]);
       if (!rows.length) d.q(".plc-hits .plc-i").remove();
     };
@@ -182,7 +199,6 @@ document.addEventListener("DOMContentLoaded", () => {
   document.addEventListener("click", (e) => {
     const s = e.target.closest("[data-place-set]");
     if (s) { e.preventDefault(); lwPlace.set(JSON.parse(s.dataset.placeSet)); return; }
-    if (e.target.closest("[data-place-choose]")) { e.preventDefault(); lwPlace.choose(); return; }
     const x = e.target.closest("[data-pb]");
     if (!x) return;
     const f = x.dataset.pb;

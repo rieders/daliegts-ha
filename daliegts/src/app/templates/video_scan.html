@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/macros.html" import locpicker %}
 {% block title %}Videos scannen{% endblock %}
 {% block head %}{% for js in ('scan', 'collection', 'detect', 'video') %}<script src="/static/js/{{ js }}.js?v={{ APP_VERSION }}" defer></script>{% endfor %}{% endblock %}
 {% block content %}
@@ -10,7 +11,7 @@
   <div class="card">
     <h2 class="mt0">Für diese Serie</h2>
     <div class="fields">
-      <div><label>Lagerort</label><input type="text" data-locpicker x-model="set.location" @keydown.enter.prevent="lwFocus($refs.scan)" placeholder="Lagerort: Code scannen oder Name tippen" autocomplete="off"></div>
+      <div><label>Lagerort</label>{{ locpicker(name="", attrs='x-model="set.location" @keydown.enter.prevent="lwFocus($refs.scan)"') }}</div>
       <div><label>Medium</label><select x-model="set.medium"><option value="">automatisch (sonst DVD)</option>{% for k, x in VIDEO_MEDIUMS.items() %}<option value="{{ k }}">{{ x }}</option>{% endfor %}</select></div>
       <div><label>Zustand</label><select x-model="set.condition"><option value="">–</option>{% for x in CONDITIONS %}<option>{{ x }}</option>{% endfor %}</select></div>
     </div>

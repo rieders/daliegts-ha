@@ -100,9 +100,35 @@ def suggest(q: str = "", db: Session = Depends(get_db), ctx=Depends(require("loc
     from ..services import locsearch
 
     tc = locsvc.TreeCache(db)
-    hits = locsearch.search(tc, q, 30)
-    return [{"id": h.id, "code": h.code, "name": tc.nodes[h.id].name, "path": h.path, "exact": h.exact, "children": len(tc.children.get(h.id, []))}
-            for h in hits]
+    rows = [{"id": h.id, "code": h.code, "name": tc.nodes[h.id].name, "path": h.path, "exact": h.exact, "children": len(tc.children.get(h.id, []))}
+            for h in locsearch.search(tc, q, 30)]
+    # v0.38.36: auch zugeordnete Etiketten (Alias), nicht die technischen Schlüssel aus InvenTree
+    term, seen = q.strip().lower(), {r["id"] for r in rows}
+    if len(term) >= 2:
+        for a in db.scalars(select(LocationAlias).where(func.instr(func.lower(LocationAlias.code), term) > 0, LocationAlias.code.not_like("inventree:%"))
+                            .order_by(func.length(LocationAlias.code)).limit(10)):
+            if a.location_id in tc.nodes and a.location_id not in seen:
+                n = tc.nodes[a.location_id]
+                seen.add(n.id)
+                rows.append({"id": n.id, "code": n.code, "name": n.name, "path": tc.path(n.id), "exact": a.code.lower() == term, "alias": a.code,
+                             "children": len(tc.children.get(n.id, []))})
+    return rows
+
+
+@router.get("/orte/aufloesen")
+def resolve_text(q: str, db: Session = Depends(get_db), ctx=Depends(require("locations", 1))):
+    """v0.38.36: getippter Text einer Ort-Auswahl → genau ein Ort (Code, Alias, Pfad, eindeutiger Name) oder 404 mit Begründung."""
+    from .items import resolve_location
+
+    try:
+        lid = resolve_location(db, q, ids=False)
+    except ValueError as e:
+        raise HTTPException(404, str(e)) from e
+    if lid is None:
+        raise HTTPException(404, "Kein Lagerort angegeben.")
+    tc = locsvc.TreeCache(db)
+    n = tc.nodes[lid]
+    return {"id": lid, "code": n.code, "name": n.name, "path": tc.path(lid), "children": len(tc.children.get(lid, []))}
 
 
 @router.get("/orte/{loc_id}")

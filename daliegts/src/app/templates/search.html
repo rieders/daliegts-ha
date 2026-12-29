@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "partials/macros.html" import item_row %}
+{% from "partials/macros.html" import item_row, locpicker %}
 {% block title %}Suche{% endblock %}
 {% block content %}
 <form method="get" action="/suche" class="card">
@@ -14,7 +14,7 @@
       <div><label>Kategorie</label><select name="kategorie"><option value="">alle</option>{% for id, p in cats %}<option value="{{ id }}" {{ 'selected' if sq.category_id == id }}>{{ p }}</option>{% endfor %}</select></div>
       <div><label>Art</label><select name="art"><option value="">alle</option>{% for k, v in ITEM_KINDS.items() %}<option value="{{ k }}" {{ 'selected' if sq.kind == k }}>{{ v }}</option>{% endfor %}</select></div>
       <div><label>Herkunft</label><select name="herkunft"><option value="">alle</option>{% for o in ['DDR','UdSSR','CSSR','West'] %}<option {{ 'selected' if sq.origin == o }}>{{ o }}</option>{% endfor %}</select></div>
-      <div><label>Lagerort (inkl. Unterorte)</label><input name="ort" value="{{ ort }}" data-locpicker data-pick="look" placeholder="Name, Pfad oder Code"></div>
+      <div><label>Lagerort (inkl. Unterorte)</label>{{ locpicker(name="ort", value=ort, pick="look", placeholder="Name, Pfad oder Code") }}</div>
       <div><label>Nur</label><select name="nur"><option value="">alle Artikel</option>
         <option value="platzhalter" {{ 'selected' if nur == 'platzhalter' }}>Platzhalter aus dem Import („Unbenannt …“)</option>
         <option value="ohne_ort" {{ 'selected' if nur == 'ohne_ort' }}>Bestand ohne Lagerort</option>
@@ -41,9 +41,10 @@
   </details>
 </form>
 
+{% if last_bulk %}<form method="post" action="/artikel/sammel/{{ last_bulk.id }}/rueckgaengig" class="row note bulk-last"><span class="grow">Zuletzt umgelagert ({{ last_bulk.ts|dt }}): {{ last_bulk.summary }}</span><button class="btn sm">↶ Rückgängig</button></form>{% endif %}
 {% if items %}
 {% set can_bulk = me.can('items', 2) or me.can('stock', 2) or me.can('labels') %}
-<form method="post" action="/artikel/sammel" x-data="{sel: [], act: '', all: false, ids: {{ items|map(attribute='id')|list|tojson }} }" @submit="if (!sel.length && !(all && ['altbestand', 'wert_schaetzen'].includes(act))) { $event.preventDefault(); toast('Bitte Artikel auswählen'); }">
+<form method="post" action="/artikel/sammel" x-data='bulkSel({{ items|map(attribute="id")|list|tojson }})' @lwort="target = $event.detail" @submit="if (!sel.length && !(all && ['altbestand', 'wert_schaetzen'].includes(act))) { $event.preventDefault(); toast('Bitte Artikel auswählen'); }">
 <input type="hidden" name="filter" value="{{ request.query_params|string }}">
 <div class="row spread" style="margin-bottom:8px">
   <span class="row">{% if can_bulk %}<label class="inline" title="Alle auf dieser Seite"><input type="checkbox" @change="sel = $event.target.checked ? [...ids] : []" :checked="sel.length === ids.length"> alle</label>{% endif %}
@@ -67,11 +68,12 @@
     {% if me.can('labels') %}<option value="etiketten" x-show="!all">🏷 Etiketten drucken</option>{% endif %}
     {% if me.has_right('items', 4) %}<option value="loeschen" x-show="!all">Löschen (inkl. Bestände)</option>{% endif %}
   </select>
-  <input name="ziel" data-locpicker placeholder="Ziel-Lagerort" x-show="act === 'umlagern'" :required="act === 'umlagern'" style="width:220px">
+  <div class="bulk-loc" x-show="act === 'umlagern'">{{ locpicker(name="ziel", placeholder="Ziel-Lagerort", attrs=':required="act === \'umlagern\'"') }}
+    <div class="bulk-pv" x-show="pv" x-cloak x-text="pv && pv.text" role="status"></div></div>
   <select name="kategorie" x-show="act === 'kategorie'" style="width:auto"><option value="">– keine –</option>{% for id, p in cats %}<option value="{{ id }}">{{ p }}</option>{% endfor %}</select>
-  <button class="btn primary" :class="{warn: act === 'loeschen'}" :disabled="!act"
+  <button class="btn primary" :class="{warn: act === 'loeschen'}" :disabled="!act || (act === 'umlagern' && !(pv && pv.count))"
           @click="if (act === 'loeschen' && !confirm(sel.length + ' Artikel inkl. Bestände endgültig löschen?')) $event.preventDefault()">Ausführen</button>
-  <button type="button" class="btn ghost" @click="sel = []; all = false">✕</button>
+  <button type="button" class="btn ghost" @click="sel = []; all = false" aria-label="Auswahl aufheben">✕</button>
 </div>
 {% endif %}
 </form>
@@ -86,4 +88,22 @@
 {% else %}
 <p class="muted">Tipp: Mehrere Wörter werden kombiniert („10k 0805“). Codes wie <code>L-00042</code> oder gescannte Etiketten springen direkt zum Ziel.</p>
 {% endif %}
+{% endblock %}
+{% block scripts %}
+<script>
+// v0.38.36: Sammelaktion mit Vorschau „2 Bestände → Zuhause › … › B2“; ohne gültigen Ort bleibt „Ausführen“ gesperrt
+function bulkSel(ids) {
+  return {
+    sel: [], act: "", all: false, ids, target: null, pv: null, run: 0,
+    init() { ["sel", "act", "target"].forEach((k) => this.$watch(k, () => this.preview())); },
+    async preview() {
+      const n = ++this.run;
+      this.pv = null;
+      if (this.act !== "umlagern" || !this.target || !this.sel.length) return;
+      const r = await api("/api/v1/stock/sammel-vorschau", { items: this.sel, location_id: this.target.id }).catch((e) => ({ count: 0, text: "⚠ " + e.message }));
+      if (n === this.run) this.pv = r;
+    },
+  };
+}
+</script>
 {% endblock %}

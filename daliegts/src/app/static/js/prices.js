@@ -71,6 +71,7 @@ function receiptLines(cfg) {
     async search() { this.hits = await api("/api/v1/receipts/foods?q=" + encodeURIComponent(this.q), undefined, "GET").catch(() => []); },
     startNew(l) { this.neu = this.neu === l.id ? 0 : l.id; this.find = 0; this.name = l.nice; this.pack = ""; },
     async stock() {
+      if (!(await lwLoc.ok(this.$root))) return;
       this.busy = true;
       try {
         const r = await api(`/api/v1/receipts/${cfg.id}/stock`, { lines: this.pick, location: this.place });

@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..models import Category, Footprint, Item, Loan, Location, StockLot, StockMovement
 from ..security import current, require
-from ..services import audit
+from ..services import audit, bulkmove
 from ..services.codes import resolve
 from ..services.items import category_path
 from ..services.locations import TreeCache
@@ -100,7 +100,8 @@ def search_page(request: Request, q: str = "", kategorie: str = "", ort: str = "
     tc = TreeCache(db)
     cats = _category_options(db)
     return render(request, "search.html", {"items": items, "total": total, "sq": sq, "tc": tc, "cats": cats, "ort": ort, "nur": nur,
-                                           "param_names": parameter_names(db)[:80], "seite": seite, "pfs": pfs})
+                                           "param_names": parameter_names(db)[:80], "seite": seite, "pfs": pfs,
+                                           "last_bulk": bulkmove.last(db, ctx.user_id) if ctx.can("stock", 2) else None})
 
 
 def _url_for_resolved(r, db: Session | None = None) -> str:
