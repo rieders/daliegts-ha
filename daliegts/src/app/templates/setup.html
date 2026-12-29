@@ -5,7 +5,7 @@
   <h1>Willkommen bei {{ APP_NAME }}</h1>
   <p class="muted">Lege das erste Konto an. Es gehört zur Gruppe <b>Admin</b>. Weitere Konten (Familie, Gäste) legst du danach unter Verwaltung an.</p>
   <form method="post" action="/setup">
-    <label>Benutzername</label><input name="username" required autofocus>
+    <label>Benutzername</label><input name="username" required data-autofocus>
     <label>Anzeigename</label><input name="display_name">
     <label>Passwort (mind. 8 Zeichen)</label><input type="password" name="password" minlength="8" required>
     <label>Passwort wiederholen</label><input type="password" name="password2" minlength="8" required>

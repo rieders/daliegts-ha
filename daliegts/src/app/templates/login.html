@@ -6,7 +6,7 @@
     <h1>Anmelden</h1>
     <form method="post" action="/login">
       <input type="hidden" name="next" value="{{ next }}">
-      <label>Benutzername</label><input name="username" autocomplete="username" autofocus required>
+      <label>Benutzername</label><input name="username" autocomplete="username" data-autofocus required>
       <label>Passwort</label><input type="password" name="password" autocomplete="current-password" required>
       <label class="inline" style="margin:10px 0"><input type="checkbox" name="remember" value="true" checked> angemeldet bleiben</label>
       <button class="btn primary" style="width:100%">Anmelden</button>

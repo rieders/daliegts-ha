@@ -293,7 +293,7 @@ function scanApp(cfg) {
       if (cfg.unknown) this.handle(cfg.unknown);
       if (cfg.furniture) { this.mode = "zuordnen"; api(`/api/v1/locations/${cfg.furniture}`, undefined, "GET").then((l) => this.loadFurniture(l)); }
       // Hardware-Scanner (Tastatur-Emulation) landen im Eingabefeld
-      this.$nextTick(() => this.$refs.manualInput && this.$refs.manualInput.focus());
+      this.$nextTick(() => lwFocus(this.$refs.manualInput));
       this.camWatch();
       this.hand = LW_SCAN_GO === "0" || (LW_SCAN_GO !== "1" && lwScanDevice() === "hand");
       if (LW_SCAN_GO === "1") lwWhenReady(() => { if (!this.camOn && !this.camStarting && !this.camNative) this.startCamera(); });
@@ -302,7 +302,7 @@ function scanApp(cfg) {
       // Handscanner, während der Cursor nicht im Eingabefeld steht
       window.addEventListener("lw:scan", (e) => { e.preventDefault(); beep(); this.handle(e.detail.code, true); });
     },
-    focusField() { this.$nextTick(() => { const el = this.$refs.manualInput; if (el) el.focus(); }); },
+    focusField() { this.$nextTick(() => lwFocus(this.$refs.manualInput)); },
     scanGo() {  // grüner Knopf, während die Scan-Seite schon offen ist
       this.hand = lwScanDevice() === "hand";
       if (this.hand) { if (this.camOn) this.stopCamera(); window.scrollTo(0, 0); this.focusField(); }

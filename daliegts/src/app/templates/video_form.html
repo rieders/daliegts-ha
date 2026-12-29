@@ -27,10 +27,11 @@
       {% for role, label in (('front', 'Vorderseite *'), ('back', 'Rückseite')) %}
       <div class="slot"><div class="small"><b>{{ label }}</b></div>
         <template x-if="ph.{{ role }}"><img :src="ph.{{ role }}.url" alt="{{ label }}"></template>
-        <span class="crop-buttons"><button type="button" class="btn sm" :disabled="pc.on" @click="pcStart('{{ role }}')">📷 Fotografieren</button>
-          <label class="btn sm ghost" @click="draftTouch()">Bild wählen<input type="file" accept="image/*" hidden @change="photoChosen('{{ role }}', $event)"></label></span></div>
+        <span class="crop-buttons"><button type="button" class="btn sm not-ha" :disabled="pc.on" @click="pcStart('{{ role }}')">📷 Fotografieren</button>
+          <label class="btn sm ghost" @click="draftTouch()"><span class="not-ha">Bild wählen</span><span class="ha-only">🖼 Aus Galerie wählen</span><input type="file" accept="image/*" hidden @change="photoChosen('{{ role }}', $event)"></label></span></div>
       {% endfor %}
     </div>
+    <p class="small muted ha-only">📷 Foto vorher mit der Kamera-App aufnehmen, dann hier auswählen. (Aus der Home-Assistant-App heraus startet DaLiegt’s keine Kamera, weil Android die App dabei beenden kann.)</p>
     <p class="small" style="color: var(--warn)" x-show="pc.err" x-cloak x-text="pc.err"></p>
     <div class="photo-cam" x-show="pc.on" x-cloak>
       <div class="scanner"><video x-ref="pcVideo" playsinline muted autoplay></video><div class="frame"></div>
@@ -59,7 +60,7 @@
     <h2 class="mt0">Online suchen</h2>
     {% if not has_tmdb %}<p class="small" style="color: var(--warn)">Filmdaten und Poster brauchen einen kostenlosen TMDb-Schlüssel: <a href="/admin/sammlung#videos">Verwaltung › Sammlung</a>.</p>{% endif %}
     <form class="coll-filters" @submit.prevent="search()">
-      <div><label>Titel</label><input x-model="s.title" autocomplete="off"></div>
+      <div style="grid-column: 1 / -1"><label>Freie Suche</label><input x-model="s.title" type="search" autocomplete="off" placeholder="Titel, auch Originaltitel oder Händlertitel"></div>
       <div><label>Jahr</label><input x-model="s.year" inputmode="numeric" maxlength="4" autocomplete="off"></div>
       <div><label>oder Barcode</label><input x-model="s.barcode" inputmode="numeric" autocomplete="off"></div>
       <div class="row"><button class="btn primary" :disabled="busy">Suchen</button>

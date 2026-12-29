@@ -225,7 +225,7 @@ class MusicBrainz(_Client):
         return vals[0] if len(vals) == 1 else "(" + " OR ".join(vals) + ")"
 
     async def search(self, artist: str = "", album: str = "", barcode: str = "", catno: str = "", limit: int = 10,
-                     barcodes: list[str] | None = None, catnos: list[str] | None = None) -> list[RecordHit]:
+                     barcodes: list[str] | None = None, catnos: list[str] | None = None, text: str = "") -> list[RecordHit]:
         """barcodes/catnos: mehrere Schreibweisen (UPC-A mit/ohne führende 0, Kat.-Nr. mit/ohne Leerzeichen), ODER-verknüpft."""
         parts = []
         bcs = [re.sub(r"[^0-9]", "", b) for b in [barcode, *(barcodes or [])] if b]
@@ -238,6 +238,8 @@ class MusicBrainz(_Client):
             parts.append(f"artist:{self._q(artist)}")
         if album:
             parts.append(f"release:{self._q(album)}")
+        for w in re.findall(r"[^\s\"]+", text)[:8]:  # Freitext (v0.38.29): jedes Wort in Interpret oder Albumtitel
+            parts.append(f"(artist:{self._q(w)} OR release:{self._q(w)})")
         if not parts:
             return []
         data = await self._get("/release", {"query": " AND ".join(parts), "limit": limit})
@@ -348,13 +350,13 @@ class Discogs(_Client):
             raise ProviderError("Discogs: unerwartete Antwort.") from e
 
     async def search(self, artist: str = "", album: str = "", barcode: str = "", catno: str = "", fmt: str = "",
-                     limit: int = 10, label: str = "", year: str = "") -> list[RecordHit]:
+                     limit: int = 10, label: str = "", year: str = "", text: str = "") -> list[RecordHit]:
         params = {"type": "release", "per_page": limit}
         barcode = re.sub(r"[^0-9]", "", barcode or "")
         if barcode:
             fmt = ""  # Barcode ist eindeutig genug; ein Formatfilter würde falsch gepflegte Formate verwerfen
         for k, v in (("artist", artist), ("release_title", album), ("barcode", barcode), ("catno", catno), ("format", fmt),
-                     ("label", label), ("year", str(year or ""))):  # label/year: Plattenerkennung per Foto (v0.36)
+                     ("label", label), ("year", str(year or "")), ("q", text)):  # label/year: Plattenerkennung per Foto (v0.36)
             if v:
                 params[k] = v.strip()
         if len(params) == 2:

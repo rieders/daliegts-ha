@@ -17,7 +17,7 @@
     <div class="row">
       <button type="button" class="btn primary" @click="toggleCamera()" x-text="camOn ? 'Kamera aus' : '📷 Kamera starten'"></button>
       <button type="button" class="btn ghost" x-show="camOn && torchAvailable" @click="toggleTorch()">🔦</button>
-      <form class="row grow" @submit.prevent="submitInput()"><input x-ref="scan" class="grow book-input" x-model="input" placeholder="Barcode oder ISBN" autocomplete="off" autofocus style="min-width: 160px"><button class="btn">OK</button></form>
+      <form class="row grow" @submit.prevent="submitInput()"><input x-ref="scan" class="grow book-input" x-model="input" placeholder="Barcode oder ISBN" autocomplete="off" data-autofocus style="min-width: 160px"><button class="btn">OK</button></form>
     </div>
     <div class="scanner" x-show="camOn" x-cloak style="margin-top:8px"><video x-ref="video" playsinline muted></video><div class="frame"></div></div>
     <p class="small" x-show="camError" x-text="camError" style="color: var(--err)"></p>

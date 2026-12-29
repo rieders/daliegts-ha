@@ -209,7 +209,7 @@
     <div id="codes">
     {% if item.codes %}<h3>Fremde Barcodes <span class="muted small">(werden beim Scannen wie ein eigenes Etikett erkannt)</span></h3>{% for c in item.codes %}<span class="badge code" title="{{ c.source }}">{{ c.code }}{% if me.can('items', 2) %}<form method="post" action="/artikel/code/{{ c.id }}/loeschen" class="inline"><button class="btn sm ghost" style="min-height:0;padding:0 4px" title="Code entfernen">✕</button></form>{% endif %}</span> {% endfor %}{% endif %}
     {% if me.can('items', 2) %}
-    <form method="post" action="/artikel/{{ item.id }}/code" class="row" style="margin-top:6px"><input name="code" placeholder="Fremden Barcode scannen oder eintippen (EAN, Packung, altes Etikett)" class="grow" {{ 'autofocus' if request.query_params.get('codes') }}><button class="btn sm">＋</button></form>
+    <form method="post" action="/artikel/{{ item.id }}/code" class="row" style="margin-top:6px"><input name="code" placeholder="Fremden Barcode scannen oder eintippen (EAN, Packung, altes Etikett)" class="grow" {{ 'data-autofocus' if request.query_params.get('codes') }}><button class="btn sm">＋</button></form>
     <div class="small muted" style="margin-top:4px">Mit Handscanner: Code scannen, Enter – das Feld bleibt bereit für den nächsten. <a href="/codes">Alle Fremdcodes</a></div>
     {% endif %}
     </div>

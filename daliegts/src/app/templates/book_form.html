@@ -14,7 +14,7 @@
   {% if not book %}
   <div class="pill-group" style="margin-bottom: var(--gap)">
     <a href="#" :class="mode === 'scan' && 'on'" @click.prevent="mode = 'scan'">📷 ISBN scannen</a>
-    <a href="#" :class="mode === 'search' && 'on'" @click.prevent="mode = 'search'; stopCamera()">🔎 Ohne ISBN suchen</a>
+    <a href="#" :class="mode === 'search' && 'on'" @click.prevent="mode = 'search'; stopCamera()">🔎 Suchen (ohne ISBN)</a>
     <a href="#" :class="mode === 'form' && 'on'" @click.prevent="mode = 'form'; stopCamera()">✍ Von Hand</a>
   </div>
 
@@ -36,6 +36,7 @@
   <div class="card" x-show="mode === 'search'" x-cloak>
     <p class="small muted mt0">Für ältere Bücher und DDR-Ausgaben ohne ISBN: Titel und/oder Autor eingeben. Die Deutsche Nationalbibliothek kennt auch Bücher aus der DDR.</p>
     <form class="coll-filters" @submit.prevent="search()">
+      <div style="grid-column: 1 / -1"><label>Freie Suche</label><input x-model="s.q" type="search" autocomplete="off" placeholder="z. B. Herrndorf Tschick"></div>
       <div><label>Titel</label><input x-model="s.title" autocomplete="off"></div>
       <div><label>Autor</label><input x-model="s.author" autocomplete="off"></div>
       <div class="row"><button class="btn primary" :disabled="busy">Suchen</button></div>

@@ -582,6 +582,8 @@ pre.code { background: var(--surface-2); border: 1px solid var(--border); border
 .hit { display: flex; gap: 10px; align-items: center; text-align: left; width: 100%; padding: 6px; border: 1px solid var(--border); border-radius: 8px;
   background: var(--surface); color: var(--text); cursor: pointer; }
 .hit:hover { border-color: var(--accent); }
+.hit .noimg { position: relative; }
+.hit .noimg img { position: absolute; inset: 0; }
 .hit img, .hit .noimg { width: 48px; height: 48px; object-fit: cover; border-radius: 4px; background: var(--surface-2); flex: none; }
 .cover-pick { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
 .cover-pick .slot { border: 1px dashed var(--border); border-radius: 8px; padding: 8px; text-align: center; }
@@ -940,5 +942,7 @@ dialog.lpk::backdrop { background: rgba(0,0,0,.5); }
 .furniture.edit .cell.gap { background: transparent; border: 2px dashed #7a848f; }
 .furniture.edit .cell.gap:not(.pick) .ci { color: #aab3bd; }
 .furniture.edit .cell.pick { outline: 3px solid #0080ff; outline-offset: -2px; background: #cfe5ff; color: #1b1f24; }
+/* v0.38.29: in der Home-Assistant-App Fotos nur aus der Galerie */
+html.ha-app .not-ha, html:not(.ha-app) .ha-only { display: none !important; }
 .grid-tools { min-height: 44px; margin: 8px 0 2px; }
 .lbl .ra { flex: none; }

@@ -19,28 +19,38 @@ LANG = "de-DE"
 
 _EDITIONS = re.compile(r"steel ?book|media ?book|digi ?pack|(?:limited|special|collector'?s?|ultimate|extended|anniversary|deluxe|premium|limitierte|final)"
                        r"(?:[ -](?:collector'?s?|special|extended|anniversary|deluxe))*[ -](?:edition|cut|version|box)|director'?s[ -]cut|jubil\w+[ -]edition", re.I)
-_NOISE = re.compile(r"\b(?:4k|uhd|ultra[ -]?hd|blu[ -]?ray(?:[ -]disc)?|dvds?|vhs|video[ -]?cd|vcd|laser[ -]?disc|import|region(?:al)?[ -]?(?:code)?[ -]?(?:free|[0-9abc])|"
-                    r"widescreen|fullscreen|pal|ntsc|\d+[ -]?dis[ck]s?|\d+[ -]?dvds?|fsk[ -]?\d+|uncut|neu|ovp)\b", re.I)
+_IMPORT = r"(?:(?:german|deutscher?|uk|us|usa|eu|english|italian|french|spanish|dutch|japan(?:ese)?|austrian|swiss)[ -])?import"
+_NOISE = re.compile(rf"\b(?:4k|uhd|ultra[ -]?hd|blu[ -]?ray(?:[ -]disc)?|dvds?|vhs|video[ -]?cd|vcd|laser[ -]?disc|{_IMPORT}|region(?:al)?[ -]?(?:code)?[ -]?(?:free|[0-9abc])|"
+                    r"widescreen|fullscreen|pal|ntsc|\d+[ -]?dis[ck]s?|\d+[ -]?dvds?|\d+[ -]?blu[ -]?rays?|fsk[ -]?(?:ab[ -]?)?\d+|uncut|neu|ovp)\b", re.I)
+_GROUP = re.compile(r"\[([^\[\]]*)\]|\(([^()]*)\)")
+_EDGE = re.compile(r"(?:\s*[-–—:,+/|&]\s*)+$|^(?:\s*[-–—:,+/|&]\s*)+")
+
+
+def _strip_noise(s: str) -> str:
+    return _EDGE.sub("", re.sub(r"\s+", " ", _NOISE.sub(" ", _EDITIONS.sub(" ", s)))).strip()
 
 
 def parse_title(raw: str) -> dict:
-    """Händlertitel zerlegen: „Der Pate (2 DVDs) [Special Edition] 1972“ -> Titel, Jahr, Medium, Ausgabe, Discs, Staffel."""
+    """Händlertitel zerlegen: „Der Pate (2 DVDs) [Special Edition] 1972“ -> Titel, Jahr, Medium, Ausgabe, Discs, Staffel.
+    Klammern fallen immer weg (v0.38.29); steht darin etwas anderes als Handelszusätze, kommt es als „alts“ (weitere Suchbegriffe) mit."""
     from ..videos import medium_in
 
-    s = re.sub(r"\s+", " ", raw or "").strip()
+    s = re.sub(r"\s+", " ", (raw or "").replace("’", "'").replace("`", "'")).strip()
     ed = _EDITIONS.search(s)
     discs = re.search(r"\b(\d{1,2})[ -]?(?:dis[ck]s?|dvds?|blu[ -]?rays?)\b", s, re.I)
     season = re.search(r"\b(?:staffel|season|series)\s*(\d{1,2})\b|\b(\d{1,2})\.\s*staffel\b", s, re.I)
     year = re.search(r"[(\[]\s*((?:19|20)\d\d)\s*[)\]]|\b((?:19|20)\d\d)$", s)
+    year = year if year and year.start() > 0 else None
     t = s
-    for m in (ed, season, year if year and year.start() > 0 else None):
+    for m in (season, year):
         if m:
             t = t.replace(m.group(0), " ")
-    t = _NOISE.sub(" ", t)
-    t = re.sub(r"\[[^\]\w]*\]|\([^)\w]*\)", " ", t)  # leere Klammern
-    t = re.sub(r"\s+", " ", re.sub(r"[\[\]()]", " ", t))
-    t = re.sub(r"(?:\s*[-–—:,+/|&]\s*)+$|^(?:\s*[-–—:,+/|&]\s*)+", "", t).strip()
-    return {"title": t or s, "year": int(year.group(1) or year.group(2)) if year and year.start() > 0 else None, "medium": medium_in(s),
+    alts = [x for g in _GROUP.finditer(t) if len(re.sub(r"[\W\d_]", "", x := _strip_noise(g.group(1) or g.group(2) or ""))) >= 3]
+    title = _strip_noise(_GROUP.sub(" ", t)) or _strip_noise(re.sub(r"[\[\]()]", " ", t)) or s
+    head = re.split(r"\s+[-–—]\s+|:\s+", title)[0].strip()  # „Reihe - Untertitel“: notfalls nur der erste Teil
+    alts = [a for a in alts if a != title]
+    alts += [head] if head != title and len(head) >= 4 else []
+    return {"title": title, "alts": alts, "year": int(year.group(1) or year.group(2)) if year else None, "medium": medium_in(s),
             "edition": ed.group(0).strip() if ed else "", "discs": int(discs.group(1)) if discs else None,
             "season": next((g for g in season.groups() if g), "") if season else ""}
 
@@ -127,12 +137,17 @@ class Tmdb:
                 "original_title": x.get("original_title") or x.get("original_name") or "", "year": int(date[:4]) if date[:4].isdigit() else None,
                 "thumb": f"{TMDB_IMG}/w185{poster}" if poster else ""}
 
-    async def search(self, title: str, year: int | None = None, limit: int = 8) -> list[dict]:
-        d = await self._json("/search/multi", query=title, language=LANG)
+    async def search(self, title: str, year: int | None = None, limit: int = 8, language: str = LANG) -> list[dict]:
+        """Filme und Serien. TMDb sucht in deutschen, originalen und alternativen Titeln; language bestimmt vor allem die Anzeige."""
+        d = await self._json("/search/multi", query=title, language=language)
         hits = [self._hit(x) for x in d.get("results") or [] if x.get("media_type") in ("movie", "tv")]
         if year:  # Jahr der Hülle ist oft das der Ausgabe: nur sortieren, nicht wegfiltern
             hits.sort(key=lambda h: abs((h["year"] or 0) - year) if h["year"] else 9999)
         return hits[:limit]
+
+    async def alt_titles(self, hit: dict) -> list[str]:
+        d = await self._json(f"/{'tv' if hit['tmdb_type'] == 'tv' else 'movie'}/{int(hit['id'])}/alternative_titles")
+        return [x.get("title") or "" for x in d.get("titles") or d.get("results") or []]
 
     async def details(self, tmdb_type: str, tmdb_id: str) -> dict:
         tv = tmdb_type == "tv"

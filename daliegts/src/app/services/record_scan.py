@@ -150,11 +150,11 @@ def _token(conf: dict) -> bool:
 
 
 async def search(conf: dict, client: httpx.AsyncClient | None, barcode: str = "", catno: str = "", artist: str = "",
-                 album: str = "", fmt: str = "") -> tuple[list[dict], list[str]]:
+                 album: str = "", fmt: str = "", text: str = "") -> tuple[list[dict], list[str]]:
     """Suche über alle Schreibweisen bei Discogs (mit Token, zuerst – dort sind Vinyl-Barcodes besser gepflegt) und
     MusicBrainz. Rückgabe: (zusammengelegte Treffer, Hinweise)."""
     bcs, cns = search_variants(barcode), catno_variants(catno)
-    if not (bcs or cns or artist.strip() or album.strip()):
+    if not (bcs or cns or artist.strip() or album.strip() or text.strip()):
         return [], []
     hits, notes = [], []
     if conf.get("discogs", True):
@@ -164,7 +164,7 @@ async def search(conf: dict, client: httpx.AsyncClient | None, barcode: str = ""
             # bis eine etwas findet – schont das Anfragelimit (60/min).
             # Formatfilter nur ohne Barcode (Discogs.search lässt ihn bei Barcode ohnehin weg)
             queries = [{"barcode": b} for b in bcs] or [{"catno": c, "artist": artist, "album": album, "fmt": fmt} for c in cns] \
-                or [{"artist": artist, "album": album, "fmt": fmt}]
+                or [{"artist": artist, "album": album, "fmt": fmt, **({"text": text} if text.strip() else {})}]
             for q in queries:
                 try:
                     found = [h.to_dict() for h in await dg.search(**q)]
@@ -178,7 +178,7 @@ async def search(conf: dict, client: httpx.AsyncClient | None, barcode: str = ""
             notes.append("Discogs-Suche ist aus: kein Token eingetragen (Verwaltung › Sammlung).")
     if conf.get("musicbrainz", True):
         try:  # alle Schreibweisen in einer Anfrage, ohne Formatfilter
-            res = await MusicBrainz(conf, client).search(artist=artist.strip(), album=album.strip(), barcodes=bcs, catnos=cns)
+            res = await MusicBrainz(conf, client).search(artist=artist.strip(), album=album.strip(), barcodes=bcs, catnos=cns, **({"text": text} if text.strip() else {}))
             hits += [h.to_dict() for h in res]
         except ProviderError as e:
             notes.append(str(e))
@@ -219,11 +219,12 @@ def busy_sources(notes: list[str]) -> list[str]:
 
 
 async def lookup(conf: dict, client: httpx.AsyncClient | None, barcode: str = "", catno: str = "", artist: str = "",
-                 album: str = "", fmt: str = "") -> dict:
+                 album: str = "", fmt: str = "", text: str = "") -> dict:
     """Online-Suche für beide Wege. Fällt eine Quelle aus, kommen die Treffer der anderen trotzdem; der Ausfall steht
     nur in „notes“. Ohne Treffer: „message“ mit gesuchter Zahl/Ziffernanzahl (und ggf. Token-Hinweis).
     Rückgabe: {hits, notes, query, message, busy} – busy (v0.37.6): überlastete Quellen, z. B. ["MusicBrainz"]."""
-    hits, notes = await search(conf, client, barcode=barcode, catno=catno, artist=artist, album=album, fmt=fmt)
+    hits, notes = await search(conf, client, barcode=barcode, catno=catno, artist=artist, album=album, fmt=fmt,
+                               **({"text": text} if text.strip() else {}))
     query = {"barcode": barcode, "digits": len(barcode), "catno": catno,
              "variants": search_variants(barcode) or catno_variants(catno)}
     message = ""

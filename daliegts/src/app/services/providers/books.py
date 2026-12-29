@@ -142,7 +142,7 @@ class _Source:
     async def isbn(self, isbn13: str) -> BookHit | None:
         raise NotImplementedError
 
-    async def search(self, title: str = "", author: str = "", limit: int = 10) -> list[BookHit]:
+    async def search(self, title: str = "", author: str = "", limit: int = 10, text: str = "") -> list[BookHit]:
         raise NotImplementedError
 
 
@@ -167,12 +167,14 @@ class OpenLibrary(_Source):
                        pages=_pages(d.get("number_of_pages")), genre=", ".join(s.get("name") for s in (d.get("subjects") or [])[:2] if s.get("name")),
                        cover_url=cover.get("large") or cover.get("medium") or "", url=d.get("url") or "")
 
-    async def search(self, title: str = "", author: str = "", limit: int = 10) -> list[BookHit]:
+    async def search(self, title: str = "", author: str = "", limit: int = 10, text: str = "") -> list[BookHit]:
         params = {"limit": limit, "fields": "key,title,subtitle,author_name,first_publish_year,isbn,publisher,language,cover_i,number_of_pages_median"}
         if title:
             params["title"] = title
         if author:
             params["author"] = author
+        if text:
+            params["q"] = text
         r = await self._get(f"{OL_BASE}/search.json", params)
         if r.status_code == 404:
             return []
@@ -217,8 +219,8 @@ class GoogleBooks(_Source):
         items = (r.json() or {}).get("items") or [] if r.status_code == 200 else []
         return self._hit(items[0]) if items else None
 
-    async def search(self, title: str = "", author: str = "", limit: int = 10) -> list[BookHit]:
-        q = " ".join(p for p in ((f'intitle:"{title}"' if title else ""), (f'inauthor:"{author}"' if author else "")) if p)
+    async def search(self, title: str = "", author: str = "", limit: int = 10, text: str = "") -> list[BookHit]:
+        q = " ".join(p for p in ((f'intitle:"{title}"' if title else ""), (f'inauthor:"{author}"' if author else ""), text) if p)
         if not q:
             return []
         r = await self._get(GB_BASE, self._params(q, limit))
@@ -287,11 +289,15 @@ class Dnb(_Source):
             h.cover_url = f"{DNB_COVER}?isbn={h.isbn13}"  # Cover der MVB (nicht für jedes Buch vorhanden)
         return h
 
-    async def search(self, title: str = "", author: str = "", limit: int = 10) -> list[BookHit]:
+    async def search(self, title: str = "", author: str = "", limit: int = 10, text: str = "") -> list[BookHit]:
         clean = lambda v: re.sub(r'["()=<>]', " ", v).strip()  # noqa: E731
-        parts = [f'tit="{clean(title)}"' if title else "", f'per="{clean(author)}"' if author else ""]
+        parts = [f'tit="{clean(title)}"' if title else "", f'per="{clean(author)}"' if author else "", *(f'woe="{w}"' for w in clean(text).split()[:8])]
         q = " and ".join(p for p in parts if p)
-        return await self._sru(q, limit) if q else []
+        hits = await self._sru(q, limit) if q else []
+        for h in hits:
+            if h.isbn13:
+                h.cover_url = h.cover_url or f"{DNB_COVER}?isbn={h.isbn13}"  # fehlt das Bild, blendet die Seite es aus
+        return hits
 
 
 SOURCES: dict[str, type[_Source]] = {"dnb": Dnb, "openlibrary": OpenLibrary, "google": GoogleBooks}
@@ -326,11 +332,11 @@ async def lookup_isbn(conf: dict, isbn: str, client: httpx.AsyncClient | None = 
 
 
 async def search(conf: dict, title: str = "", author: str = "", client: httpx.AsyncClient | None = None,
-                 limit: int = 10) -> tuple[list[dict], list[str]]:
+                 limit: int = 10, text: str = "") -> tuple[list[dict], list[str]]:
     hits, notes = [], []
     for src in active_sources(conf, client):
         try:
-            hits += [h.to_dict() for h in await src.search(title, author, limit)]
+            hits += [h.to_dict() for h in await src.search(title, author, limit, **({"text": text} if text else {}))]
         except ProviderError as e:
             notes.append(str(e))
     return hits, notes

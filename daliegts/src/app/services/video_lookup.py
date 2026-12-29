@@ -9,10 +9,11 @@ from . import record_scan as rscan
 from . import record_vision as rv
 from . import videos
 from .providers import ProviderError
-from .providers.video import Tmdb, product
+from .providers.video import Tmdb, parse_title, product
 
 FIELDS = ("title", "original_title", "year", "medium", "fsk", "barcode", "edition", "studio", "director", "actors", "genre", "runtime", "discs",
           "languages", "subtitles", "region", "aspect_ratio", "series", "season", "episode")
+KEY_NOTE = "TMDb-Schlüssel fehlt – unter Verwaltung › Sammlung eintragen. Ohne ihn gibt es nur den Titel, keine Filmdaten und kein Poster."
 CARRY = ("medium", "edition", "discs", "season")  # aus dem Händlertitel bzw. von der Hülle: TMDb kennt sie nicht
 
 PROMPT = """Du liest Hüllen von DVD, Blu-ray, VHS und anderen Videos für eine Sammlungsverwaltung ab. Bild 1 ist die Vorderseite{back}.
@@ -66,45 +67,59 @@ def _exact(hits: list[dict], title: str, year: int | None) -> list[dict]:
     return [h for h in same if h.get("year") == year] or same if year else same
 
 
-async def lookup(conf: dict, client: httpx.AsyncClient, barcode: str = "", title: str = "", year: int | None = None, known: dict | None = None,
-                 strict: bool = False) -> dict:
-    """{hits, notes, message, product, sure}. sure: genau ein eindeutiger Treffer – darf im Serien-Scan gleich gespeichert werden.
-    strict (automatische Erkennung): Musik, Bücher und andere Waren ergeben keine Film-Treffer.
-    known: Angaben von der Hülle (Foto), die an die Treffer gehen (Medium, Ausgabe …)."""
-    notes, prod = [], None
-    extra = {k: v for k, v in (known or {}).items() if k in CARRY and v}
-    if barcode and not title:
-        if conf.get("upcitemdb", True):
-            try:
-                prod = await product(conf, barcode, client)
-            except ProviderError as e:
-                notes.append(str(e))
-        if prod and strict and (prod["product_kind"] not in ("video", "")):
-            return {"hits": [], "notes": notes, "message": "", "product": prod["product"], "product_kind": prod["product_kind"], "sure": False}
-        if prod:
-            title, year = prod["title"], year or prod["year"]
-            extra = {**{k: prod[k] for k in CARRY if prod.get(k)}, **extra}
-    if not title:
-        why = f"Zum Barcode {gtin.pretty(barcode)} ist kein Titel bekannt. " if barcode else ""
-        return {"hits": [], "notes": notes, "message": why + "Titel eintippen oder „Per Foto erkennen“ nutzen.", "product": "", "sure": False}
-    hits: list[dict] = []
-    tmdb = Tmdb(conf, client)
-    if tmdb.active:
+async def _find(tmdb: Tmdb, queries: list[str], year: int | None, notes: list[str]) -> tuple[list[dict], list[dict]]:
+    """(Treffer, davon eindeutig passende) – Suchbegriffe der Reihe nach, bis einer etwas findet. Erst Deutsch, dann Englisch/Original;
+    passt kein Titel genau, zählen auch die alternativen Titel der ersten Treffer."""
+    for q in list(dict.fromkeys(q for q in queries if q))[:4]:
+        hits: list[dict] = []
         try:
-            hits = await tmdb.search(title, year)
+            for lang in ("de-DE", "en-US"):
+                have = {(h["tmdb_type"], h["id"]) for h in hits}
+                hits += [h for h in await tmdb.search(q, year, language=lang) if (h["tmdb_type"], h["id"]) not in have]
+                if exact := _exact(hits, q, year):
+                    return hits, exact
+            for h in hits[:3]:
+                if rv._norm_title(q) in map(rv._norm_title, await tmdb.alt_titles(h)):
+                    return hits, [h]
         except ProviderError as e:
             notes.append(str(e))
-    else:
-        notes.append("Ohne TMDb-Schlüssel gibt es nur den Titel, keine Filmdaten und kein Poster (Verwaltung › Sammlung).")
-    exact = _exact(hits, title, year)
+            return hits, []
+        if hits:
+            return hits, []
+    return [], []
+
+
+async def lookup(conf: dict, client: httpx.AsyncClient, barcode: str = "", title: str = "", year: int | None = None, known: dict | None = None,
+                 strict: bool = False) -> dict:
+    """{hits, notes, message, product, product_kind, sure, need_key}. sure: genau ein eindeutiger Treffer – darf im Serien-Scan gleich
+    gespeichert werden. strict (automatische Erkennung): Musik, Bücher und andere Waren ergeben keine Film-Treffer.
+    known: Angaben von der Hülle (Foto), die an die Treffer gehen (Medium, Ausgabe …)."""
+    notes, prod = [], None
+    out = {"hits": [], "notes": notes, "message": "", "product": "", "product_kind": "", "sure": False, "need_key": False}
+    if barcode and not title and conf.get("upcitemdb", True):
+        try:
+            prod = await product(conf, barcode, client)
+        except ProviderError as e:
+            notes.append(str(e))
+    if prod:
+        out.update(product=prod["product"], product_kind=prod["product_kind"])
+        if strict and prod["product_kind"] not in ("video", ""):
+            return out
+    if not (title or prod):
+        why = f"Zum Barcode {gtin.pretty(barcode)} ist kein Titel bekannt. " if barcode else ""
+        return {**out, "message": why + "Titel eintippen oder „Per Foto erkennen“ nutzen."}
+    p = prod or parse_title(title)  # auch getippte Titel bereinigen: oft ist es der kopierte Händlertitel
+    queries = [p["title"], *p["alts"]] if prod else [title, p["title"], *p["alts"]]
+    year = year or p["year"]
+    extra = {**{k: p[k] for k in CARRY if p.get(k)}, **{k: v for k, v in (known or {}).items() if k in CARRY and v}}
+    tmdb = Tmdb(conf, client)
+    hits, exact = await _find(tmdb, queries, year, notes) if tmdb.active else ([], [])
+    if not tmdb.active:
+        notes.append(KEY_NOTE)
     sure = len(exact) == 1
-    if sure:
-        hits = [exact[0], *(h for h in hits if h is not exact[0])]
-    if strict and prod and not prod["product_kind"]:
-        hits = exact  # Art unklar: nur ein Film, der genau so heißt, ist ein Vorschlag
-    if prod and not hits and not (strict and not prod["product_kind"]):  # wenigstens der Händlertitel
-        hits = [{"source": "ean", "id": "", "tmdb_type": "", "title": title, "original_title": "", "year": year, "thumb": prod.get("thumb", "")}]
-    hits = [{**h, **extra} for h in hits]
-    message = "" if hits else f"Nichts gefunden zu „{title}“. Andere Schreibweise versuchen oder von Hand eintragen."
-    return {"hits": hits, "notes": notes, "message": message, "product": prod["product"] if prod else "",
-            "product_kind": prod["product_kind"] if prod else "", "sure": sure}
+    if exact:
+        hits = [*exact, *(h for h in hits if h not in exact)]
+    if prod and not hits:  # wenigstens der Händlertitel
+        hits = [{"source": "ean", "id": "", "tmdb_type": "", "title": p["title"], "original_title": "", "year": year, "thumb": prod.get("thumb", "")}]
+    message = "" if hits or not tmdb.active else f"Nichts gefunden zu „{p['title']}“. Andere Schreibweise versuchen oder von Hand eintragen."
+    return {**out, "hits": [{**h, **extra} for h in hits], "message": message, "sure": sure, "need_key": not tmdb.active}

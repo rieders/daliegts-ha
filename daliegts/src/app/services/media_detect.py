@@ -60,7 +60,7 @@ async def detect(conf: dict, client: httpx.AsyncClient, code: str, limit: float 
     kind: die eine sichere Art oder „“. kinds: Arten mit Vorschlag. sure: genau ein eindeutiger Treffer, alle Dienste haben geantwortet."""
     limit = TIMEOUT if limit is None else limit
     notes: list[str] = []
-    out = {"kind": "", "kinds": [], "sure": False, "code": code, "book": None, "record": {"hits": []}, "video": {"hits": []}, "product": "", "notes": notes}
+    out = {"kind": "", "kinds": [], "sure": False, "code": code, "book": None, "record": {"hits": []}, "video": {"hits": []}, "product": "", "need_key": False, "notes": notes}
     isbn = isbn_of(code)
     if isbn:
         done, _ = await _gather({"book": bookprov.lookup_isbn(conf, isbn, client)}, notes, limit)
@@ -76,10 +76,14 @@ async def detect(conf: dict, client: httpx.AsyncClient, code: str, limit: float 
     for r in (rec, vid):
         notes += [n for n in r.get("notes") or [] if n not in notes]
     r_hits, v_hits = rec.get("hits") or [], vid.get("hits") or []
+    if r_hits and not vid.get("product_kind") and not vid.get("sure"):
+        v_hits = []  # Musik gefunden, und der Händlertitel nennt weder Medium noch genau einen Film: kein Film-Vorschlag
+    need_key = bool(vid.get("need_key") and v_hits)  # eigener, deutlicher Hinweis in der Auswahl
+    notes[:] = [n for n in notes if n != video_lookup.KEY_NOTE]
     kinds = [k for k, h in (("record", r_hits), ("video", v_hits)) if h]
     # Ein Händlertitel ohne Medium („Cars“) kann auch ein Spielzeug sein: dann nur Vorschlag, keine Entscheidung
     certain = len(kinds) == 1 and (kinds[0] == "record" or vid.get("product_kind") == "video")
     one = len(r_hits) == 1 if kinds == ["record"] else bool(vid.get("sure"))
     failed = bool(missing or rec.get("busy"))
     return {**out, "kind": kinds[0] if certain else "", "kinds": kinds, "sure": certain and one and not failed,
-            "record": {"hits": r_hits}, "video": {"hits": v_hits}, "product": vid.get("product") or ""}
+            "need_key": need_key, "record": {"hits": r_hits}, "video": {"hits": v_hits}, "product": vid.get("product") or ""}

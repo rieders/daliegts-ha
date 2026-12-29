@@ -26,10 +26,10 @@ function bookApp(cfg) {
     // v0.38.23: Scanner der HA-App
     camHint() { return { title: this.prompt() }; },
     camSeries() { return !this.needQty && !this.choices.length && !this.results.length && !(this.mode === "aus" && this.lot); },
-    focusScan() { this.$nextTick(() => { const el = this.$refs.scan; if (el && !this.camOn) el.focus(); }); },
+    focusScan() { this.$nextTick(() => { if (!this.camOn) lwFocus(this.$refs.scan); }); },
     focusQty() {
       // nach dem Einblenden des Mengenfelds fokussieren (x-show braucht einen Moment)
-      const go = (n) => { const el = this.$refs.qty; if (el && el.offsetParent) { el.focus(); el.select(); } else if (n) setTimeout(() => go(n - 1), 30); };
+      const go = (n) => { const el = this.$refs.qty; if (el && el.offsetParent) { if (lwAutoFocus()) { el.focus(); el.select(); } } else if (n) setTimeout(() => go(n - 1), 30); };
       this.$nextTick(() => go(10));
     },
     setMode(m) { this.mode = m; this.reset(true); this.focusScan(); },

@@ -168,7 +168,7 @@ function videoScan(cfg) {
       setTimeout(() => {
         const a = document.activeElement, el = document.querySelector('[x-ref="scan"]');
         if (!el || (a && a !== el && a.matches("input, select, textarea"))) return;  // dort wird getippt
-        el.focus();
+        lwFocus(el);
       }, 0);
     },
     handle(code) { this.openBefore = this.pending.length; this.enqueue({ code }); },
@@ -181,7 +181,7 @@ function videoScan(cfg) {
       const v = this.input.trim();
       this.input = "";
       if (v) this.enqueue({ code: v });
-      this.$refs.scan.focus();
+      lwFocus(this.$refs.scan);
     },
     async enqueue(body) {
       this.queue.push(body);

@@ -23,7 +23,7 @@
       <div class="hint" x-text="engine ? 'Scanner: ' + engine : 'Starte Kamera …'"></div></div>
     <p class="small" x-show="camError" x-text="camError" style="color:var(--err)"></p>
     <form class="row" style="margin-top:8px" @submit.prevent="submitScan()">
-      <input x-ref="scan" x-model="code" class="grow book-input" placeholder="Barcode scannen – oder Name/Code tippen" autocomplete="off" autofocus>
+      <input x-ref="scan" x-model="code" class="grow book-input" placeholder="Barcode scannen – oder Name/Code tippen" autocomplete="off" data-autofocus>
       <button class="btn">OK</button>
     </form>
 

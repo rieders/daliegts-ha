@@ -124,11 +124,11 @@ function lwImageUi(opts) {
   const title = el("div", "cam-title", opts.title || "Foto");
   const pick = el("div", "row imgdlg-pick");
   const file = el("input"); file.type = "file"; file.accept = "image/*"; file.hidden = true; file.name = "imgdlg-file";
-  const choose = btn("primary", "🖼 Bild wählen"), cam = btn("", "📷 Fotografieren");
+  const choose = btn("primary", lwInHaApp() ? "🖼 Aus Galerie wählen" : "🖼 Bild wählen"), cam = btn("not-ha", "📷 Fotografieren");
   pick.append(choose, cam, file);
   const stage = el("div", "imgdlg-stage");
   const canvas = el("canvas", "imgdlg-canvas");
-  const empty = el("div", "imgdlg-empty muted", "Bild wählen oder fotografieren");
+  const empty = el("div", "imgdlg-empty muted", lwInHaApp() ? "Foto vorher mit der Kamera-App aufnehmen, dann hier auswählen" : "Bild wählen oder fotografieren");
   stage.append(canvas, empty);
   const tools = el("div", "row imgdlg-tools");
   const free = btn("sm primary", "Frei"), square = btn("sm", "Quadrat");

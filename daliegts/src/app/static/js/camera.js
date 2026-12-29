@@ -263,7 +263,49 @@ function lwScanRoute() {
   if (lwNative.bus()) return "native";
   return mode === "native" && lwInHaApp() ? "none" : "page";
 }
-function lwInHaApp() { try { return /Home ?Assistant\//.test(navigator.userAgent || ""); } catch (_) { return false; } }
+// Läuft die Seite in der Home-Assistant-App (nicht nur in HA im Browser)? Kennung der App oder ihr „External Bus“ im Elternfenster
+function lwInHaApp() {
+  try { if (/Home ?Assistant\//.test(navigator.userAgent || "")) return true; } catch (_) { /* egal */ }
+  try {
+    for (let w = window, i = 0; i < 5 && w.parent && w.parent !== w; i++) {
+      w = w.parent;
+      const el = w.document.querySelector("home-assistant");
+      if (el && el.hass && el.hass.auth && el.hass.auth.external) return true;
+    }
+  } catch (_) { /* fremde Herkunft */ }
+  return false;
+}
+// v0.38.29: Die HA-App (Android, seit Herbst 2026) bietet bei jedem Datei-Feld, das Bilder annimmt, selbst die Kamera-App an – auch
+// ohne „capture“. Wer sie wählt, riskiert, dass Android die HA-App beendet. Ohne „accept“ öffnet sich nur die Dateiauswahl;
+// ob es ein Bild ist, prüfen Seite und Server ohnehin. Einen eigenen Foto-Befehl hat der External Bus der App nicht.
+function lwNoAppCamera(root) {
+  if (!lwInHaApp()) return;
+  document.documentElement.classList.add("ha-app");
+  (root.matches && root.matches("input") ? [root] : root.querySelectorAll('input[type="file"]')).forEach((i) => {
+    if (/image|video/.test(i.getAttribute("accept") || "")) i.removeAttribute("accept");
+    i.removeAttribute("capture");
+  });
+}
+if (typeof document !== "undefined" && document.addEventListener && document.documentElement) {
+  try { lwNoAppCamera(document); } catch (_) { /* Tests ohne DOM */ }
+  document.addEventListener("DOMContentLoaded", () => lwNoAppCamera(document));
+  document.addEventListener("click", (e) => { const i = e.target; if (i && i.matches && i.matches('input[type="file"]')) lwNoAppCamera(i); }, true);  // auch später eingefügte Felder
+}
+
+// ------------------------------------------------------------------ Tastatur (v0.38.29)
+// Auf Touch-Geräten setzt DaLiegt’s den Cursor nicht von selbst in ein Feld – sonst klappt nach jedem Scan die Tastatur auf.
+// Ausnahme: Am Gerät ist „Handscanner“ eingestellt, dann muss das Feld bereit sein.
+function lwAutoFocus() {
+  if (lwScanPref() === "hand") return true;
+  try { return !(lwInHaApp() || (window.matchMedia && window.matchMedia("(pointer: coarse)").matches)); } catch (_) { return true; }
+}
+function lwFocus(el, opts) { if (el && lwAutoFocus()) el.focus(opts); }
+if (typeof document !== "undefined" && document.addEventListener) {
+  document.addEventListener("DOMContentLoaded", () => {
+    const el = document.querySelector && document.querySelector("[data-autofocus]");
+    if (el && (!document.activeElement || document.activeElement === document.body)) lwFocus(el);
+  });
+}
 
 // ------------------------------------------------------------------ Grüner Scan-Knopf (v0.38.24)
 // Je Gerät: "camera" (Scanner der HA-App oder Kamera in der Seite) oder "hand" (Feld bereit für den Handscanner, keine Kamera).
@@ -307,12 +349,13 @@ function lwWhenReady(fn) {
 function lwPickPhoto() {
   return new Promise((resolve) => {
     const i = document.createElement("input");
-    i.type = "file"; i.accept = "image/*"; i.hidden = true;
+    i.type = "file"; i.hidden = true;
+    if (!lwInHaApp()) i.accept = "image/*";  // siehe lwNoAppCamera
     const done = (f) => { i.remove(); resolve(f || null); };
     i.addEventListener("change", () => done(i.files && i.files[0]));
     i.addEventListener("cancel", () => done(null));
     document.body.append(i);  // im Dokument, damit die WebView die Auswahl sicher zustellt
-    if (typeof toast === "function") toast("In der Home-Assistant-App bitte ein Foto aus der Galerie wählen. Die Auswahl „Kamera“ kann die App beenden.", 7000);
+    if (typeof toast === "function") toast("Foto vorher mit der Kamera-App aufnehmen, dann hier aus der Galerie wählen.", 6000);
     lwCam.log("start", { route: "file", kind: "photo" });
     i.click();
   });
@@ -364,7 +407,7 @@ const lwCamera = {
   async shoot(opts) {
     opts = opts || {};
     if (this.current) this.current(null);
-    if (lwScanRoute() !== "page") return lwPickPhoto();  // v0.38.23: HA-App – keine Kamera in der Seite
+    if (lwInHaApp() || lwScanRoute() !== "page") return lwPickPhoto();  // v0.38.23: HA-App – keine Kamera in der Seite
     let closeUi = null;
     lwCamHand("open");  // Scanner der Seite hält solange an
     try { await lwOpenPhotoCamera("shoot", () => closeUi && closeUi(null)); } catch (e) {

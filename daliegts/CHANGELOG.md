@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.38.29 – 2026-12-29
+
+### Videos: Händlertitel führen zum Film
+- **Behoben: „Il Mio Nome È Nessuno (german Import)“ fand nichts.** Zusätze wie (german Import), [Blu-ray], 4K UHD, Steelbook, Collector’s Edition, FSK und Disc-Anzahl fallen vor der Suche weg, Klammern immer. Gesucht wird auf Deutsch und Englisch, dazu zählen Original- und alternative Titel. Ergebnis hier: „Mein Name ist Nobody“ (1973).
+- **Nennt der Händler einen Titel, gibt es immer einen Video-Vorschlag** statt „Nichts gefunden“, mit Poster, Jahr und Originaltitel. Ausnahme: Die Produktkategorie sagt klar etwas anderes.
+- **Fehlt der TMDb-Schlüssel, steht das jetzt deutlich in der Auswahl**, mit Link zu Verwaltung › Sammlung.
+
+### Freie Suche beim Anlegen
+- Video, Tonträger und Buch haben ein Feld „Freie Suche“, z. B. „U2 Achtung Baby“ oder „Herrndorf Tschick“. Die Treffer erscheinen mit Cover zum Übernehmen. Kopierte Händlertitel werden dabei bereinigt.
+
+### Home-Assistant-App: Foto ohne Absturz
+- **Behoben:** Neuere Versionen der HA-App bieten bei jedem Bild-Feld selbst die Kamera-App an. Wählt man sie, kann Android die HA-App beenden. DaLiegt’s öffnet dort jetzt nur noch die Dateiauswahl.
+- Statt „Fotografieren“ steht dort „🖼 Aus Galerie wählen“ mit dem Hinweis, das Foto vorher mit der Kamera-App aufzunehmen. Gilt für alle Fotos: Cover, Artikel, Lagerorte, Bauteil- und Hüllen-Erkennung. Im normalen Browser bleibt „Fotografieren“.
+
+### Keine Tastatur nach dem Scan
+- Auf Handy und Tablet springt der Cursor nicht mehr von selbst in ein Feld, weder nach einem Scan noch beim Öffnen einer Seite.
+- Am PC bleibt das Scanfeld bereit, ebenso auf Geräten mit der Einstellung „Grüner Scan-Knopf: Handscanner“.
+
 ## v0.38.28 – 2026-12-29
 
 ### Ein Scanner für alles: Tonträger, Buch oder Video wird erkannt

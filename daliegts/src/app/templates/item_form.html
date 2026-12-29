@@ -33,7 +33,7 @@ function itemPriceForm(legacy, origin, itemId) {
 <div>
   <div class="card">
     <div class="fields">
-      <div style="grid-column:1/-1"><label>Name *</label><input name="name" value="{{ item.name if item else '' }}" required autofocus></div>
+      <div style="grid-column:1/-1"><label>Name *</label><input name="name" value="{{ item.name if item else '' }}" required data-autofocus></div>
       <div style="grid-column:1/-1"><label>Beschreibung</label><input name="description" value="{{ item.description if item else '' }}"></div>
       <div><label>Art</label><select name="kind">{% for k, v in ITEM_KINDS.items() %}<option value="{{ k }}" {{ 'selected' if item and item.kind == k }}>{{ v }}</option>{% endfor %}</select></div>
       <div><label>Kategorie</label><select name="category_id"><option value="">–</option>{% for id, p in cats %}<option value="{{ id }}" {{ 'selected' if (item and item.category_id == id) or (not item and preset_category == id) }}>{{ p }}</option>{% endfor %}</select></div>

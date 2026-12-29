@@ -152,18 +152,19 @@ def records(q: str = "", artist: str = "", medium: str = "", genre: str = "", ye
 
 
 @router.get("/records/search")
-async def records_search(artist: str = "", album: str = "", barcode: str = "", catno: str = "", format: str = "",
+async def records_search(artist: str = "", album: str = "", barcode: str = "", catno: str = "", format: str = "", q: str = "",
                          db: Session = Depends(get_db), ctx=Depends(require("items", 1))):
     """Online-Suche („Online suchen“ beim Anlegen von Hand) nach Interpret + Album oder Barcode/Katalognummer – speichert
     nichts. Gleiche Logik wie „Platten scannen“ (record_scan.lookup): Barcode säubern, alle Schreibweisen, Discogs zuerst.
     Antwort: {hits, notes, query, message}; ein Barcode-Feld, das kein Barcode ist, gilt als Katalognummer."""
     _raw, code, catno = rscan.parse_query(barcode, catno)
     artist, album = rscan.strip_ctrl(artist), rscan.strip_ctrl(album)
-    if not any((artist, album, code, catno)):
+    text = rscan.strip_ctrl(q)[:200]  # v0.38.29: Freitext, z. B. „U2 Achtung Baby“
+    if not any((artist, album, code, catno, text)):
         raise HTTPException(400, "Interpret/Album, Barcode oder Katalognummer angeben.")
     async with market.new_client() as client:
         return await rscan.lookup(cfg.load(db), client, barcode=code, catno=catno, artist=artist, album=album,
-                                  fmt=format.strip())
+                                  fmt=format.strip(), **({"text": text} if text else {}))
 
 
 @router.get("/records/release")
@@ -650,12 +651,12 @@ async def books_lookup(isbn: str, db: Session = Depends(get_db), ctx=Depends(req
 
 
 @router.get("/books/search")
-async def books_search(title: str = "", author: str = "", db: Session = Depends(get_db), ctx=Depends(require("items", 1))):
+async def books_search(title: str = "", author: str = "", q: str = "", db: Session = Depends(get_db), ctx=Depends(require("items", 1))):
     """Suche nach Titel + Autor (z. B. ältere Ausgaben ohne ISBN) – speichert nichts."""
-    if not title.strip() and not author.strip():
+    if not title.strip() and not author.strip() and not q.strip():
         raise HTTPException(400, "Titel oder Autor angeben.")
     async with market.new_client() as client:
-        hits, notes = await bookprov.search(cfg.load(db), title.strip(), author.strip(), client)
+        hits, notes = await bookprov.search(cfg.load(db), title.strip(), author.strip(), client, **({"text": q.strip()[:200]} if q.strip() else {}))
     return {"hits": hits, "notes": notes}
 
 

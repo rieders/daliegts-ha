@@ -74,7 +74,7 @@ function collScan(cfg) {
       setTimeout(() => {
         const a = document.activeElement, el = document.querySelector('[x-ref="scan"]');
         if (!el || (a && a !== el && a.matches("input, select, textarea"))) return;  // dort wird getippt
-        el.focus();
+        lwFocus(el);
       }, 0);
     },
     handle(code) { this.openBefore = this.pending.length; this.enqueue({ code }); },

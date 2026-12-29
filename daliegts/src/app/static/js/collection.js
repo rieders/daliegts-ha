@@ -156,7 +156,7 @@ function photoCamMixin() {
       if (this.stopCamera) this.stopCamera();  // Barcode-Kamera freigeben
       if (this.draftTouch) this.draftTouch();  // ab jetzt sichern
       this.pc.err = "";
-      if (lwScanRoute() !== "page") {  // v0.38.23: HA-App – Dateidialog statt Kamera in der Seite
+      if (lwInHaApp() || lwScanRoute() !== "page") {  // v0.38.23: HA-App – Dateidialog statt Kamera in der Seite
         const f = await lwPickPhoto();
         if (f) await this.photoSet(role, f);
         return !!f;
@@ -627,7 +627,7 @@ function recordForm(cfg) {
       digitized_path: data.digitized_path || "", musicbrainz_id: data.musicbrainz_id || "", discogs_id: data.discogs_id || "",
       tracks: (data.tracks || []).map((t) => ({ ...t })),
     },
-    s: { artist: "", album: "", barcode: data.barcode || "", catno: "" },
+    s: { q: "", artist: "", album: "", barcode: data.barcode || "", catno: "" },
     hits: [], notes: [], message: "", variants: [], busy: false, searched: false, saving: false,
     preview: { ...(cfg.covers || {}) }, urls: {}, files: {},
     dup: null,  // Rückfrage „gibt es schon“ (v0.35)
@@ -741,7 +741,7 @@ function bookForm(cfg) {
     autoSave: false, saved: [],
     dup: null, held: [],  // Rückfrage „gibt es schon“; Scans, die währenddessen kommen, warten (v0.35)
     dupLabel,
-    s: { title: "", author: "" }, hits: [], searched: false,
+    s: { q: "", title: "", author: "" }, hits: [], searched: false,
     preview: { ...(cfg.covers || {}) }, urls: {}, files: {},
     init() {
       try { this.autoSave = localStorage.getItem("lw-book-autosave") === "1"; } catch (_) { /* egal */ }
@@ -915,7 +915,7 @@ function recordScan(cfg) {
         const a = document.activeElement;
         // Nicht wegspringen, während jemand in einem anderen Feld tippt (Lagerort, Kat.-Nr. …)
         if (a && a !== this.$refs.scan && a !== document.body && a.matches("input, select, textarea")) return;
-        if (this.$refs.scan) this.$refs.scan.focus();
+        lwFocus(this.$refs.scan);
       });
     },
     handle(code) { this.openBefore = this.pending.length; this.enqueue({ code }); },  // Kamera
@@ -929,7 +929,7 @@ function recordScan(cfg) {
       const v = this.input.trim();
       this.input = "";
       if (v) this.enqueue({ code: v });
-      if (this.$refs.scan) this.$refs.scan.focus();
+      lwFocus(this.$refs.scan);
     },
     label(body) {
       if (body.code && rsIsBarcode(body.code)) { const d = rsClean(body.code); return "Barcode " + d + " (" + d.length + " Ziffern)"; }
@@ -1001,13 +1001,13 @@ function recordScan(cfg) {
       this.drop(p);
       this.enqueue({ mbid: h.musicbrainz_id || "", discogs_id: h.discogs_id || "", scanned: p.barcode, duplicate: p.duplicate || "",
         other: !!p.other });
-      if (this.$refs.scan) this.$refs.scan.focus();
+      lwFocus(this.$refs.scan);
     },
     retry(p) {
       if (!String(p.catno || p.artist || p.album || "").trim()) { toast("Katalognummer oder Interpret/Album eingeben."); return; }
       this.drop(p);
       this.enqueue({ catno: p.catno, artist: p.artist, album: p.album, scanned: p.barcode, duplicate: p.duplicate || "", other: !!p.other });
-      if (this.$refs.scan) this.$refs.scan.focus();
+      lwFocus(this.$refs.scan);
     },
     again(p) { if (p.timer) clearInterval(p.timer); this.drop(p); this.enqueue(p.body); },
     busyTick(p) {

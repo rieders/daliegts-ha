@@ -13,12 +13,12 @@
   <div class="card">
     <h2 class="mt0">Für diese Serie</h2>
     <div class="fields">
-      <div><label>Lagerort</label><input type="text" data-locpicker x-model="set.location" @change="$refs.scan.focus()" @keydown.enter.prevent="$refs.scan.focus()" placeholder="Lagerort: Code scannen oder Name tippen" autocomplete="off"></div>
-      <div><label>Medium</label><select @change="$refs.scan.focus()" x-model="set.medium"><option value="">automatisch (aus dem Treffer)</option>{% for k, v in MEDIA_MEDIUMS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
-      <div><label>Zustand Platte</label><select @change="$refs.scan.focus()" x-model="set.media_condition"><option value="">–</option>{% for k, v in GRADES.items() %}<option value="{{ k }}">{{ k }} – {{ v }}</option>{% endfor %}</select></div>
-      <div><label>Zustand Hülle</label><select @change="$refs.scan.focus()" x-model="set.sleeve_condition"><option value="">–</option>{% for k, v in GRADES.items() %}<option value="{{ k }}">{{ k }} – {{ v }}</option>{% endfor %}</select></div>
+      <div><label>Lagerort</label><input type="text" data-locpicker x-model="set.location" @change="lwFocus($refs.scan)" @keydown.enter.prevent="lwFocus($refs.scan)" placeholder="Lagerort: Code scannen oder Name tippen" autocomplete="off"></div>
+      <div><label>Medium</label><select @change="lwFocus($refs.scan)" x-model="set.medium"><option value="">automatisch (aus dem Treffer)</option>{% for k, v in MEDIA_MEDIUMS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
+      <div><label>Zustand Platte</label><select @change="lwFocus($refs.scan)" x-model="set.media_condition"><option value="">–</option>{% for k, v in GRADES.items() %}<option value="{{ k }}">{{ k }} – {{ v }}</option>{% endfor %}</select></div>
+      <div><label>Zustand Hülle</label><select @change="lwFocus($refs.scan)" x-model="set.sleeve_condition"><option value="">–</option>{% for k, v in GRADES.items() %}<option value="{{ k }}">{{ k }} – {{ v }}</option>{% endfor %}</select></div>
     </div>
-    <label class="inline small" style="margin-top:6px"><input type="checkbox" x-model="set.auto_save" @change="$refs.scan.focus()"> automatisch speichern, wenn es genau einen Treffer gibt</label>
+    <label class="inline small" style="margin-top:6px"><input type="checkbox" x-model="set.auto_save" @change="lwFocus($refs.scan)"> automatisch speichern, wenn es genau einen Treffer gibt</label>
     <p class="small muted" style="margin-bottom:0">Die Einstellungen bleiben für die ganze Serie stehen (auch nach dem Neuladen der Seite).</p>
   </div>
 
@@ -29,7 +29,7 @@
       <button type="button" class="btn primary" @click="toggleCamera()" x-text="camOn ? 'Kamera aus' : '📷 Kamera starten'"></button>
       <button type="button" class="btn ghost" x-show="camOn && torchAvailable" @click="toggleTorch()">🔦</button>
       <form class="row grow" @submit.prevent="submitInput()">
-        <input x-ref="scan" class="grow book-input" x-model="input" placeholder="Barcode scannen oder Katalognummer tippen" autocomplete="off" autofocus style="min-width: 160px">
+        <input x-ref="scan" class="grow book-input" x-model="input" placeholder="Barcode scannen oder Katalognummer tippen" autocomplete="off" data-autofocus style="min-width: 160px">
         <button class="btn">Suchen</button>
       </form>
     </div>

@@ -1,13 +1,14 @@
 {# v0.38.28: „Was ist das?“ – Vorschläge aller Arten zur Auswahl. res: Antwort der Erkennung; take(kind, hit) und open(kind, foto) sind Alpine-Ausdrücke #}
 {% macro choice(res, take, open, vision_active) -%}
 <p class="small muted" x-show="{{ res }}.product" x-text="'Händlertitel: ' + {{ res }}.product"></p>
+<div class="note need-key" x-show="{{ res }}.need_key" style="margin:6px 0">⚠ <b>TMDb-Schlüssel fehlt</b> – unter <a href="/admin/sammlung#videos">Verwaltung › Sammlung</a> eintragen (kostenlos). Ohne ihn kennt {{ APP_NAME }} nur den Händlertitel.</div>
 <div class="hits">
   <template x-if="{{ res }}.book"><button type="button" class="hit" data-kind="book" @click="{{ take|replace('KIND', "'book'")|replace('HIT', res ~ '.book') }}">
-    <span class="noimg">📖</span><span class="grow"><b x-text="{{ res }}.book.title"></b><br><span class="small muted" x-text="[({{ res }}.book.authors || []).join(', '), {{ res }}.book.publisher, {{ res }}.book.year].filter(Boolean).join(' · ')"></span></span></button></template>
+    <span class="noimg">📖<template x-if="{{ res }}.book.cover_url"><img :src="{{ res }}.book.cover_url" alt="" loading="lazy" referrerpolicy="no-referrer" @error="$el.remove()"></template></span><span class="grow"><b x-text="{{ res }}.book.title"></b><br><span class="small muted" x-text="[({{ res }}.book.authors || []).join(', '), {{ res }}.book.publisher, {{ res }}.book.year].filter(Boolean).join(' · ')"></span></span></button></template>
   {% for kind, icon, title, sub in (('record', '💿', "[h.artist, h.album].filter(Boolean).join(' – ')", '[h.year, h.country, h.label, h.catalog_no, h.format || h.medium]'),
                                     ('video', '🎬', 'h.title', '[h.year, h.original_title !== h.title && h.original_title, h.medium, h.edition]')) %}
   <template x-for="(h, i) in {{ res }}.{{ kind }}.hits.slice(0, 5)" :key="'{{ kind }}' + i"><button type="button" class="hit" data-kind="{{ kind }}" @click="{{ take|replace('KIND', "'" ~ kind ~ "'")|replace('HIT', 'h') }}">
-    <span class="noimg">{{ icon }}</span><span class="grow"><b x-text="{{ title }}"></b><br><span class="small muted" x-text="{{ sub }}.filter(Boolean).join(' · ')"></span></span></button></template>
+    <span class="noimg">{{ icon }}<template x-if="h.thumb"><img :src="h.thumb" alt="" loading="lazy" referrerpolicy="no-referrer" @error="$el.remove()"></template></span><span class="grow"><b x-text="{{ title }}"></b><br><span class="small muted" x-text="{{ sub }}.filter(Boolean).join(' · ')"></span></span></button></template>
   {% endfor %}
 </div>
 <p class="small" x-show="!{{ res }}.kinds.length">Nichts gefunden. Was ist es?</p>
