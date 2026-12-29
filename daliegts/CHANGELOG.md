@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.38.26 – 2026-12-29
+
+### Barcode im Scanner einem Artikel zuordnen
+- **Behoben: „Code zu <Artikel>“ im Scanner meldete Erfolg, speicherte den Barcode aber nicht.** Betroffen waren v0.38.1 bis v0.38.25. Codes für Lagerorte und einzelne Bestände wurden immer gespeichert, ebenso Codes, die auf der Artikelseite oder beim Neuanlegen eingetragen wurden.
+- Gehört der Code schon zu etwas anderem, kommt eine Meldung mit dem Besitzer. Überschrieben wird nichts.
+- **Bitte prüfen:** Codes, die in dieser Zeit so zugeordnet wurden, fehlen und lassen sich nicht wiederherstellen. Meldet der Scanner einen davon als unbekannt, einfach noch einmal zuordnen.
+
 ## v0.38.25 – 2026-12-29
 
 ### Unterort nach dem Scan auswählen

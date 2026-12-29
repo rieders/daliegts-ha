@@ -648,6 +648,15 @@ def api_alias(body: AliasBody, db: Session = Depends(get_db), ctx=Depends(requir
         a = add_location_alias(db, body.location_id, body.code, "scan")
         db.commit()
         return {"ok": True, "code": a.code, "moved_from": moved_from, "check": note}
+    if body.item_id:
+        check(ctx, "items", 2)
+        if db.get(Item, body.item_id) is None:
+            raise HTTPException(404, "Artikel nicht gefunden")
+        c = add_item_code(db, body.item_id, body.code, "barcode", "scan")
+        reindex(db, db.get(Item, body.item_id))
+        db.commit()
+        return {"ok": True, "code": c.code}
+    raise HTTPException(400, "location_id, item_id oder lot_id angeben")
 
 
 class AliasRemoveBody(BaseModel):
@@ -671,15 +680,6 @@ def api_alias_remove(body: AliasRemoveBody, db: Session = Depends(get_db), ctx=D
     audit.log(db, ctx.user_id, "delete", "location", body.location_id, f"Etikett {body.code} entfernt (rückgängig)")
     db.commit()
     return {"ok": True}
-    if body.item_id:
-        check(ctx, "items", 2)
-        if db.get(Item, body.item_id) is None:
-            raise HTTPException(404, "Artikel nicht gefunden")
-        c = add_item_code(db, body.item_id, body.code, "barcode", "scan")
-        reindex(db, db.get(Item, body.item_id))
-        db.commit()
-        return {"ok": True, "code": c.code}
-    raise HTTPException(400, "location_id, item_id oder lot_id angeben")
 
 
 @router.post("/items/quick")
