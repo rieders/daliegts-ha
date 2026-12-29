@@ -13,11 +13,12 @@
     <button type="button" class="btn sm" :disabled="busy" @click="act('half')">½ übrig</button>
     <button type="button" class="btn sm" :class="{active: ask === 'waste'}" @click="open('waste')" x-text="lot.state === 'expired' ? '🗑 Wegwerfen' : '🗑 Weggeworfen'"></button>
     <button type="button" class="btn sm" x-show="lot.state !== 'expired'" @click="open('frozen')">❄️ Eingefroren</button>
+    <button type="button" class="btn sm" x-show="!lot.expiry" @click="open('date')">📅 MHD nachtragen</button>
     <button type="button" class="btn sm" x-show="lot.state === 'expired'" @click="open('good')">👍 Noch gut</button>
   </div>
   <form class="row food-ask" x-show="ask === 'waste'" x-cloak @submit.prevent="act('waste', {reason})"><select x-model="reason" aria-label="Grund">{% for k, v in REASONS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select><button class="btn sm danger" :disabled="busy">Wegwerfen</button></form>
-  <form class="row food-ask" x-show="ask === 'frozen' || ask === 'good'" x-cloak @submit.prevent="act(ask, {expiry: date, location: ask === 'frozen' ? $el.querySelector('[data-locpicker]').value : ''})">
-    <label class="inline">Neues Datum <input type="date" x-model="date" required></label>
+  <form class="row food-ask" x-show="['frozen', 'good', 'date'].includes(ask)" x-cloak @submit.prevent="act(ask, {expiry: date, location: ask === 'frozen' ? $el.querySelector('[data-locpicker]').value : ''})">
+    <label class="inline">Neues Datum <input type="text" x-model="date" required placeholder="0327 oder 15.03.27" autocomplete="off" inputmode="numeric" style="width:150px"> <input type="date" :value="date" @change="date = $event.target.value" aria-label="Datum auswählen" style="width:auto"></label>
     <span x-show="ask === 'frozen'"><input type="text" data-locpicker placeholder="neuer Ort, leer = wie bisher" aria-label="Neuer Lagerort"></span><button class="btn sm primary" :disabled="busy">Speichern</button></form>
   {% endif %}
 </div>

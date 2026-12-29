@@ -1,0 +1,11 @@
+{# v0.38.33: Liniendiagramm mit einer Reihe (services: prices._chart). Aktionen als Raute, Tooltip in prices.js, Tabelle steht darunter #}
+{% macro linechart(c, aria, fmt) -%}
+<div class="linechart" data-linechart='{{ c.pts|tojson }}'>
+<svg viewBox="0 0 {{ c.w }} {{ c.h }}" role="img" aria-label="{{ aria }}">
+  {% for y, v in c.yt %}<line x1="{{ c.left }}" y1="{{ y }}" x2="{{ c.right }}" y2="{{ y }}" class="{{ 'axis' if loop.first else 'grid' }}"/><text x="{{ c.left - 6 }}" y="{{ y + 4 }}" class="tick" text-anchor="end">{{ (fmt|format(v))|replace('.', ',') }}</text>{% endfor %}
+  {% for x, t in c.xt %}<text x="{{ x }}" y="{{ c.base + 18 }}" class="tick" text-anchor="{{ 'start' if loop.first and c.xt|length > 1 else 'end' if loop.last and c.xt|length > 1 else 'middle' }}">{{ t }}</text>{% endfor %}
+  <polyline points="{{ c.line }}" class="ln"/>
+  <line class="cross" y1="12" y2="{{ c.base }}" x1="0" x2="0" hidden/>
+  {% for p in c.pts %}{% if p.promo %}<path d="M{{ p.x }} {{ p.y - 6 }}l6 6l-6 6l-6-6z" class="pt promo"/>{% elif c.pts|length <= 60 %}<circle cx="{{ p.x }}" cy="{{ p.y }}" r="4" class="pt"/>{% endif %}{% endfor %}
+</svg><div class="lc-tip" hidden></div></div>
+{%- endmacro %}

@@ -27,6 +27,7 @@ STATE = "food.state"  # {"notified": {lot: [datum, stufe]}, "sent": "2026-12-29"
 TAG = "daliegts-mhd"
 PREFIX = "DALIEGTS_"
 EVENT = "mobile_app_notification_action"
+IDEA = "sensor.rezeptbuch_rezeptvorschlag_heute"
 SOON, EXPIRED = "sensor.daliegts_mhd_bald_faellig", "sensor.daliegts_mhd_abgelaufen"
 
 
@@ -76,11 +77,23 @@ async def slug() -> str:
     return _SLUG["v"]
 
 
+async def cooking_idea(c: dict) -> str:
+    """„Rezeptvorschlag heute“ aus dem Rezeptbuch (v0.38.33), wenn es dort einen gibt, der bald Ablaufendes verbraucht."""
+    try:
+        s = await ha.request(c, "GET", f"/states/{IDEA}")
+    except ha.HaError:
+        return ""
+    title = str((s or {}).get("state") or "") if isinstance(s, dict) else ""
+    return "" if title.lower() in ("", "unknown", "unavailable", "none") else title[:120]
+
+
 async def notify(db: Session, rows: list[dict]) -> tuple[int, str]:
     """An alle gewählten Empfänger. -> (erreicht, Fehler)"""
     c = ha.need(db)
     ok, err = 0, ""
     msg = message(rows, await slug())
+    if idea := await cooking_idea(c):
+        msg["message"] += f"\n🍳 Kochidee: {idea}"
     for t in food.config(db)["targets"]:
         try:
             await ha.call(c, "notify", t, msg)
@@ -157,6 +170,17 @@ async def on_action(db: Session, action: str) -> str:
 
 
 # ------------------------------------------------------------------ Sensoren
+def _index_sensor(db: Session) -> dict:
+    """„Warenkorb-Index“ (v0.38.33), nur wenn eingeschaltet und Preise da sind."""
+    if not food.config(db).get("index_sensor"):
+        return {}
+    from .prices import basket_index
+
+    idx = basket_index(db)
+    return {"sensor.daliegts_warenkorb_index": {"state": str(idx[-1][1]), "attributes": {
+        "friendly_name": "Warenkorb-Index", "icon": "mdi:cart-percent", "unit_of_measurement": "Punkte", "state_class": "measurement", "verlauf": dict(idx[-24:])}}} if idx else {}
+
+
 def sensors(db: Session, today: date | None = None) -> dict[str, dict]:
     rows = food.rows(db, today, only_due=True)
 
@@ -164,6 +188,7 @@ def sensors(db: Session, today: date | None = None) -> dict[str, dict]:
         lst = [{"artikel": r["name"], "zutat": r["ingredient"], "menge": r["amount"], "ort": r["location"], "mhd": r["expiry"].isoformat(), "tage": r["days"]} for r in sel]
         return {"state": str(len(lst)), "attributes": {"friendly_name": name, "icon": icon, "unit_of_measurement": "Artikel", "state_class": "measurement", "liste": lst[:50]}}
     return {SOON: one("MHD bald fällig", "mdi:food-apple-outline", [r for r in rows if r["state"] == "soon"]),
+            **_index_sensor(db),
             EXPIRED: one("MHD abgelaufen", "mdi:food-off-outline", [r for r in rows if r["state"] == "expired"])}
 
 

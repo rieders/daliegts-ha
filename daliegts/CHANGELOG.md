@@ -1,5 +1,22 @@
 # Changelog
 
+## v0.38.33 – 2026-12-29
+
+### 📈 Preisverlauf für Lebensmittel
+- **Kassenbon erfassen:** als PDF (z. B. REWE-eBon, geht ohne KI), als Foto (bis zu 3 Bilder, mit eingerichteter KI) oder von Hand. Vor dem Speichern lässt sich alles prüfen und ändern. Passt die Summe nicht, steht ein Hinweis da.
+- **Einmal zuordnen, dann automatisch:** Zu jedem neuen Bontext gibt es Vorschläge, eine Suche, „Neu anlegen“ oder „Ignorieren“. DaLiegt’s merkt sich das je Laden. Pfand und Tüten werden von selbst ignoriert.
+- **Grundpreis in €/kg, €/l oder €/Stück**, aus dem Gewicht auf dem Bon oder der Packungsgröße, nach Abzug von Rabatten.
+- **Auswertung:** Verlauf je Artikel mit markierten Aktionen, Veränderung zum Vorjahr, größte Preissteigerungen, eigener Warenkorb-Index und Ladenvergleich. Auf Wunsch als Sensor „Warenkorb-Index“ in Home Assistant.
+- **Als Vorrat einbuchen:** gekaufte Lebensmittel direkt vom Bon übernehmen, einzeln abwählbar. Das Datum danach mit „📅 MHD nachtragen“ ergänzen.
+
+### Lidl Plus (inoffiziell, standardmäßig aus)
+- Holt einmal am Tag oder auf Knopfdruck neue digitale Bons. Nötig ist das Refresh-Token des eigenen Kontos, einzutragen unter Verwaltung › Vorräte. Es wird verschlüsselt gespeichert und nie angezeigt.
+- **Lidl bietet dafür keine offizielle Schnittstelle an.** Der Abruf kann jederzeit ausfallen, Fehler stehen dann sichtbar auf der Preis-Seite. Anleitung: `docs/PREISE.md`.
+
+### Vorräte
+- Die Ablauf-Mitteilung nennt eine Kochidee, wenn das Rezeptbuch (ab 0.4.0) einen „Rezeptvorschlag heute“ hat.
+- Der Kalender für Home Assistant meldet sich jetzt mit Kennwort an. Bisher stand das Token in der Adresse und damit im Zugriffsprotokoll.
+
 ## v0.38.32 – 2026-12-29
 
 ### 🥫 Neuer Bereich „Vorräte“

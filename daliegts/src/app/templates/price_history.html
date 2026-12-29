@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Preisverlauf {{ item.name }}{% endblock %}
+{% block head %}<script src="/static/js/prices.js?v={{ APP_VERSION }}" defer></script>{% endblock %}
+{% block content %}
+{% from "partials/linechart.html" import linechart %}
+<div class="breadcrumb"><a href="/vorraete">Vorräte</a> / <a href="/preise">Preise</a></div>
+<div class="row spread prices-head"><h1 class="mb0">{{ item.name }}</h1><a class="btn sm" href="/artikel/{{ item.id }}">Artikel öffnen</a></div>
+<div class="card">
+  {% if chart %}
+  <h2 class="mt0">Grundpreis in €/{{ unit }}{% if yoy %} <span class="badge {{ 'err' if yoy.pct > 0 else 'ok' if yoy.pct < 0 }}">{{ '▲ +' if yoy.pct > 0 else '▼ ' if yoy.pct < 0 }}{{ yoy.pct|qty }} % zum Vorjahr</span>{% endif %}</h2>
+  {{ linechart(chart, 'Grundpreis von ' ~ item.name ~ ' über die Zeit', '%.2f') }}
+  {% if points|selectattr('promo')|list %}<p class="small muted"><span aria-hidden="true">◆</span> Aktion oder Rabatt · <span aria-hidden="true">●</span> normaler Preis</p>{% endif %}
+  {% if yoy %}<p class="small muted">Vor einem Jahr {{ money(yoy.old, yoy.unit) }}, jetzt {{ money(yoy.new, yoy.unit) }}. Aktionen zählen dabei nur, wenn es keine anderen Preise gibt.</p>{% else %}<p class="small muted">Für den Vergleich zum Vorjahr fehlen noch Preise von vor etwa zwölf Monaten.</p>{% endif %}
+  {% if other %}<p class="small muted">{{ other }} Preis{{ 'e' if other != 1 }} mit anderer Einheit {{ 'stehen' if other != 1 else 'steht' }} nur in der Tabelle. Mit eingetragener Packungsgröße werden sie vergleichbar.</p>{% endif %}
+  {% else %}<p class="muted">Noch keine Preise.</p>{% endif %}
+  {% if food and not food.pack_qty %}<p class="small muted">Tipp: Mit Packungsgröße am Artikel („Weitere einbuchen“) rechnet DaLiegt’s in €/kg bzw. €/l um.</p>{% endif %}
+</div>
+{% if shops|length > 1 %}<div class="card"><h2 class="mt0">Nach Laden</h2><table>{% for s in shops %}<tr><td>{{ s.shop }}</td><td class="num">{{ money(s.price, s.unit) }}</td><td class="num small muted">{{ s.n }} Preis{{ 'e' if s.n != 1 }}</td></tr>{% endfor %}</table></div>{% endif %}
+{% if me.can('prices', 2) %}<form method="post" class="card"><h2 class="mt0">Preis von Hand</h2><div class="fields">
+  <div><label>Datum</label><input type="date" name="date" value="{{ today }}" required></div><div><label>Laden</label><input name="shop" list="laeden" required autocomplete="off"><datalist id="laeden">{% for s in known %}<option>{{ s }}</option>{% endfor %}</datalist></div>
+  <div><label>Preis in €</label><div class="row" style="flex-wrap:nowrap"><input name="price" inputmode="decimal" required style="min-width:70px"><select name="unit" aria-label="je" style="width:auto"><option value="Stk">je Packung</option><option value="kg">je kg</option></select></div></div></div>
+  <label class="inline"><input type="checkbox" name="promo" value="1"> Aktionspreis</label> <button class="btn primary">Speichern</button></form>{% endif %}
+{% if points %}<div class="card table-wrap prices"><h2 class="mt0">Alle Preise</h2><table><tr><th>Datum</th><th>Laden</th><th class="num">Preis</th><th class="num">Grundpreis</th><th></th></tr>
+  {% for p in points %}<tr><td>{{ p.date|dt }}</td><td>{{ p.shop }} <span class="small muted">{{ SOURCES.get(p.source, p.source) }}</span></td><td class="num">{{ p.price|euro }}{{ '/kg' if p.unit == 'kg' }}</td><td class="num">{{ money(p.base_price, p.base_unit) }}{% if p.promo %} <span class="badge">Aktion</span>{% endif %}</td>
+    <td>{% if me.can('prices', 2) and not p.line_id %}<form method="post" action="/preise/punkt/{{ p.id }}/loeschen"><button class="btn sm ghost" data-confirm="Preis löschen?" aria-label="Preis löschen">✕</button></form>{% endif %}</td></tr>{% endfor %}</table></div>{% endif %}
+{% endblock %}

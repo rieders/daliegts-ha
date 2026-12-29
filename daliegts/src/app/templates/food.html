@@ -5,7 +5,7 @@
 {% from "partials/food_lot.html" import food_lot with context %}
 <script>document.body.dataset.food = "{{ view }}";</script>
 <div class="row spread"><h1 class="mb0">🥫 Vorräte</h1>
-  <div class="row">{% if me.can('items', 3) %}<a class="btn primary" href="/vorraete/erfassen">📷 Scannen / erfassen</a>{% endif %}{% if me.has_right('system') %}<a class="btn" href="/admin/vorraete">⚙ Einstellungen</a>{% endif %}</div></div>
+  <div class="row">{% if me.can('prices') %}<a class="btn" href="/preise">📈 Preise</a>{% endif %}{% if me.can('items', 3) %}<a class="btn primary" href="/vorraete/erfassen">📷 Scannen / erfassen</a>{% endif %}{% if me.has_right('system') %}<a class="btn" href="/admin/vorraete">⚙ Einstellungen</a>{% endif %}</div></div>
 <div class="pill-group" style="margin:10px 0"><a href="/vorraete" class="{{ 'on' if view == 'alle' }}">Alles</a><a href="/vorraete/ablauf" class="{{ 'on' if view == 'ablauf' }}">Läuft bald ab ({{ due }})</a></div>
 <form method="get" class="row" style="margin-bottom:10px"><input type="search" name="q" value="{{ q }}" class="grow" placeholder="Suchen: Name, Zutat, Ort" style="min-width:160px">
   <select name="ort" onchange="this.form.submit()" aria-label="Lagerort" style="width:auto;max-width:100%"><option value="">alle Orte</option>{% for i, p in places %}<option value="{{ i }}" {{ 'selected' if ort == i|string }}>{{ p }}</option>{% endfor %}</select><button class="btn">Suchen</button></form>

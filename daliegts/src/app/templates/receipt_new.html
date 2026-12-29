@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Kassenbon erfassen{% endblock %}
+{% block head %}<script src="/static/js/prices.js?v={{ APP_VERSION }}" defer></script>{% endblock %}
+{% block content %}
+<div class="breadcrumb"><a href="/vorraete">Vorräte</a> / <a href="/preise">Preise</a></div>
+<h1>Kassenbon erfassen</h1>
+<div x-data="receiptNew('{{ today }}')">
+  <div class="card" x-show="!r">
+    <p class="mt0">PDF-Bon (z. B. REWE-eBon) oder {% if vision_active %}bis zu 3 Fotos eines Bons. Fotos liest die eingerichtete KI.{% else %}Foto. Für Fotos zuerst unter <a href="/admin/info-provider#vision">Verwaltung › Info-Provider</a> die KI einrichten, PDF geht auch ohne.{% endif %}</p>
+    <div class="row"><label class="btn primary" :class="{disabled: busy}"><span x-text="busy ? '⏳ Bon wird gelesen …' : '🧾 Foto oder PDF wählen'"></span><input type="file" accept="image/*,application/pdf" multiple hidden :disabled="busy" @change="read($event)"></label>
+      <button type="button" class="btn" @click="blank()">Von Hand eintragen</button></div>
+    <p class="small muted ha-only">📷 Foto vorher mit der Kamera-App aufnehmen, dann hier auswählen.</p>
+    <p class="small muted">Gespeichert wird erst nach deiner Bestätigung. Die Datei selbst wird nicht behalten.</p>
+  </div>
+  <p class="note" x-show="err" x-cloak style="background:var(--err-bg)"><span x-text="err"></span> <button type="button" class="btn sm" x-show="dup" @click="save(true)">Trotzdem speichern</button></p>
+  <template x-if="r"><form class="card receipt-edit" @submit.prevent="save()">
+    <h2 class="mt0">Prüfen und bestätigen</h2>
+    <p class="note" x-show="r.warning" x-text="'⚠ ' + r.warning"></p>
+    <div class="fields"><div><label>Laden</label><input name="shop" x-model="r.shop" list="laeden" required autocomplete="off"><datalist id="laeden">{% for s in shops %}<option>{{ s }}</option>{% endfor %}</datalist></div>
+      <div><label>Datum</label><input type="date" name="date" x-model="r.date" max="{{ today }}" required></div></div>
+    <template x-for="(l, i) in r.lines" :key="i"><div class="re-line">
+      <input class="re-text" x-model="l.text" aria-label="Artikeltext" placeholder="Artikeltext vom Bon">
+      <input x-model="l.qty" inputmode="decimal" aria-label="Menge"><select x-model="l.unit" aria-label="Einheit"><option>Stk</option><option>kg</option></select>
+      <label class="re-f"><span class="small muted">€ je <span x-text="l.unit"></span></span><input x-model="l.unit_price" inputmode="decimal" aria-label="Einzelpreis"></label>
+      <label class="re-f"><span class="small muted">Rabatt €</span><input x-model="l.discount" inputmode="decimal" aria-label="Rabatt"></label>
+      <b x-text="priceEur(amount(l))"></b><button type="button" class="btn sm ghost" @click="r.lines.splice(i, 1)" aria-label="Zeile entfernen">✕</button></div></template>
+    <div class="row spread" style="margin-top:8px"><button type="button" class="btn sm" @click="r.lines.push(row())">＋ Zeile</button><span>Summe <b x-text="priceEur(sum())"></b><span class="small muted" x-show="r.total" x-text="' (Bon: ' + r.total + ' €)'"></span></span></div>
+    <div class="row" style="margin-top:10px"><button class="btn primary big" :disabled="busy">Speichern</button><button type="button" class="btn ghost" @click="r = null; err = ''">Verwerfen</button></div>
+  </form></template>
+</div>
+{% endblock %}

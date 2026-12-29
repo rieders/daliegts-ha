@@ -22,7 +22,7 @@
 
   <template x-if="item && !form"><div class="card" data-food-item>
     <div class="row"><div class="thumb" x-show="item.image"><img :src="item.image && lwUrl(item.image)" alt=""></div><div class="grow"><b x-text="item.name"></b><div class="small muted" x-text="[item.ingredient, item.brand].filter(Boolean).join(' · ')"></div></div>
-      <a class="btn sm" :href="lwUrl(item.url)">Artikel öffnen</a></div>
+      {% if me.can('prices') %}<a class="btn sm" :href="lwUrl('/preise/artikel/' + item.id)">📈 Preise</a>{% endif %}<a class="btn sm" :href="lwUrl(item.url)">Artikel öffnen</a></div>
     <template x-for="l in [...item.lots].sort((a, b) => (b.id === lotId) - (a.id === lotId))" :key="l.id + '-' + l.quantity + l.expiry + l.location"><div>{{ food_lot('l', '(i) => { item = i; lwPlace.refresh(); }', REASONS, head=false) }}</div></template>
     <p class="muted small" x-show="!item.lots.length">Nichts mehr da.</p>
     {% if me.can('items', 3) %}<button type="button" class="btn" style="margin-top:8px" @click="again()">＋ Weitere einbuchen</button>{% endif %}

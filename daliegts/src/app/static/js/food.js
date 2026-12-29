@@ -17,6 +17,7 @@ function foodLot(lot, after) {
     open(what) {
       this.ask = this.ask === what ? "" : what;
       if (what === "frozen") this.date = foodPlus(3, "M");
+      if (what === "date") this.date = "";
       if (what === "good") this.date = foodPlus(1, "W");
       if (what === "waste") this.reason = this.lot.state === "expired" ? "abgelaufen" : "verdorben";
     },
@@ -25,7 +26,7 @@ function foodLot(lot, after) {
       this.busy = true;
       try {
         const r = await api(`/api/v1/food/lots/${this.lot.id}/action`, { what, ...(extra || {}) });
-        toast({ used: "✅ Verbraucht: ", half: "½ verbraucht: ", waste: "🗑 Weggeworfen: ", frozen: "❄️ Eingefroren: ", good: "👍 Neues Datum: " }[what] + this.lot.name);
+        toast({ used: "✅ Verbraucht: ", half: "½ verbraucht: ", waste: "🗑 Weggeworfen: ", frozen: "❄️ Eingefroren: ", good: "👍 Neues Datum: ", date: "📅 Datum eingetragen: " }[what] + this.lot.name);
         this.ask = "";
         if (after) after(r.item);
       } catch (e) { toast("Fehler: " + e.message, 4500); }

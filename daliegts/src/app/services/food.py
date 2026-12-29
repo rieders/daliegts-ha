@@ -97,9 +97,15 @@ def save_item(db: Session, data: dict, user_id: int | None, item: Item | None = 
         f.off_category = data["category"][:120]
     if "pack_qty" in data:
         f.pack_qty = data["pack_qty"] or None
+    size = (f.pack_qty, f.pack_unit)
     if f.pack_qty and f.pack_unit.lower() in UNITS:  # kg/l einheitlich als g/ml
         u, factor = UNITS[f.pack_unit.lower()]
         f.pack_qty, f.pack_unit = round(f.pack_qty * factor, 3), u or "Stk"
+    db.flush()
+    if size[0]:  # Packungsgröße nachgetragen oder geändert: Grundpreise neu rechnen (v0.38.33)
+        from .prices import rebase
+
+        rebase(db, item)
     if data.get("image") and not item.image:
         item.image = data["image"]
     if data.get("barcode"):
@@ -222,6 +228,11 @@ def act(db: Session, lot: StockLot, what: str, user_id: int | None = None, qty: 
     elif what == "waste":
         r = reason if reason in REASONS else "sonstiges"
         _take(db, lot, qty if qty is not None else lot.quantity, user_id, f"Weggeworfen: {REASONS[r]}", f"food:waste:{r}")
+    elif what == "date":  # MHD nachtragen (v0.38.33), z. B. nach dem Einbuchen vom Kassenbon
+        if expiry is None:
+            raise stocksvc.StockError("Bitte ein Datum angeben.")
+        lot.expiry = expiry
+        db.flush()
     elif what in ("frozen", "good"):
         cfg = config(db)
         frozen = what == "frozen"

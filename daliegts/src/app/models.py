@@ -418,6 +418,64 @@ class FoodItem(Base):
     item: Mapped[Item] = relationship(lazy="joined")
 
 
+class Receipt(Base):
+    """Kassenbon (v0.38.33)."""
+    __tablename__ = "receipts"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    shop: Mapped[str] = mapped_column(String(80), default="", server_default="")
+    source: Mapped[str] = mapped_column(String(12), default="foto", server_default="foto")  # lidl | foto | pdf | manuell
+    ext_id: Mapped[str | None] = mapped_column(String(120), unique=True, nullable=True)  # „lidl:<Bon-Nr.>“
+    date: Mapped[date] = mapped_column(Date, index=True)
+    total: Mapped[float | None] = mapped_column(Float, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now, server_default=func.current_timestamp())
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    lines: Mapped[list["ReceiptLine"]] = relationship(back_populates="receipt", cascade="all, delete-orphan", order_by="ReceiptLine.position")
+
+
+class ReceiptLine(Base):
+    __tablename__ = "receipt_lines"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    receipt_id: Mapped[int] = mapped_column(ForeignKey("receipts.id", ondelete="CASCADE"), index=True)
+    position: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    text: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    qty: Mapped[float] = mapped_column(Float, default=1, server_default="1")
+    unit: Mapped[str] = mapped_column(String(10), default="Stk", server_default="Stk")  # Stk | kg
+    unit_price: Mapped[float] = mapped_column(Float, default=0, server_default="0")  # vor Rabatt
+    discount: Mapped[float] = mapped_column(Float, default=0, server_default="0")
+    status: Mapped[str] = mapped_column(String(10), default="open", server_default="open")  # open | mapped | ignored
+    item_id: Mapped[int | None] = mapped_column(ForeignKey("items.id", ondelete="SET NULL"), nullable=True, index=True)
+    stocked: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    receipt: Mapped[Receipt] = relationship(back_populates="lines")
+    item: Mapped[Item | None] = relationship()
+
+
+class ReceiptMap(Base):
+    """Gemerkte Zuordnung je Laden und Bontext; ohne Artikel = ignorieren (Pfand, Tüte)."""
+    __tablename__ = "receipt_maps"
+    __table_args__ = (UniqueConstraint("shop_key", "text_key"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    shop_key: Mapped[str] = mapped_column(String(80), default="", server_default="")
+    text_key: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    item_id: Mapped[int | None] = mapped_column(ForeignKey("items.id", ondelete="CASCADE"), nullable=True)
+
+
+class PricePoint(Base):
+    """Bezahlter Preis: price je Stück bzw. kg nach Rabatt, base_price als Grundpreis (€/kg, €/l, €/Stk)."""
+    __tablename__ = "price_points"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    item_id: Mapped[int] = mapped_column(ForeignKey("items.id", ondelete="CASCADE"), index=True)
+    line_id: Mapped[int | None] = mapped_column(ForeignKey("receipt_lines.id", ondelete="CASCADE"), unique=True, nullable=True)
+    date: Mapped[date] = mapped_column(Date, index=True)
+    shop: Mapped[str] = mapped_column(String(80), default="", server_default="")
+    price: Mapped[float] = mapped_column(Float)
+    qty: Mapped[float] = mapped_column(Float, default=1, server_default="1")
+    unit: Mapped[str] = mapped_column(String(10), default="Stk", server_default="Stk")
+    base_price: Mapped[float] = mapped_column(Float)
+    base_unit: Mapped[str] = mapped_column(String(10), default="Stk", server_default="Stk")
+    promo: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    source: Mapped[str] = mapped_column(String(12), default="manuell", server_default="manuell")
+
+
 class StockMovement(Base):
     __tablename__ = "stock_movements"
     id: Mapped[int] = mapped_column(primary_key=True)

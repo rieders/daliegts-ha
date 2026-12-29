@@ -30,6 +30,17 @@
   <button class="btn primary" {{ dis }}>Speichern</button> <button class="btn" formaction="/admin/vorraete/test" {{ dis }}>Probe-Mitteilung senden</button>
 </form>
 
+<form method="post" action="/admin/vorraete/lidl" class="card" id="lidl" style="margin-top:14px"><h2 class="mt0">Lidl Plus: Kassenbons abrufen</h2>
+  <p class="note">⚠ <b>Inoffiziell.</b> Lidl bietet dafür keine Schnittstelle an, DaLiegt’s nutzt die der App. Sie kann jederzeit ausfallen, und Lidl kann das Konto deshalb einschränken.</p>
+  <label class="inline"><input type="checkbox" name="enabled" value="1" {{ 'checked' if lidl.enabled }} {{ dis }}> Einmal am Tag neue Bons holen</label>
+  <label>Refresh-Token</label><input type="password" name="token" autocomplete="off" placeholder="{{ 'gespeichert (verschlüsselt)' if lidl.has_token else 'hier einfügen' }}" {{ dis }}>
+  <p class="small muted">Das Token gehört zu deinem Lidl-Plus-Konto. Es wird verschlüsselt gespeichert, nie angezeigt und steht nicht in Exporten. Anleitung: <code>docs/PREISE.md</code>.
+    {% if lidl.has_token and can_edit %}<label class="inline small"><input type="checkbox" name="clear" value="1"> Token löschen</label>{% endif %}</p>
+  <label class="inline"><input type="checkbox" name="index_sensor" value="1" {{ 'checked' if cfg.index_sensor }} {{ dis }}> Sensor „Warenkorb-Index“ an Home Assistant geben</label>
+  {% if lidl.last %}<p class="small muted">Letzter Abruf: {{ lidl.last|dt }}, {{ lidl.count }} neue Bons{% if lidl.error %} · <span style="color:var(--err)">{{ lidl.error }}</span>{% endif %}</p>{% endif %}
+  <div class="row"><button class="btn primary" {{ dis }}>Speichern</button><button class="btn" formaction="/preise/lidl/abrufen" {{ 'disabled' if not (lidl.enabled and lidl.has_token) }}>Jetzt abrufen</button></div>
+</form>
+
 <div class="card" id="ha" style="margin-top:14px"><h2 class="mt0">Home Assistant</h2>
   <p>DaLiegt’s hält zwei Sensoren aktuell: <code>sensor.daliegts_mhd_bald_faellig</code> und <code>sensor.daliegts_mhd_abgelaufen</code> (Anzahl, die Liste steht im Attribut <code>liste</code>).</p>
   <form method="post" action="/admin/vorraete/kalender"><button class="btn" {{ 'disabled' if not (internal and can_edit) }}>📅 Kalender „MHD Vorräte“ in Home Assistant anlegen</button></form>

@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Preise{% endblock %}
+{% block head %}<script src="/static/js/prices.js?v={{ APP_VERSION }}" defer></script>{% endblock %}
+{% block content %}
+{% from "partials/linechart.html" import linechart %}
+<div class="breadcrumb"><a href="/vorraete">Vorräte</a></div>
+<div class="row spread prices-head"><h1 class="mb0">📈 Preise</h1><div class="row">
+  {% if me.can('prices', 2) %}<a class="btn primary" href="/preise/neu">🧾 Kassenbon erfassen</a>{% if lidl.enabled %}<form method="post" action="/preise/lidl/abrufen"><button class="btn">Lidl Plus abrufen</button></form>{% endif %}{% endif %}</div></div>
+{% if lidl.enabled and lidl.error %}<p class="note" style="background:var(--warn-bg)">⚠ {{ lidl.error }} <span class="small muted">({{ lidl.last|dt }}, inoffizielle Schnittstelle)</span></p>{% endif %}
+{% if open %}<p class="note"><b>{{ open|length }} Bontext{{ 'e' if open|length != 1 }} nicht zugeordnet.</b> <a href="/preise/offen">Jetzt zuordnen</a>, danach geht es automatisch.</p>{% endif %}
+{% if not receipts and not items %}<div class="card"><p class="muted">Noch keine Preise. Einen Kassenbon als Foto oder PDF erfassen, oder unter Verwaltung › Vorräte Lidl Plus einrichten.</p></div>{% endif %}
+
+{% if index|length > 1 %}<div class="card"><h2 class="mt0">Dein Warenkorb-Index: {{ index[-1][1]|qty }}</h2>
+  <p class="small muted">{{ index[0][0][5:] }}/{{ index[0][0][:4] }} = 100. Preise deiner Einkäufe, gewichtet mit den gekauften Mengen.</p>
+  {{ linechart(chart, 'Warenkorb-Index über die Monate', '%.0f') }}
+  <details class="small"><summary>Als Tabelle</summary><table><tr><th>Monat</th><th class="num">Index</th></tr>{% for m, v in index|reverse %}<tr><td>{{ m[5:] }}/{{ m[:4] }}</td><td class="num">{{ v|qty }}</td></tr>{% endfor %}</table></details></div>{% endif %}
+
+{% if up or down %}<div class="card"><h2 class="mt0">Größte Preissteigerungen zum Vorjahr</h2>
+  {% if up %}<div class="table-wrap"><table><tr><th>Artikel</th><th class="num">vor einem Jahr</th><th class="num">jetzt</th><th class="num">Änderung</th></tr>
+  {% for x in up %}<tr><td><a href="/preise/artikel/{{ x.item.id }}">{{ x.item.name }}</a></td><td class="num">{{ x.old|euro }}/{{ x.unit }}</td><td class="num">{{ x.new|euro }}/{{ x.unit }}</td><td class="num"><b>▲ +{{ x.pct|qty }} %</b></td></tr>{% endfor %}</table></div>{% else %}<p class="muted">Nichts ist teurer geworden.</p>{% endif %}
+  {% if down %}<p class="small">Günstiger: {% for x in down %}<a href="/preise/artikel/{{ x.item.id }}">{{ x.item.name }}</a> ▼ {{ x.pct|qty }} %{{ ', ' if not loop.last }}{% endfor %}</p>{% endif %}</div>{% endif %}
+
+{% if shops|length > 1 %}<div class="card"><h2 class="mt0">Ladenvergleich</h2><p class="small muted">Mittlerer Abstand zum jeweils günstigsten Laden, nur bei Artikeln aus mehreren Läden (letzte 12 Monate).</p>
+  <table><tr><th>Laden</th><th class="num">teurer um</th><th class="num">Artikel</th></tr>{% for s in shops %}<tr><td>{{ s.shop }}</td><td class="num">{{ '+%s %%'|format(s.pct|qty) if s.pct else 'am günstigsten' }}</td><td class="num">{{ s.n }}</td></tr>{% endfor %}</table></div>{% endif %}
+
+{% if items %}<details class="card" {{ 'open' if items|length <= 15 }}><summary><b>Artikel mit Preisen ({{ items|length }})</b></summary>{% for i in items %}<a class="row" style="padding:5px 0" href="/preise/artikel/{{ i.id }}">{{ i.name }}</a>{% endfor %}</details>{% endif %}
+{% if receipts %}<div class="card"><h2 class="mt0">Kassenbons</h2>{% for r in receipts %}<a class="row spread" style="padding:6px 0;border-bottom:1px solid var(--border)" href="/preise/bon/{{ r.id }}"><span>{{ r.date|dt }} · <b>{{ r.shop }}</b> <span class="small muted">{{ SOURCES.get(r.source, r.source) }}{% if not r.lines %}, gelöscht{% endif %}</span></span>
+  <span>{% if open_count[r.id] %}<span class="badge warn">{{ open_count[r.id] }} offen</span> {% endif %}{{ r.total|euro }}</span></a>{% endfor %}</div>{% endif %}
+{% endblock %}

@@ -963,3 +963,18 @@ dialog.plc { max-height: min(80vh, 700px); }
 .food-lot.soon { border-left-color: #e0a100; } .food-lot.soon .food-date b { color: var(--warn); }
 .food-lot.expired { border-left-color: var(--err); } .food-lot.expired .food-date b { color: var(--err); }
 .food-date { text-align: right; max-width: 45%; } .food-acts, .food-ask { margin-top: 6px; gap: 6px; } .food-name { overflow-wrap: anywhere; }
+
+/* v0.38.33: Preise */
+.linechart { position: relative; } .linechart svg { width: 100%; height: auto; display: block; touch-action: pan-y; }
+.linechart .axis { stroke: var(--muted); stroke-width: 1; } .linechart .grid { stroke: var(--border); stroke-width: 1; } .linechart .tick { fill: var(--muted); font-size: 12px; }
+.linechart .ln { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; } .linechart .cross { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
+.linechart .pt { fill: var(--accent); stroke: var(--surface); stroke-width: 2; } .linechart .pt.promo { fill: var(--surface); stroke: var(--accent); }
+.lc-tip { position: absolute; top: 0; background: var(--text); color: var(--surface); font-size: .82rem; padding: 3px 8px; border-radius: 6px; pointer-events: none; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.lc-tip[hidden] { display: none; }
+@media (max-width: 640px) { .linechart .tick { font-size: 18px; } }
+.rl { padding: 9px 0; border-bottom: 1px solid var(--border); } .rl.ignored { opacity: .7; } .rl-acts { margin-top: 6px; gap: 6px; }
+.re-line { display: grid; grid-template-columns: minmax(140px, 1fr) 70px 74px 100px 90px 80px 36px; gap: 6px; align-items: end; padding: 7px 0; border-bottom: 1px solid var(--border); }
+.re-f { margin: 0; } .re-f span { display: block; }
+@media (max-width: 640px) { .re-line { grid-template-columns: 1fr 1fr 1fr 1fr; } .re-line .re-text { grid-column: 1 / -1; } }
+.linechart .cross[hidden] { display: none; }
+.prices-head { margin-bottom: 10px; } .prices td.num { white-space: nowrap; } .re-f span { white-space: nowrap; }

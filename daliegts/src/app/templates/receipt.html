@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block head %}<script src="/static/js/prices.js?v={{ APP_VERSION }}" defer></script>{% endblock %}
+{% block content %}
+{% set edit = me.can('prices', 2) %}
+<div class="breadcrumb"><a href="/vorraete">Vorräte</a> / <a href="/preise">Preise</a></div>
+<div class="row spread prices-head"><h1 class="mb0">{{ title }}</h1>{% if r %}<span><b>{{ r.total|euro }}</b> <span class="small muted">{{ SOURCES.get(r.source, r.source) }}</span></span>{% endif %}</div>
+<div x-data='receiptLines({{ {"lines": lines, "id": r.id if r else 0}|tojson }})'>
+  <p class="small muted" x-show="openN()" x-cloak>Einmal zuordnen, dann gilt es für diesen Laden immer.</p>
+  <div class="card">
+    <template x-for="l in lines" :key="l.id"><div class="rl" :class="l.status" :data-line="l.id">
+      <div class="row spread top"><div class="grow" style="min-width:0"><b x-text="l.text"></b>{% if not r %} <a class="small muted" :href="lwUrl('/preise/bon/' + l.receipt)" x-text="l.shop + ', ' + l.date"></a>{% endif %}
+        <div class="small muted" x-text="priceIn(l.qty) + ' ' + l.unit + ' × ' + priceEur(l.unit_price) + (l.discount ? ' − ' + priceEur(l.discount) + ' Rabatt' : '')"></div></div><span x-text="priceEur(l.amount)"></span></div>
+      <div class="row" x-show="l.status === 'mapped'"><span>→ <a :href="l.item && lwUrl('/preise/artikel/' + l.item.id)" x-text="l.item && l.item.name"></a></span>{% if edit %}<button type="button" class="btn sm ghost" @click="set(l, {what: 'reopen'})">ändern</button>{% endif %}<span class="badge ok" x-show="l.stocked">im Vorrat</span></div>
+      <div class="row small muted" x-show="l.status === 'ignored'">ignoriert{% if edit %} <button type="button" class="btn sm ghost" @click="set(l, {what: 'reopen'})">doch zuordnen</button>{% endif %}</div>
+      {% if edit %}<div x-show="l.status === 'open'"><div class="row rl-acts">
+        <template x-for="s in l.suggest" :key="s.id"><button type="button" class="btn sm primary" :disabled="busy" @click="set(l, {what: 'item', item_id: s.id})" x-text="s.name"></button></template>
+        <button type="button" class="btn sm" @click="find = find === l.id ? 0 : l.id; neu = 0; q = ''; hits = []">🔎 Suchen</button>{% if me.can('items', 3) %}<button type="button" class="btn sm" @click="startNew(l)">＋ Neu anlegen</button>{% endif %}
+        <button type="button" class="btn sm ghost" :disabled="busy" @click="set(l, {what: 'ignore'})">Ignorieren</button></div>
+        <template x-if="find === l.id"><div class="row rl-acts"><input type="search" x-model="q" @input.debounce.250ms="search()" placeholder="Lebensmittel suchen" autocomplete="off" aria-label="Lebensmittel suchen"><template x-for="h in hits" :key="h.id"><button type="button" class="btn sm" @click="set(l, {what: 'item', item_id: h.id})" x-text="h.name"></button></template></div></template>
+        <template x-if="neu === l.id"><form class="row rl-acts" @submit.prevent="set(l, {what: 'new', name, pack})"><input x-model="name" required aria-label="Name" autocomplete="off"><input x-model="pack" placeholder="Inhalt, z. B. 500 g" aria-label="Inhalt je Packung" autocomplete="off" style="max-width:170px"><button class="btn sm primary" :disabled="busy">Anlegen</button></form></template></div>{% endif %}
+    </div></template>
+    <p class="muted" x-show="!lines.length">{{ 'Dieser Bon wurde gelöscht.' if r else 'Alles zugeordnet. 🎉' }}</p>
+  </div>
+  {% if r and me.can('stock', 2) %}<div class="card" x-show="lines.some((l) => l.status === 'mapped' && !l.stocked)" x-cloak><h2 class="mt0">Als Vorrat einbuchen</h2><p class="small muted">Das MHD trägst du danach unter Vorräte nach.</p>
+    <template x-for="l in lines.filter((l) => l.status === 'mapped' && !l.stocked)" :key="l.id"><label class="inline" style="display:block"><input type="checkbox" :value="l.id" x-model.number="pick"> <span x-text="l.item.name + ' (' + priceIn(l.qty) + ' ' + l.unit + ')'"></span></label></template>
+    <div class="row" style="margin-top:8px"><input type="text" data-locpicker x-model="place" placeholder="Lagerort (optional)" autocomplete="off"><button type="button" class="btn primary" :disabled="busy || !pick.length" @click="stock()">Einbuchen</button></div></div>{% endif %}
+  {% if r and r.lines and edit %}<form method="post" action="/preise/bon/{{ r.id }}/loeschen" style="margin-top:12px"><button class="btn danger sm" data-confirm="Bon mit allen Preisen daraus löschen?">🗑 Bon löschen</button></form>{% endif %}
+</div>
+{% endblock %}

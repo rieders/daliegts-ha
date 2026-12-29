@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from fastapi.responses import PlainTextResponse
@@ -16,6 +17,7 @@ from ..services import audit, food, food_notify, ha, labelqueue
 from ..services import labeldesign as ld
 from ..services.codes import CodeConflict, resolve
 from ..services.locations import TreeCache
+from ..services.prices import lidl_state
 from ..services.providers import ProviderError
 from ..services.stock import StockError
 from ..web import flash, redirect, render
@@ -233,11 +235,14 @@ def scoped(*scopes: str):
     def dep(request: Request, db: Session = Depends(get_db)) -> ApiToken:
         auth = request.headers.get("authorization", "")
         tok = auth[7:].strip() if auth.lower().startswith("bearer ") else request.headers.get("x-api-token", "")
-        if not tok and scopes == ("food_cal",):
-            tok = request.query_params.get("token", "")
+        if scopes == ("food_cal",) and auth.lower().startswith("basic "):  # v0.38.33: Kennwort statt Adresse, sonst stünde das Token im Zugriffsprotokoll
+            try:
+                tok = base64.b64decode(auth[6:]).decode().partition(":")[2]
+            except ValueError:
+                tok = ""
         t = db.scalar(select(ApiToken).where(ApiToken.token_hash == token_hash(tok))) if tok else None
         if t is None or not t.user.active or not t.scope.startswith("food_"):
-            raise HTTPException(401, "Token fehlt oder ist ungültig (Verwaltung › Vorräte).")
+            raise HTTPException(401, "Token fehlt oder ist ungültig (Verwaltung › Vorräte).", headers={"WWW-Authenticate": 'Basic realm="DaLiegts"'} if scopes == ("food_cal",) else None)
         if t.scope not in scopes:
             raise HTTPException(403, f"Dieses Token darf nur: {SCOPES.get(t.scope, t.scope)}.")
         from ..models import now
@@ -303,6 +308,7 @@ async def settings_page(request: Request, db: Session = Depends(get_db), ctx=Dep
         "state": food_notify.state(db), "next_run": food_notify.next_run(db), "leads": sorted(((i, tc.path(i), own.get(i, "")) for i in show), key=lambda x: x[1].lower()),
         "tokens": list(db.scalars(select(ApiToken).where(ApiToken.scope.like("food_%")).order_by(ApiToken.id))), "SCOPES": SCOPES,
         "new_token": request.session.pop("food_token", None), "internal": internal_url(await food_notify.slug()) if c else "",
+        "lidl": lidl_state(db),
         "freeze_name": tc.path(cfg["freeze_location"]) if cfg["freeze_location"] in tc.nodes else ""})
 
 
@@ -399,7 +405,9 @@ async def calendar_setup(request: Request, db: Session = Depends(get_db), ctx=De
         c = ha.need(db)
         flow = await ha.request(c, "POST", "/config/config_entries/flow", json={"handler": "remote_calendar", "show_advanced_options": False})
         r = await ha.request(c, "POST", f"/config/config_entries/flow/{flow['flow_id']}", timeout=40, json={
-            "calendar_name": "MHD Vorräte", "url": f"{base}/api/vorraete/kalender.ics?token={tok}", "verify_ssl": False})
+            "calendar_name": "MHD Vorräte", "url": f"{base}/api/vorraete/kalender.ics", "verify_ssl": False})
+        if r.get("type") == "form" and r.get("step_id") == "auth":
+            r = await ha.request(c, "POST", f"/config/config_entries/flow/{flow['flow_id']}", timeout=40, json={"username": "kalender", "password": tok})
         if r.get("type") != "create_entry":
             why = r.get("reason") or ", ".join((r.get("errors") or {}).values()) or "unbekannt"
             raise ha.HaError("Den Kalender „MHD Vorräte“ gibt es in Home Assistant schon." if why == "already_configured" else f"Home Assistant hat den Kalender nicht angelegt ({why}).")
