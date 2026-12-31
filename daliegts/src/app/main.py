@@ -230,7 +230,7 @@ async def lifespan(app: FastAPI):
             _db.close()
     except Exception:  # noqa: BLE001
         log.exception("Ruhemodus-Einstellung konnte nicht gelesen werden")
-    from .services import food_notify, printer3d
+    from .services import food_notify, printer3d, receipt_inbox
     from .services import prices as price_svc
 
     if app.state.background_jobs:  # v0.38.5: Lieferanten-Vorlagen (Webseite, Versand „bitte prüfen“) einmalig anlegen/ergänzen
@@ -251,7 +251,7 @@ async def lifespan(app: FastAPI):
             log.exception("Preisbasis konnte nicht abgeglichen werden")
     tasks = ([asyncio.create_task(_daily_backup_loop()), asyncio.create_task(_idle_loop()), asyncio.create_task(_provider_loop()), asyncio.create_task(_clock_loop()),
               asyncio.create_task(printer3d.supervise()), asyncio.create_task(food_notify.loop()), asyncio.create_task(food_notify.listen()),
-              asyncio.create_task(price_svc.loop())]
+              asyncio.create_task(price_svc.loop()), asyncio.create_task(receipt_inbox.loop())]
              if app.state.background_jobs else [])
     yield
     for task in tasks:

@@ -6,7 +6,7 @@ import secrets
 from dataclasses import dataclass, field
 from pathlib import Path
 
-APP_VERSION = "0.38.36"
+APP_VERSION = "0.38.37"
 APP_RELEASE_DATE = "2026-10-02"  # Erscheinungstag – für „Updates bis“ der Lizenz
 APP_NAME = "DaLiegt’s"  # Anzeigename (technisch bleibt es „lagerwerk“: Paket, /opt/lagerwerk, Datenbank)
 EXPORT_FORMAT_VERSION = 1
@@ -34,6 +34,7 @@ class Settings:
     nas_backup_dir: str = ""
     wled_timeout: float = 1.5
     provider_keys: dict = field(default_factory=dict)
+    bons_dir: str = ""  # Eingangsordner für Kassenbons (v0.38.37), leer = aus
     ha_ingress: bool = False  # als Home-Assistant-App (Ingress) gestartet
 
     @property
@@ -78,6 +79,7 @@ def load_settings() -> Settings:
         nas_backup_dir=os.environ.get("LAGERWERK_NAS_BACKUP_DIR", ""),
         wled_timeout=float(os.environ.get("LAGERWERK_WLED_TIMEOUT", "1.5")),
         provider_keys={k: v for k, v in os.environ.items() if k.startswith("LAGERWERK_PROVIDER_")},
+        bons_dir=os.environ.get("LAGERWERK_BONS_DIR", "").strip(),
         ha_ingress=os.environ.get("LAGERWERK_HA_INGRESS", "0") == "1",
     )
     s.media_dir.mkdir(parents=True, exist_ok=True)

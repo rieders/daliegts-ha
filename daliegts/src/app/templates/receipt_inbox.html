@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Bons prüfen{% endblock %}
+{% block content %}
+{% from "partials/bon_inbox.html" import inbox_help %}
+{% set edit = me.can('prices', 2) %}
+<div class="breadcrumb"><a href="/vorraete">Vorräte</a> / <a href="/preise">Preise</a></div>
+<div class="row spread prices-head"><h1 class="mb0">🧾 Bons prüfen</h1>{% if edit and inbox.path %}<form method="post" action="/preise/pruefen/nachsehen"><button class="btn">Jetzt nachsehen</button></form>{% endif %}</div>
+<div class="card">{% for r in rows %}<div class="row spread top bon-wait" style="padding:8px 0;border-bottom:1px solid var(--border)">
+  {% if r.status == 'open' %}{% set d = r.data or {} %}<div class="grow" style="min-width:0"><b>{{ d.shop or 'Laden unbekannt' }}</b>{% if d.date %}, {{ d.date[8:10] }}.{{ d.date[5:7] }}.{{ d.date[:4] }}{% endif %}{% if d.total %} · {{ d.total|euro }}{% endif %}
+      <div class="small muted" style="overflow-wrap:anywhere">{{ d.lines|length }} Positionen · {{ SOURCES.get(r.source, r.source) }} · {{ r.name }}</div>{% if d.warning %}<div class="small">⚠ {{ d.warning }}</div>{% endif %}</div>
+    {% if edit %}<div class="row"><a class="btn sm primary" href="/preise/neu?eingang={{ r.id }}">Prüfen</a><form method="post" action="/preise/pruefen/{{ r.id }}/verwerfen"><button class="btn sm ghost" data-confirm="Diesen Bon nicht übernehmen?">Verwerfen</button></form></div>{% endif %}
+  {% else %}<div class="grow" style="min-width:0"><b style="overflow-wrap:anywhere">{{ r.name }}</b> <span class="badge warn">nicht gelesen</span><div class="small">{{ r.error }}</div></div>
+    {% if edit %}<div class="row"><form method="post" action="/preise/pruefen/{{ r.id }}/nochmal"><button class="btn sm">Nochmal lesen</button></form><form method="post" action="/preise/pruefen/{{ r.id }}/verwerfen"><button class="btn sm ghost">Verwerfen</button></form></div>{% endif %}{% endif %}</div>
+{% else %}<p class="muted">Keine Bons zum Prüfen.{% if not inbox.path %} Der Eingangsordner ist nicht eingerichtet (<code>LAGERWERK_BONS_DIR</code>).{% endif %}</p>{% endfor %}</div>
+{{ inbox_help(inbox, not rows) }}
+{% if inbox.path %}<p class="small muted">{% if targets %}Neue Bons meldet Home Assistant an die Empfänger der Ablauf-Mitteilung.{% else %}Neue Bons erscheinen als Hinweis in Home Assistant. Für eine Mitteilung aufs Handy unter Verwaltung › Vorräte einen Empfänger wählen.{% endif %}</p>{% endif %}
+{% endblock %}

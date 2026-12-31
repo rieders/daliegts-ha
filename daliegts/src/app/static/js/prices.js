@@ -20,29 +20,91 @@ const priceNum = (v) => { const s = String(v ?? "").trim(); return +(s.includes(
 const priceEur = (v) => (+v).toFixed(2).replace(".", ",") + " €";
 const priceIn = (v) => String(v).replace(".", ",");
 
-function receiptNew(today) {
+// v0.38.37: Android kann die HA-App beenden, solange die Dateiauswahl davorliegt. Stand und Dateien bleiben deshalb 30 min gemerkt:
+// der Stand in sessionStorage und (übersteht auch ein Ende der App) localStorage, die verkleinerten Dateien in IndexedDB.
+const LW_BON = "lw-bon", LW_BON_MAX = 15 * 1024 * 1024;
+const lwBon = {
+  set(x) { const s = JSON.stringify({ ...x, t: Date.now() }); for (const n of ["sessionStorage", "localStorage"]) try { window[n].setItem(LW_BON, s); } catch (_) { /* voll/privat */ } },
+  get() {
+    for (const n of ["sessionStorage", "localStorage"]) try {
+      const x = JSON.parse(window[n].getItem(LW_BON) || "null");
+      if (x && Date.now() - x.t < LW_DRAFT_TTL) return x;
+    } catch (_) { /* egal */ }
+    return null;
+  },
+  clear() { for (const n of ["sessionStorage", "localStorage"]) try { window[n].removeItem(LW_BON); } catch (_) { /* egal */ } },
+  store() { return lwDraftBackend("bon"); },
+  async keep(files) { try { const recs = []; for (const f of files) recs.push(await lwBlobRec(f)); await this.store().put("files:bon", { ts: Date.now(), files: recs }); } catch (_) { /* ohne Absicherung weiter */ } },
+  async files() { try { const d = await lwDraftRead(this.store()); return ((d && d.files.bon && d.files.bon.files) || []).map((r, i) => lwRecFile(r, i)); } catch (_) { return []; } },
+  async forget() { this.clear(); try { await this.store().clear(); } catch (_) { /* egal */ } },
+};
+
+function receiptNew(cfg) {
+  const edit = (r) => ({ ...r, date: r.date || "", total: r.total ? priceIn(r.total.toFixed(2)) : "", lines: r.lines.map((l) => ({ ...l, qty: priceIn(l.qty), unit_price: priceIn(l.unit_price), discount: priceIn(l.discount) })) });
   return {
-    busy: false, err: "", r: null, dup: false,
+    busy: false, err: "", r: cfg.preset ? edit(cfg.preset) : null, dup: false, step: "", pct: 0, secs: 0, lost: "", kept: [],
+    async init() {
+      if (cfg.inbox) return;  // liegt auf dem Server, nichts zu merken
+      this.$watch("r", (r) => { if (r && !this.saved) lwBon.set({ phase: "check", r: JSON.parse(JSON.stringify(r)) }); });
+      const pick = this.$root.querySelector("input[type=file]");
+      pick.addEventListener("click", () => { if (!this.kept.length) lwBon.set({ phase: "pick" }); });
+      pick.addEventListener("cancel", () => { if (!this.kept.length) lwBon.clear(); });
+      const x = lwBon.get();
+      if (!x) return;
+      if (x.phase === "check" && x.r) { this.r = x.r; this.lost = "Nicht gespeicherter Bon von eben, hier geht es weiter."; return; }
+      if (x.phase === "read") {
+        this.lost = "Das Einlesen wurde unterbrochen, der Bon ist noch nicht gelesen.";
+        this.kept = await lwBon.files();
+        if (!this.kept.length) lwBon.clear();
+        return;
+      }
+      this.lost = "Die Dateiauswahl wurde unterbrochen, die Datei kam nicht an.";
+      lwBon.clear();  // Hinweis nur einmal
+    },
     async read(ev) {
       const files = [...ev.target.files].slice(0, 3);
-      if (!files.length) return;
-      this.busy = true; this.err = "";
-      const fd = new FormData();
-      files.forEach((f) => fd.append("files", f));
       ev.target.value = "";
+      if (files.length) await this.send(files);
+    },
+    // verkleinern -> merken -> im Hintergrund hochladen und lesen. Die Seite wechselt dabei nie.
+    async send(files) {
+      if (this.busy) return;
+      this.busy = true; this.err = this.lost = ""; this.secs = 0; this.pct = 5;
+      const t0 = Date.now(), tick = setInterval(() => { this.secs = Math.round((Date.now() - t0) / 1000); if (this.pct >= 50 && this.pct < 95) this.pct += (95 - this.pct) * 0.04; }, 1000);
       try {
+        const out = [];
+        for (const [i, f] of files.entries()) {  // nacheinander: nie zwei große Fotos gleichzeitig im Speicher
+          this.step = (files.length > 1 ? `Datei ${i + 1} von ${files.length}` : "Datei") + " wird vorbereitet …";
+          out.push(await lwShrink(f));
+          this.pct = 5 + 45 * (i + 1) / files.length;
+        }
+        if (out.reduce((a, f) => a + f.size, 0) > LW_BON_MAX) throw new Error("Zu groß: zusammen höchstens 15 MB.");
+        this.kept = out;
+        lwBon.set({ phase: "read" });
+        await lwBon.keep(out);
+        this.step = "Bon wird hochgeladen und gelesen …"; this.pct = 50;
+        const fd = new FormData();
+        out.forEach((f) => fd.append("files", f, f.name));
         const r = await api("/api/v1/receipts/read", fd);
-        this.r = { ...r, date: r.date || "", total: r.total ? priceIn(r.total.toFixed(2)) : "", lines: r.lines.map((l) => ({ ...l, qty: priceIn(l.qty), unit_price: priceIn(l.unit_price), discount: priceIn(l.discount) })) };
-      } catch (e) { this.err = e.message; }
+        this.kept = []; this.r = edit(r);
+      } catch (e) { this.err = e.status === 413 ? "Zu groß: zusammen höchstens 15 MB." : e instanceof TypeError ? "Keine Verbindung zu DaLiegt’s. Die Datei ist noch da, bitte „Nochmal einlesen“." : e.message; }
+      if (this.err && !this.kept.length) lwBon.clear();  // nichts da zum Fortsetzen
+      clearInterval(tick);
       this.busy = false;
     },
-    blank() { this.r = { source: "manuell", shop: "", date: today, total: "", warning: "", lines: [this.row()] }; },
+    async drop() { this.r = null; this.err = this.lost = ""; this.kept = []; await lwBon.forget(); },
+    blank() { this.r = { source: "manuell", shop: "", date: cfg.today, total: "", warning: "", lines: [this.row()] }; },
     row() { return { text: "", qty: "1", unit: "Stk", unit_price: "", discount: "0" }; },
     amount(l) { return priceNum(l.qty) * priceNum(l.unit_price) - priceNum(l.discount); },
     sum() { return this.r.lines.reduce((a, l) => a + this.amount(l), 0); },
     async save(force) {
       this.busy = true; this.err = ""; this.dup = false;
-      try { lwGo((await api("/api/v1/receipts", { ...this.r, lines: this.r.lines.filter((l) => l.text.trim()), force: !!force })).url); return; }
+      try {
+        const url = (await api("/api/v1/receipts", { ...this.r, lines: this.r.lines.filter((l) => l.text.trim()), force: !!force, inbox: cfg.inbox })).url;
+        this.saved = true;
+        if (!cfg.inbox) await lwBon.forget();
+        lwGo(url); return;
+      }
       catch (e) { this.err = e.message; this.dup = e.status === 409; }
       this.busy = false;
     },

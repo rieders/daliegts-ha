@@ -28,7 +28,7 @@
     var P = window.LW_PREFIX || "", path = location.pathname.slice(P.length) || "/";
     /* v0.38.32: Link aus einer Mitteilung (/<app>/vorraete/ablauf) – Home Assistant öffnet immer die Startseite, der Rest steht im Elternfenster */
     if (P && path === "/" && !location.search && (document.referrer || "").indexOf(location.origin + P + "/") !== 0) {
-      var deep = /\/vorraete\/(?:ablauf|erfassen)$/.exec(window.parent.location.pathname);
+      var deep = /\/(?:vorraete\/(?:ablauf|erfassen)|preise\/pruefen)$/.exec(window.parent.location.pathname);
       if (deep) { document.documentElement.style.visibility = "hidden"; location.replace(P + deep[0]); return; }
     }
     var app = P || (window.matchMedia && matchMedia("(display-mode: standalone)").matches);  // HA-App oder installierte App

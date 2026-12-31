@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.38.37 – 2026-12-31
+
+### 🧾 Kassenbon am Handy einlesen
+- **Unterbrochen heißt nicht mehr verloren:** Android kann die Home-Assistant-App beenden, während die Dateiauswahl offen ist. Beim nächsten Öffnen von DaLiegt’s erscheint wieder die Bon-Ansicht mit einem Hinweis. War das Foto schon ausgewählt, genügt „Nochmal einlesen“. Ein gelesener, noch nicht gespeicherter Bon ist samt Änderungen noch da (30 Minuten lang).
+- **Fotos werden vor dem Hochladen verkleinert** (längste Seite 2000 Pixel), PDFs bleiben unverändert. Eine Anzeige zeigt, was gerade passiert. Nach einem Fehler muss die Datei nicht neu gewählt werden.
+- Mehrere Dateien eines Bons dürfen zusammen höchstens 15 MB haben. Mehr als 16 MB je Anfrage nimmt Home Assistant nicht an.
+- **Kamera-Diagnose:** Wird die App während der Dateiauswahl beendet, steht das jetzt im Audit-Log.
+
+### 📥 Eingangsordner für Bons
+- **Bons ohne Dateiauswahl:** DaLiegt’s liest neue Fotos und PDFs aus `/share/daliegts/bons` von selbst. Sie warten unter „Preise › Bons prüfen“ auf deine Bestätigung, die Datei wandert nach `erledigt`. Hin kommen sie über die Samba-Freigabe „share“ oder eine Sync-App am Handy, die Anleitung steht auf der Seite.
+- **Mitteilung über Home Assistant**, wenn neue Bons da sind: an die Empfänger der Ablauf-Mitteilung, sonst als Hinweis in Home Assistant.
+- Nicht lesbare Dateien bleiben liegen, mit Grund und „Nochmal lesen“. Dieselbe Datei wird nie doppelt gelesen. Höchstens 40 Fotos am Tag gehen an die KI.
+- Die App bekommt dafür Zugriff auf den Ordner „share“. Ohne Home Assistant: Umgebungsvariable `LAGERWERK_BONS_DIR` setzen.
+
 ## v0.38.36 – 2026-12-29
 
 ### 📍 Lagerort überall gleich auswählen

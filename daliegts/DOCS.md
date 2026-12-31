@@ -37,6 +37,12 @@ Discogs-Token, Reihenfolge der Buchquellen und den nächtlichen Abgleich der Mar
 Verwaltung › Sammlung ein. Für das Dashboard liefert `/api/v1/summary` Anzahl und Marktwert
 (Beispiel unter Verwaltung › Home Assistant).
 
+## Kassenbons aus einem Ordner
+
+Fotos und PDFs in `/share/daliegts/bons` liest DaLiegt’s von selbst und legt sie unter **Vorräte › Preise › Bons prüfen**
+zur Bestätigung ab. Erreichbar ist der Ordner über die App „Samba share“ (`\\homeassistant\share\daliegts\bons`) oder mit
+einer Sync-App am Handy. Gelesene Dateien wandern nach `erledigt`. Der Ordner „share“ ist nicht Teil des App-Backups.
+
 ## Datensicherung
 
 Alle Daten liegen im App-Ordner und sind in den Home-Assistant-Backups enthalten. Zusätzlich legt DaLiegt’s

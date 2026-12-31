@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..models import ApiToken, FoodItem, Item, Location, StockLot
 from ..security import new_api_token, require, set_setting, token_hash
-from ..services import audit, food, food_notify, ha, labelqueue
+from ..services import audit, food, food_notify, ha, labelqueue, receipt_inbox
 from ..services import labeldesign as ld
 from ..services.codes import CodeConflict, resolve
 from ..services.locations import TreeCache
@@ -313,7 +313,7 @@ async def settings_page(request: Request, db: Session = Depends(get_db), ctx=Dep
         "state": food_notify.state(db), "next_run": food_notify.next_run(db), "leads": sorted(((i, tc.path(i), own.get(i, "")) for i in show), key=lambda x: x[1].lower()),
         "tokens": list(db.scalars(select(ApiToken).where(ApiToken.scope.like("food_%")).order_by(ApiToken.id))), "SCOPES": SCOPES,
         "new_token": request.session.pop("food_token", None), "internal": internal_url(await food_notify.slug()) if c else "",
-        "lidl": lidl_state(db),
+        "lidl": lidl_state(db), "inbox": receipt_inbox.info(db),
         "freeze_name": tc.path(cfg["freeze_location"]) if cfg["freeze_location"] in tc.nodes else ""})
 
 

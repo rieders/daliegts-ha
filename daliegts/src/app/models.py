@@ -460,6 +460,20 @@ class ReceiptMap(Base):
     item_id: Mapped[int | None] = mapped_column(ForeignKey("items.id", ondelete="CASCADE"), nullable=True)
 
 
+class ReceiptInbox(Base):
+    """Bon aus dem Eingangsordner (v0.38.37): wartet auf Bestätigung. Die Prüfsumme bleibt danach stehen, damit dieselbe Datei nicht wiederkommt."""
+    __tablename__ = "receipt_inbox"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    digest: Mapped[str] = mapped_column(String(64), unique=True)
+    source: Mapped[str] = mapped_column(String(12), default="foto", server_default="foto")  # foto | pdf
+    status: Mapped[str] = mapped_column(String(10), default="open", server_default="open")  # open | error | done | discarded
+    data: Mapped[dict | None] = mapped_column(JSON, nullable=True)  # Vorschlag wie bei /receipts/read
+    error: Mapped[str] = mapped_column(String(500), default="", server_default="")
+    notified: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now, server_default=func.current_timestamp())
+
+
 class PricePoint(Base):
     """Bezahlter Preis: price je Stück bzw. kg nach Rabatt, base_price als Grundpreis (€/kg, €/l, €/Stk)."""
     __tablename__ = "price_points"

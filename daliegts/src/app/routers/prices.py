@@ -1,24 +1,23 @@
 """Preise (v0.38.33): Kassenbons erfassen und zuordnen, Preisverlauf und Auswertung, Lidl-Plus-Einstellungen."""
 from __future__ import annotations
 
-import asyncio
 from datetime import date
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from starlette.background import BackgroundTask
 
 from ..db import get_db
-from ..models import FoodItem, Item, PricePoint, Receipt, ReceiptLine, Supplier
+from ..models import FoodItem, Item, PricePoint, Receipt, ReceiptInbox, ReceiptLine, Supplier
 from ..security import require, set_setting
-from ..services import audit, food, prices, receipt_parse, suppliers
+from ..services import audit, food, prices, receipt_inbox, receipt_parse, receipt_read, suppliers
 from ..web import flash, redirect, render
 from .items import resolve_location
 
 router = APIRouter()
 API = "/api/v1/receipts"
-MAX_FILE = 15 * 1024 * 1024
 
 
 def _get(db: Session, model, oid: int):
@@ -58,7 +57,7 @@ def overview(request: Request, db: Session = Depends(get_db), ctx=Depends(requir
     rows = list(db.scalars(select(Receipt).order_by(Receipt.date.desc(), Receipt.id.desc()).limit(40)))
     items = [db.get(Item, i) for i in db.scalars(select(PricePoint.item_id).distinct())]
     return render(request, "prices.html", {
-        "receipts": rows, "open": prices.open_lines(db), "up": [x for x in inc if x["pct"] > 0][:10], "down": [x for x in reversed(inc) if x["pct"] < 0][:5],
+        "receipts": rows, "open": prices.open_lines(db), "inbox": receipt_inbox.info(db), "up": [x for x in inc if x["pct"] > 0][:10], "down": [x for x in reversed(inc) if x["pct"] < 0][:5],
         "index": idx, "chart": _chart([(f"{m}-01", v, False, f"{m[5:]}/{m[:4]}: {v:g}".replace(".", ",")) for m, v in idx]) if len(idx) > 1 else None,
         "shops": prices.shops(db), "items": sorted((i for i in items if i), key=lambda i: i.name.lower()), "lidl": prices.lidl_state(db), "SOURCES": prices.SOURCES,
         "open_count": {r.id: sum(1 for x in r.lines if x.status == "open") for r in rows}})
@@ -111,47 +110,67 @@ def delete_point(pid: int, request: Request, db: Session = Depends(get_db), ctx=
 
 # ------------------------------------------------------------------ Bon erfassen: lesen -> bestätigen -> speichern
 @router.get("/preise/neu")
-def new_page(request: Request, db: Session = Depends(get_db), ctx=Depends(require("prices", 2))):
+def new_page(request: Request, eingang: int = 0, db: Session = Depends(get_db), ctx=Depends(require("prices", 2))):
     from ..services import vision
 
-    return render(request, "receipt_new.html", {"vision_active": vision.active(db), "today": date.today().isoformat(), "shops": shop_names(db, tuple(n for _, n in receipt_parse.SHOPS))})
+    row = _get(db, ReceiptInbox, eingang) if eingang else None
+    if row is not None and row.status != "open":
+        flash(request, "Dieser Bon ist schon erledigt.", "warn")
+        return redirect("/preise/pruefen")
+    return render(request, "receipt_new.html", {"vision_active": vision.active(db), "today": date.today().isoformat(), "shops": shop_names(db, tuple(n for _, n in receipt_parse.SHOPS)),
+                                                "row": row, "inbox": receipt_inbox.info(db)})
 
 
 @router.post(API + "/read", tags=["Preise"])
 async def read(files: list[UploadFile] = File(...), db: Session = Depends(get_db), ctx=Depends(require("prices", 2))):
-    """Foto(s) oder PDF -> Vorschlag. Speichert nichts, die Dateien werden nicht behalten."""
+    """Foto(s) oder PDF -> Vorschlag. Speichert nichts, die Dateien werden nicht behalten. Zusammen höchstens 15 MB."""
     from ..services import vision
 
-    blobs = [await f.read(MAX_FILE + 1) for f in files[:3]]
-    if any(len(b) > MAX_FILE for b in blobs):
-        raise HTTPException(413, "Die Datei ist zu groß (höchstens 15 MB).")
-    conf = vision.load_config(db)
-    ai, source, res, text = vision.active(db), "foto", None, ""
+    blobs = [await f.read(receipt_read.MAX_FILE + 1) for f in files[:3]]
     try:
-        if blobs[0][:5] == b"%PDF-":
-            source = "pdf"
-            text = await asyncio.to_thread(receipt_parse.pdf_text, blobs[0])
-            if not text.strip():
-                raise HTTPException(422, "Das PDF enthält keinen Text (eingescannt). Bitte den Bon als Foto hochladen.")
-            res = receipt_parse.parse_text(text)
-            ok = res["lines"] and (res["total"] is None or abs(receipt_parse.total_of(res["lines"]) - res["total"]) < 0.02)
-            if not ok and ai:
-                res = receipt_parse.from_ai(vision.extract_json(await vision.ask_text(receipt_parse.PROMPT.format(more="") + "\n\nText des Bons:\n" + text[:12000], conf, max_tokens=4000)))
-        else:
-            if not ai:
-                raise HTTPException(400, "Für Fotos unter Verwaltung › Info-Provider die KI einrichten. PDF-Bons gehen auch ohne.")
-            more = f" ({len(blobs)} Fotos desselben Bons von oben nach unten, Überlappungen nur einmal)" if len(blobs) > 1 else ""
-            res = receipt_parse.from_ai(vision.extract_json(await vision.ask(blobs, receipt_parse.PROMPT.format(more=more), conf, max_tokens=4000)))
-    except vision.VisionError as e:
-        if not (res and res["lines"]):
-            raise HTTPException(502, str(e)) from e
-    except ValueError as e:
-        raise HTTPException(422, str(e)) from e
-    if not res or not res["lines"]:
-        raise HTTPException(422, "Auf dem Bon wurden keine Positionen erkannt.")
-    got = receipt_parse.total_of(res["lines"])
-    diff = res["total"] is not None and abs(got - res["total"]) >= 0.02
-    return {**res, "source": source, "warning": f"Die Positionen ergeben {got:.2f} €, auf dem Bon stehen {res['total']:.2f} € – bitte prüfen.".replace(".", ",") if diff else ""}
+        return await receipt_read.read(blobs, vision.load_config(db), vision.active(db))
+    except receipt_read.ReadError as e:
+        raise HTTPException(e.status, str(e)) from e
+
+
+# ------------------------------------------------------------------ Eingangsordner (v0.38.37)
+@router.get("/preise/pruefen")
+def inbox_page(request: Request, db: Session = Depends(get_db), ctx=Depends(require("prices", 1))):
+    return render(request, "receipt_inbox.html", {"rows": receipt_inbox.rows(db), "inbox": receipt_inbox.info(db), "SOURCES": prices.SOURCES, "targets": food.config(db)["targets"]})
+
+
+def _then_scan():
+    r = redirect("/preise/pruefen")
+    r.background = BackgroundTask(receipt_inbox.scan_now)
+    return r
+
+
+@router.post("/preise/pruefen/nachsehen")
+def inbox_scan(request: Request, ctx=Depends(require("prices", 2))):
+    flash(request, "Der Ordner wird durchgesehen. Neue Bons erscheinen gleich hier.")
+    return _then_scan()
+
+
+@router.post("/preise/pruefen/{iid}/nochmal")
+def inbox_retry(iid: int, request: Request, db: Session = Depends(get_db), ctx=Depends(require("prices", 2))):
+    row = _get(db, ReceiptInbox, iid)
+    if row.status == "error":
+        receipt_inbox.forget(row.name)
+        db.delete(row)
+        db.commit()
+        flash(request, f"„{row.name}“ wird noch einmal gelesen.")
+    return _then_scan()
+
+
+@router.post("/preise/pruefen/{iid}/verwerfen")
+def inbox_discard(iid: int, request: Request, db: Session = Depends(get_db), ctx=Depends(require("prices", 2))):
+    row = _get(db, ReceiptInbox, iid)
+    if row.status in ("open", "error"):
+        receipt_inbox.finish(row, "discarded")
+        audit.log(db, ctx.user_id, "delete", "receipt", None, f"Kassenbon aus dem Eingangsordner verworfen: {row.name}")
+        db.commit()
+        flash(request, "Verworfen. Die Datei liegt unter „erledigt“.")
+    return _then_scan()
 
 
 class LineIn(BaseModel):
@@ -169,17 +188,23 @@ class ReceiptIn(BaseModel):
     source: str = "manuell"
     lines: list[LineIn] = Field(max_length=400)
     force: bool = False
+    inbox: int | None = None  # Eintrag aus „Bons prüfen“
 
 
 @router.post(API, tags=["Preise"])
 def save(body: ReceiptIn, db: Session = Depends(get_db), ctx=Depends(require("prices", 2))):
     d = body.model_dump()
     d["total"] = receipt_parse.num(d["total"]) or None
+    row = _get(db, ReceiptInbox, body.inbox) if body.inbox else None
+    if row is not None and row.status != "open":
+        raise HTTPException(400, "Dieser Bon ist schon erledigt.")
     try:
         r = prices.store(db, d, body.source if body.source in ("foto", "pdf") else "manuell", ctx.user_id)
     except ValueError as e:
         db.rollback()
         raise HTTPException(409 if "schon erfasst" in str(e) else 400, str(e)) from e
+    if row is not None:
+        receipt_inbox.finish(row, "done")
     audit.log(db, ctx.user_id, "create", "receipt", r.id, f"Kassenbon {r.shop} {r.date:%d.%m.%Y}")
     db.commit()
     return {"ok": True, "url": f"/preise/bon/{r.id}"}

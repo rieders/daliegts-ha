@@ -30,6 +30,7 @@
   <button class="btn primary" {{ dis }}>Speichern</button> <button class="btn" formaction="/admin/vorraete/test" {{ dis }}>Probe-Mitteilung senden</button>
 </form>
 
+{% from "partials/bon_inbox.html" import inbox_help %}<div style="margin-top:14px">{{ inbox_help(inbox) }}</div>
 <form method="post" action="/admin/vorraete/lidl" class="card" id="lidl" style="margin-top:14px"><h2 class="mt0">Lidl Plus: Kassenbons abrufen</h2>
   <p class="note">⚠ <b>Inoffiziell.</b> Lidl bietet dafür keine Schnittstelle an, DaLiegt’s nutzt die der App. Sie kann jederzeit ausfallen, und Lidl kann das Konto deshalb einschränken.</p>
   <label class="inline"><input type="checkbox" name="enabled" value="1" {{ 'checked' if lidl.enabled }} {{ dis }}> Einmal am Tag neue Bons holen</label>

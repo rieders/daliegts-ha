@@ -1,0 +1,13 @@
+{# v0.38.37: Eingangsordner für Kassenbons – wo er liegt und wie man vom Handy aus hinkommt #}
+{% macro inbox_help(inbox, open=false) -%}
+{% if inbox.path %}<details class="card" id="eingang" {{ 'open' if open }}><summary><b>📥 Eingangsordner: Bons ohne Dateiauswahl</b></summary>
+  <p>Fotos und PDFs in diesem Ordner liest DaLiegt’s von selbst, meist in unter einer Minute. Danach warten sie unter „Bons prüfen“, die Datei wandert nach <code>erledigt</code>.</p>
+  <p><code style="word-break:break-all;user-select:all">{{ inbox.path }}</code></p>
+  {% if inbox.samba %}<ul>
+    <li><b>Am PC:</b> in Home Assistant die App „Samba share“ installieren, dann <code style="word-break:break-all;user-select:all">{{ inbox.samba }}</code> öffnen.</li>
+    <li><b>Am Handy:</b> eine App, die einen Handy-Ordner auf eine Samba-Freigabe hochlädt (z. B. FolderSync). Ziel: Freigabe <code>share</code>, Ordner <code>{{ inbox.path[7:] }}</code>, Richtung „nur hochladen“.</li></ul>{% endif %}
+  <p class="small muted">Bitte einen eigenen Handy-Ordner nur für Bons abgleichen, nicht die ganze Galerie: Jedes Foto geht an die eingerichtete KI (höchstens 40 am Tag). Je Bon eine Datei. PDF, JPEG, PNG oder WebP, bis 15 MB.</p>
+  {% if inbox.error %}<p class="note" style="background:var(--warn-bg)">⚠ {{ inbox.error }}</p>{% endif %}
+  {% if inbox.limit %}<p class="note" style="background:var(--warn-bg)">⚠ Heute wurden schon 40 Fotos gelesen. Morgen geht es weiter.</p>{% endif %}
+</details>{% endif %}
+{%- endmacro %}

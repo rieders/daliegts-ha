@@ -5,8 +5,9 @@
 {% from "partials/linechart.html" import linechart %}
 <div class="breadcrumb"><a href="/vorraete">Vorräte</a></div>
 <div class="row spread prices-head"><h1 class="mb0">📈 Preise</h1><div class="row">
-  {% if me.can('prices', 2) %}<a class="btn primary" href="/preise/neu">🧾 Kassenbon erfassen</a>{% if lidl.enabled %}<form method="post" action="/preise/lidl/abrufen"><button class="btn">Lidl Plus abrufen</button></form>{% endif %}{% endif %}</div></div>
+  {% if me.can('prices', 2) %}<a class="btn primary" href="/preise/neu">🧾 Kassenbon erfassen</a>{% if inbox.path %}<a class="btn" href="/preise/pruefen">Bons prüfen</a>{% endif %}{% if lidl.enabled %}<form method="post" action="/preise/lidl/abrufen"><button class="btn">Lidl Plus abrufen</button></form>{% endif %}{% endif %}</div></div>
 {% if lidl.enabled and lidl.error %}<p class="note" style="background:var(--warn-bg)">⚠ {{ lidl.error }} <span class="small muted">({{ lidl.last|dt }}, inoffizielle Schnittstelle)</span></p>{% endif %}
+{% if inbox.waiting %}<p class="note"><b>{{ inbox.waiting }} Kassenbon{{ 's' if inbox.waiting != 1 }} aus dem Eingangsordner.</b> <a href="/preise/pruefen">Jetzt prüfen</a></p>{% endif %}
 {% if open %}<p class="note"><b>{{ open|length }} Bontext{{ 'e' if open|length != 1 }} nicht zugeordnet.</b> <a href="/preise/offen">Jetzt zuordnen</a>, danach geht es automatisch.</p>{% endif %}
 {% if not receipts and not items %}<div class="card"><p class="muted">Noch keine Preise. Einen Kassenbon als Foto oder PDF erfassen, oder unter Verwaltung › Vorräte Lidl Plus einrichten.</p></div>{% endif %}
 

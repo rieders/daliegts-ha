@@ -16,6 +16,7 @@ ENTITY = "camera"
 MAX = 300
 REASONS = {"user": "ausgeschaltet", "hidden": "App im Hintergrund", "pagehide": "Seite verlassen", "other": "anderer Scanner/Foto", "ended": "vom Gerät beendet",
            "open": "beim Öffnen der Kamera", "run": "bei laufender Kamera",
+           "file": "während der Dateiauswahl", "photo": "Foto-Auswahl",
            "native": "im Scanner der HA-App", "result": "Code gelesen", "canceled": "abgebrochen"}
 ROUTES = {"native": "Scanner der HA-App", "file": "Dateidialog", "page": "Kamera in der Seite"}
 

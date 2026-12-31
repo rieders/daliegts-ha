@@ -164,7 +164,7 @@ const lwCam = {
     try { x = JSON.parse(localStorage.getItem(LW_CAM_LIVE) || "null"); } catch (_) { /* egal */ }
     if (!x || this.cur) return false;
     this._mark(null);
-    this.log("crash", { ...x, seconds: Math.max(0, Math.round((x.seen - x.since) / 1000)), reason: x.phase });
+    this.log("crash", { ...x, seconds: x.phase === "file" ? null : Math.max(0, Math.round((x.seen - x.since) / 1000)), reason: x.phase });
     return true;
   },
   _page() { try { return location.pathname.slice((window.LW_PREFIX || "").length) || "/"; } catch (_) { return ""; } },
@@ -297,11 +297,41 @@ function lwPhotoClick(i) {
   if (!lwInHaApp() || i.getAttribute("data-photo") === null) return;
   lwCam.stop(undefined, "photo");
   lwCam.log("start", { route: "file", kind: "photo" });
+  // v0.38.37: Merker wie bei laufender Kamera. Beendet Android die App während der Auswahl, steht das danach in der Kamera-Diagnose.
+  lwFilePick = true;
+  lwCam._mark({ phase: "file", kind: "photo", since: Date.now() });
+}
+let lwFilePick = false;
+function lwFileBack() { if (lwFilePick) { lwFilePick = false; if (!lwCam.cur) lwCam._mark(null); } }
+
+// v0.38.37: Foto vor dem Hochladen verkleinern (längste Seite max, JPEG). PDFs, kleine und nicht lesbare Bilder bleiben, wie sie sind.
+async function lwShrink(file, max = 2000, quality = 0.85) {
+  let url = "", c = null;
+  try {
+    if (/pdf/.test(file.type) || (await file.slice(0, 5).text()) === "%PDF-") return file;
+    url = URL.createObjectURL(file);
+    const img = new Image();
+    await new Promise((res, rej) => { img.onload = res; img.onerror = () => rej(new Error("kein lesbares Bild")); img.src = url; });
+    const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+    if (k === 1 && file.size < 1024 * 1024) return file;
+    c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
+    const g = c.getContext("2d");
+    g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);  // durchsichtige PNGs
+    g.drawImage(img, 0, 0, c.width, c.height);  // dreht nach EXIF
+    const blob = await new Promise((res) => c.toBlob(res, "image/jpeg", quality));
+    return blob ? new File([blob], (file.name || "foto").replace(/\.\w+$/, "") + ".jpg", { type: "image/jpeg" }) : file;
+  } catch (_) { return file; } finally {
+    if (url) URL.revokeObjectURL(url);
+    if (c) c.width = c.height = 0;  // Bildspeicher sofort frei
+  }
 }
 if (typeof document !== "undefined" && document.addEventListener && document.documentElement) {
   try { lwPhotoInputs(document); } catch (_) { /* Tests ohne DOM */ }
   document.addEventListener("DOMContentLoaded", () => lwPhotoInputs(document));
   document.addEventListener("click", (e) => { const i = e.target; if (i && i.matches && i.matches('input[type="file"]')) lwPhotoClick(i); }, true);  // auch später eingefügte Felder
+  for (const ev of ["change", "cancel"]) document.addEventListener(ev, lwFileBack, true);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") lwFileBack(); });
 }
 
 // ------------------------------------------------------------------ Tastatur (v0.38.29)

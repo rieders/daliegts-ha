@@ -3,19 +3,25 @@
 {% block head %}<script src="/static/js/prices.js?v={{ APP_VERSION }}" defer></script>{% endblock %}
 {% block content %}
 {% from "partials/photo.html" import photo_button, photo_hint %}
-<div class="breadcrumb"><a href="/vorraete">Vorräte</a> / <a href="/preise">Preise</a></div>
+{% from "partials/bon_inbox.html" import inbox_help %}
+<div class="breadcrumb"><a href="/vorraete">Vorräte</a> / <a href="/preise">Preise</a>{% if row %} / <a href="/preise/pruefen">Bons prüfen</a>{% endif %}</div>
 <h1>Kassenbon erfassen</h1>
-<div x-data="receiptNew('{{ today }}')">
+<div x-data='receiptNew({{ {"today": today, "inbox": row.id if row else none, "preset": row.data if row else none}|tojson }})'>
   <div class="card" x-show="!r">
     <p class="mt0">PDF-Bon (z. B. REWE-eBon) oder {% if vision_active %}bis zu 3 Fotos eines Bons. Fotos liest die eingerichtete KI.{% else %}Foto. Für Fotos zuerst unter <a href="/admin/info-provider#vision">Verwaltung › Info-Provider</a> die KI einrichten, PDF geht auch ohne.{% endif %}</p>
     <div class="row">{{ photo_button('read($event)', text='🧾 Foto oder PDF wählen', ha='🧾 Foto oder PDF wählen', cls='btn primary', types='image/*,application/pdf', multiple=true, busy='busy', busy_text='⏳ Bon wird gelesen …') }}
       <button type="button" class="btn" @click="blank()">Von Hand eintragen</button></div>
     {{ photo_hint() }}
+    <div x-show="busy" x-cloak role="status" class="bon-progress" style="margin:10px 0"><p class="small mb0" x-text="step + (secs > 2 ? ' ' + secs + ' s' : '')"></p><div class="progress"><span :style="'width:' + pct + '%'"></span></div></div>
+    <div class="note bon-resume" x-show="lost && !busy" x-cloak style="background:var(--warn-bg)"><b x-text="lost"></b>
+      <span x-show="!kept.length"> Bitte noch einmal wählen.{% if inbox.path %} Passiert das öfter, hilft der <a href="#eingang" @click="document.getElementById('eingang').open = true">Eingangsordner</a>.{% endif %}</span></div>
+    <div class="row" x-show="kept.length && !busy" x-cloak style="margin-top:8px"><button type="button" class="btn primary" @click="send(kept)" x-text="'🔁 Nochmal einlesen (' + kept.map((f) => f.name).join(', ') + ')'" style="white-space:normal;overflow-wrap:anywhere"></button><button type="button" class="btn ghost" @click="drop()">Verwerfen</button></div>
     <p class="small muted">Gespeichert wird erst nach deiner Bestätigung. Die Datei selbst wird nicht behalten.</p>
   </div>
   <p class="note" x-show="err" x-cloak style="background:var(--err-bg)"><span x-text="err"></span> <button type="button" class="btn sm" x-show="dup" @click="save(true)">Trotzdem speichern</button></p>
   <template x-if="r"><form class="card receipt-edit" @submit.prevent="save()">
     <h2 class="mt0">Prüfen und bestätigen</h2>
+    <p class="note bon-resume" x-show="lost" x-text="lost"></p>
     <p class="note" x-show="r.warning" x-text="'⚠ ' + r.warning"></p>
     <div class="fields"><div><label>Laden</label><input name="shop" x-model="r.shop" list="laeden" required autocomplete="off"><datalist id="laeden">{% for s in shops %}<option>{{ s }}</option>{% endfor %}</datalist></div>
       <div><label>Datum</label><input type="date" name="date" x-model="r.date" max="{{ today }}" required></div></div>
@@ -26,7 +32,8 @@
       <label class="re-f"><span class="small muted">Rabatt €</span><input x-model="l.discount" inputmode="decimal" aria-label="Rabatt"></label>
       <b x-text="priceEur(amount(l))"></b><button type="button" class="btn sm ghost" @click="r.lines.splice(i, 1)" aria-label="Zeile entfernen">✕</button></div></template>
     <div class="row spread" style="margin-top:8px"><button type="button" class="btn sm" @click="r.lines.push(row())">＋ Zeile</button><span>Summe <b x-text="priceEur(sum())"></b><span class="small muted" x-show="r.total" x-text="' (Bon: ' + r.total + ' €)'"></span></span></div>
-    <div class="row" style="margin-top:10px"><button class="btn primary big" :disabled="busy">Speichern</button><button type="button" class="btn ghost" @click="r = null; err = ''">Verwerfen</button></div>
+    <div class="row" style="margin-top:10px"><button class="btn primary big" :disabled="busy">Speichern</button><button type="button" class="btn ghost" {% if row %}@click="lwGo('/preise/pruefen')">Später{% else %}@click="drop()">Verwerfen{% endif %}</button></div>
   </form></template>
 </div>
+{% if not row %}{{ inbox_help(inbox) }}{% endif %}
 {% endblock %}
